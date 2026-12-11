@@ -1,0 +1,137 @@
+# RetroYTM
+
+A music client for the Nokia 808 PureView (Symbian Belle, 360x640 touch),
+written for Python for S60 2.0. Search, home and explore feeds, albums,
+playlists, artists, moods and genres, song radio, a play queue, and a local
+library (likes, history, own playlists). It talks HTTPS straight to the
+music service with RetroTLS (BearSSL in a native module), with no relay or
+PC in between. Inspired by the desktop client ytm-rs.
+
+Version 0.2.0. No account and no sign-in: the library lives on the phone.
+
+**Unofficial.** RetroYTM is a hobby client for personal use. It is not made,
+endorsed or supported by the music service or its owner, uses none of their
+logos or artwork, and can stop working whenever the service changes.
+
+## Requirements
+
+- A Nokia 808 PureView (Symbian Belle, touch screen). Other touch phones with
+  Python for S60 2.0 may work but are untested.
+- **Python for S60 2.0.0 runtime** (and Open C, `pips.sis`): install it first.
+  It is not inside this SIS.
+- A data connection. Pick the access point (Wi-Fi works best) at the first
+  start; the phone's default connection does not start on its own.
+
+## Status (2026-12-11)
+
+| Part | State |
+|---|---|
+| Core (`ytm.py`, `rjson.py`, `adts.py`, `net.py`, `player.py`, `store.py`, `appcore.py`, `ui.py`) | Tested on the PC against the real servers (search with filters and continuation, home, explore, charts, moods, album, playlist, artist, radio queue, playlist queue, visitor session, player client chain, whole songs over HLS, direct download, ADTS conversion). Offline unit tests pass on Python 2.7 and 3 |
+| UI | Rendered on the PC with live data (`tests/preview.py`); runs on the 808 |
+| `kf_retrotls.pyd` (PyS60 2.0 build of RetroTLS 0.2.0) | Built; loads and works on the 808 |
+| Network on the 808 | The default connection does not start on its own (error -1), so the app asks for an access point at the first start (Library menu: Access point...). API calls and thumbnails work with a chosen access point |
+| Playback on the 808 | 0.2.0 plays songs on a real 808 (owner's test, 2026-12-11) |
+
+### Known limits
+
+- The visitor session needs one ~700 KB page from music.youtube.com (kept for
+  6 hours), so the first song after a start takes a few seconds longer.
+- When a song is played from a direct client that the stream server limits,
+  only the start of it may come (the player shows "Only the start of this song
+  is available"). The HLS client gives whole songs.
+- Home without an account has only a few shelves; the app adds the new
+  releases feed. Explore shows the explore feed, charts, moods and genres.
+- No continuation of the home feed.
+
+## How it works
+
+- `ytm.py` builds the API requests (music search/browse/next with the web
+  music client, with the visitor id from the music.youtube.com page as ytm-rs
+  does) and parses the JSON into simple dicts.
+- Streams follow ytm-rs: a chain of player clients from `clients.json`
+  (VISIONOS with an audio-only HLS playlist, then IOS_PRODUCER and ANDROID_VR
+  with direct URLs that are checked to serve before use). The app writes the
+  default `E:\Data\RetroYTM\clients.json` on first use; edit it on the card
+  (same format as ytm-rs's `config/clients.json`, `"enabled": false` skips a
+  client) to change clients without a new release.
+- HLS songs: the AAC rendition (itag 234, the original-language track when a
+  video has dubs) is 'packed audio', ID3 + ADTS per segment; the segments are
+  fetched in order, the ID3 tag is dropped and the frames appended to the song
+  file. Playback starts after 20 s (3 segments).
+  Every request carries an `X-Goog-FieldMask`, so the answers are small
+  (search 200 KB -> 28 KB), which keeps parsing fast on the phone.
+- `rjson.py`: JSON for Python 2.5 (no `json` module in PyS60 2.0); one regular
+  expression tokenizer, no recursion. 50 KB parse in ~10 ms on the PC.
+- `adts.py`: a direct audio stream (AAC in fragmented MP4) is converted to a plain
+  ADTS `.aac` file while it downloads, byte for byte what
+  `ffmpeg -c copy -f adts` writes. ADTS plays from the first frame, so playback
+  starts after 20 s of audio and the file keeps growing; when playback reaches
+  the end of what was there, the player reopens it at the same position.
+- `net.py`: one transfer at a time through RetroTLS, by priority (what you
+  tapped, then the song, then thumbnails, then the next song's prefetch). A
+  stream server that does not answer is retried on the fallback server named
+  in the URL.
+- `player.py`: queue, session and client chain, HLS segments or ranged
+  downloads in 256 KB chunks, prefetch of the next
+  song, song cache (last 40 songs) in `E:\Data\RetroYTM\songs`.
+- `ui.py`: everything drawn on one Canvas (double buffered): top bar, pages of
+  shelves (horizontal rows of cards) and lists, mini player, bottom tabs
+  Home / Explore / Library, full-screen now playing (art, seek bar, prev /
+  play / next, like, volume, queue). Tap, drag to scroll (rows scroll
+  sideways), long press or `...` for the song menu (play next, add to queue,
+  radio, like, add to playlist).
+- `store.py`: `E:\Data\RetroYTM\library.json` (likes, history, playlists,
+  cache index, settings).
+
+Files on the phone: `E:\Data\RetroYTM\` (library, songs, thumbs, tmp),
+logs `E:\retroytm_log.txt` and `E:\retroytm_tls_log.txt`.
+
+## Source code of components
+
+- HTTPS: [RetroTLS](https://github.com/manojanasuri16/retrotls-s60) 0.2.0
+  (`kf_retrotls.pyd`, BearSSL), MIT.
+- `rjson.py`, `adts.py` and `check_py25.py` are also published on their own in
+  [pys60-toolbox](https://github.com/manojanasuri16/pys60-toolbox) (`py25/`).
+- Toolchain: [symbian-s60v3-toolchain](https://github.com/manojanasuri16/symbian-s60v3-toolchain)
+  and the PyS60 2.0 packager from [SymbioLink](https://github.com/manojanasuri16/SymbioLink)
+  (`scripts/ensymble20.py`).
+
+## Build
+
+The build script expects the owner's folder layout (`retrotls/`,
+`retrosend/tools/`, `symbian-s60v3-toolchain/` next to `retroytm/`).
+
+```sh
+cd ../retrotls && ./build.sh pyd       # kf_retrotls.pyd (PyS60 2.0 build)
+cd ../retroytm/pys60
+sh tests/run.sh                        # offline tests + Python 2.5 check
+python3 tests/live.py                  # live API checks (network)
+python3 tests/live_player.py           # live download + ADTS + player
+python3 tests/preview.py OUTDIR        # live UI screenshots (PIL)
+sh build_sis.sh                        # dist/RetroYTM.sis
+```
+
+`build_sis.sh` uses the PyS60 2.0 packager generated from the 2.0 sources
+(`symbiolink/scripts/ensymble20.py`), ships the `.py` files as source, puts
+`kf_retrotls.pyd` in `\sys\bin` (installed as `kf_retrotls_e7a3d501.pyd`,
+listed in `white-list.cfg`), self-signs with `cert/` (git-ignored) and
+depends only on platform 0x101F7961.
+
+## Install
+
+1. Python for S60 2.0.0 runtime (package 0x20022EE8) and Open C (`pips.sis`)
+   must be on the phone. They are not inside this SIS.
+2. Install `RetroYTM.sis` from the
+   [releases](https://github.com/manojanasuri16/RetroYTM/releases)
+   (self-signed; open it from the file manager).
+3. At the first start pick the access point (Wi-Fi) to use.
+
+UIDs: app + SIS `0xE7A3D501`, `kf_retrotls.pyd` `0xE7A3D502`.
+Capabilities: LocalServices, NetworkServices, ReadUserData, WriteUserData,
+UserEnvironment.
+
+## Licence
+
+MIT (own code, see `LICENSE`). RetroTLS / BearSSL: MIT.
+No logo, name or artwork of the music service is used; the app icon is
+original.
