@@ -1,0 +1,27 @@
+// RetroYTM service test exe (not part of the app). Test UID 0xE7A3D508, not registered.
+TARGET          svctest.exe
+TARGETTYPE      exe
+UID             0x100039CE 0xE7A3D508
+SECUREID        0xE7A3D508
+VENDORID        0
+CAPABILITY      NetworkServices LocalServices ReadUserData WriteUserData UserEnvironment ReadDeviceData SwEvent
+EPOCSTACKSIZE   0x10000
+EPOCHEAPSIZE    0x20000 0x1000000
+
+MACRO           YT_OWN_CONTAINERS
+
+SOURCEPATH      ..\src
+SOURCE          svctest.cpp
+SOURCE          service.cpp adapters.cpp settings.cpp localscan.cpp scrobble.cpp thumbs.cpp auth.cpp
+SOURCE          net.cpp player.cpp queue.cpp cache.cpp volkeys.cpp
+SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp
+
+USERINCLUDE     ..\src
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\stdapis
+
+STATICLIBRARY   rtlscore.lib bearssl.lib
+LIBRARY         euser.lib efsrv.lib esock.lib insock.lib commdb.lib hal.lib random.lib
+LIBRARY         mediaclientaudio.lib charconv.lib estlib.lib libc.lib libm.lib
+LIBRARY         remconcoreapi.lib remconinterfacebase.lib
+LIBRARY         imageconversion.lib fbscli.lib bitgdi.lib

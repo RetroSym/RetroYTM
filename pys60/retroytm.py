@@ -313,6 +313,7 @@ class PhoneApp(appcore.AppCore):
             self.font_flags = None
         self.veil = None
         self.keylog = 0
+        self.pstat = [0, 0.0, 0.0, 0.0, time.time()]
         self.ticking = 0
         vol = st.setting('volume', 0.6)
         self.vol_frac = vol
@@ -440,13 +441,27 @@ class PhoneApp(appcore.AppCore):
     def paint(self):
         if not self.fg or not hasattr(self, 'buf'):
             return
+        t0 = time.time()
+        t1 = t0
         try:
             self.ui.draw(self.buf)
+            t1 = time.time()
             self.canvas.blit(self.buf)
         except Exception:
             log('draw failed: %s' % net._exc())
         self.dirty = 0
-        self.last_draw = time.time()
+        now = self.last_draw = time.time()
+        # frame statistics: how long drawing and blitting take on the phone
+        st = self.pstat
+        st[0] += 1
+        st[1] += t1 - t0
+        st[2] += now - t1
+        st[3] = max(st[3], now - t0)
+        if now - st[4] > 5.0:
+            if st[0] > 3:
+                log('frames %d draw %.0f ms blit %.0f ms worst %.0f ms' % (
+                    st[0], st[1] * 1000 / st[0], st[2] * 1000 / st[0], st[3] * 1000))
+            self.pstat = [0, 0.0, 0.0, 0.0, now]
 
     def redraw(self):
         self.dirty = 1

@@ -1,0 +1,22 @@
+// RetroYTM native player test exe (not part of the app). Test UID, not registered.
+TARGET          rytmptest.exe
+TARGETTYPE      exe
+UID             0x100039CE 0xE7A3D507
+SECUREID        0xE7A3D507
+VENDORID        0
+CAPABILITY      SwEvent LocalServices NetworkServices ReadUserData WriteUserData UserEnvironment
+EPOCSTACKSIZE   0x5000
+EPOCHEAPSIZE    0x10000 0x1000000
+
+SOURCEPATH      ..\src
+SOURCE          ptest.cpp
+SOURCE          player.cpp
+SOURCE          queue.cpp
+SOURCE          cache.cpp
+SOURCE          volkeys.cpp
+
+USERINCLUDE     ..\src
+SYSTEMINCLUDE   \epoc32\include
+
+LIBRARY         euser.lib efsrv.lib mediaclientaudio.lib charconv.lib
+LIBRARY         remconcoreapi.lib remconinterfacebase.lib

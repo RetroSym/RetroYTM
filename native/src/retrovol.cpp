@@ -23,7 +23,13 @@ class CVol : public CActive, public MRemConCoreApiTargetObserver
 {
 public:
     CVol() : CActive(EPriorityStandard), iSel(NULL), iTarget(NULL), iSteps(0), iSeen(0) { CActiveScheduler::Add(this); }
-    ~CVol() { Cancel(); delete iSel; }
+    ~CVol()
+    {
+        // closing the RemCon session completes a response still pending;
+        // only then is Cancel() safe (an empty DoCancel would hang or panic)
+        delete iSel; iSel = NULL; iTarget = NULL;
+        Cancel();
+    }
     void ConstructL()
     {
         iSel = CRemConInterfaceSelector::NewL();
@@ -39,7 +45,12 @@ public:
         SetActive();
     }
     void RunL() {}
-    void DoCancel() {}
+    void DoCancel()
+    {
+        // after the session is gone a pending response is normally complete;
+        // if not, complete it ourselves so Cancel() cannot hang
+        if (iStatus == KRequestPending) { TRequestStatus* s = &iStatus; User::RequestComplete(s, KErrCancel); }
+    }
     virtual void MrccatoCommand(TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct)
     {
         if (aId != ERemConCoreApiVolumeUp && aId != ERemConCoreApiVolumeDown) return;

@@ -1,0 +1,74 @@
+// settings.h: persisted settings (settings.txt) and the library (likes.txt, recent searches)
+// under E:\Data\RetroYTMN\. Plain "key=value" UTF-8 lines. History / offline lists are owned by
+// CPlayer (history.txt, downloads.txt in the same folder); LoadHistoryL / LoadOfflineL read them.
+#ifndef YT_SETTINGS_H
+#define YT_SETTINGS_H
+#include <e32base.h>
+#include <f32file.h>
+#include "queue.h"
+#include "ytstr.h"
+
+_LIT(KDataDirDefault, "E:\\Data\\RetroYTMN\\");
+
+class CSettings : public CBase
+{
+public:
+    static CSettings* NewL(RFs& aFs, const TDesC& aDir);   // loads (missing file = defaults)
+    ~CSettings();
+    void Save();                                            // writes now; errors ignored (logged)
+
+    // public state: change then call Save()
+    TInt iVolumeStep;      // 0..10 (player volume)
+    TInt iRepeat;          // TRepeat
+    TBool iShuffle;
+    TBool iAutoplay;
+    TBool iRomanize;
+    TBool iHighQuality;
+    TInt iSleepMin;        // default sleep timer minutes, 0 = off
+    TInt iIap;             // 0 = default
+    RPointerArray<HBufC> iMusicDirs;   // "F:\\Music\\" ...; defaults filled when empty
+    TFileName iDownloadDir;            // "" = keep in app storage
+    yt::Str iLbToken;                  // ListenBrainz user token
+    yt::Str iVisitor, iClientVersion;  // cached session (see CYtSession)
+    TInt iSessionAt;                   // unix seconds the session was fetched
+    const TDesC& Dir() const { return iDir; }
+    void SetMusicDirsDefault();
+    void AddMusicDirL(const TDesC& aDir);
+    void RemoveMusicDir(TInt aI);
+private:
+    CSettings(RFs& aFs) : iFs(aFs) {}
+    void LoadL();
+    void SaveL();
+    RFs& iFs;
+    TFileName iDir, iFile;
+};
+
+class CLibrary : public CBase
+{
+public:
+    static CLibrary* NewL(RFs& aFs, const TDesC& aDir);
+    ~CLibrary();
+    // likes (cache of the liked songs, newest first; the account copy is separate)
+    const RArray<TQItem>& Likes() const { return iLikes; }
+    TBool IsLiked(const TDesC& aId) const;
+    TBool AddLikeL(const TQItem& aItem);        // ETrue if added
+    TBool RemoveLike(const TDesC& aId);         // ETrue if it was there
+    TBool ToggleLikeL(const TQItem& aItem);     // returns new liked state
+    // recent searches, newest first, max 10
+    const RPointerArray<HBufC>& Searches() const { return iSearches; }
+    void AddSearchL(const TDesC& aQuery);
+    void ClearSearches();
+    // CPlayer's files (read-only snapshots)
+    void LoadHistoryL(RArray<TQItem>& aOut);
+    void LoadOfflineL(RArray<TQItem>& aOut);
+private:
+    CLibrary(RFs& aFs) : iFs(aFs) {}
+    void LoadL();
+    void SaveLikes();
+    void SaveSearches();
+    RFs& iFs;
+    TFileName iDir;
+    RArray<TQItem> iLikes;
+    RPointerArray<HBufC> iSearches;
+};
+#endif

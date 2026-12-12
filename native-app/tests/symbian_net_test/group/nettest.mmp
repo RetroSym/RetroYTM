@@ -1,0 +1,22 @@
+// RetroYTM net test exe (console-less). UID 0xE7A3D506 (register in UIDS.md before shipping).
+TARGET          nettest.exe
+TARGETTYPE      exe
+UID             0x1000007a 0xE7A3D506
+SECUREID        0xE7A3D506
+VENDORID        0
+CAPABILITY      NetworkServices LocalServices ReadUserData WriteUserData UserEnvironment ReadDeviceData
+EPOCSTACKSIZE   0x10000
+EPOCHEAPSIZE    0x20000 0x800000
+
+SOURCEPATH      ..\src
+SOURCE          nettest.cpp
+SOURCEPATH      ..\..\..\symbian
+SOURCE          net.cpp
+
+USERINCLUDE     ..\src ..\..\..\symbian
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\stdapis
+USERINCLUDE     ..\..\..\retrotls_core
+
+STATICLIBRARY   rtlscore.lib bearssl.lib
+LIBRARY         euser.lib efsrv.lib esock.lib insock.lib commdb.lib hal.lib random.lib
