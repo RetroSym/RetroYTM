@@ -6,7 +6,7 @@ import os
 import rjson
 
 MAX_HISTORY = 100
-KEEP = ('kind', 'id', 'title', 'sub', 'artist', 'dur', 'thumb', 'plid')
+KEEP = ('kind', 'id', 'title', 'sub', 'artist', 'dur', 'thumb', 'plid', 'path')
 
 
 def slim(item):

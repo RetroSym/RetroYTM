@@ -13,6 +13,8 @@
 #   thumb  thumbnail URL (u'' when none)
 #   plid   playlistId to play the item in (album/playlist), may be u''
 import re
+
+import auth
 import rjson
 
 try:
@@ -46,7 +48,7 @@ DEFAULT_CLIENTS = [
 ]
 # The visitor id and WEB_REMIX version from music.youtube.com (see
 # session_request); sent with every API call once known.
-SESSION = {'visitor': '', 'version': ''}
+SESSION = {'visitor': '', 'version': '', 'cookie': ''}   # cookie: never log it
 WEB_UA = ('Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 '
           'Firefox/128.0')
 
@@ -78,8 +80,10 @@ _TRI = ('musicTwoRowItemRenderer(title.%s,subtitle.runs.text,thumbnailRenderer.'
         'watchPlaylistEndpoint.playlistId))') % (_RUNS, _NAV)
 _SHELF = ('musicShelfRenderer(title.runs.text,contents.%s,'
           'continuations.nextContinuationData.continuation)') % _RLI
-_CAR = ('musicCarouselShelfRenderer(header.musicCarouselShelfBasicHeaderRenderer.title.runs.text,'
-        'contents(%s,%s))') % (_TRI, _RLI)
+_CAR = ('musicCarouselShelfRenderer(header.musicCarouselShelfBasicHeaderRenderer(title.runs.text,'
+        'strapline.runs.text),contents(%s,%s))') % (_TRI, _RLI)
+_CHIPS = ('header.chipCloudRenderer.chips.chipCloudChipRenderer(text.runs.text,'
+          'navigationEndpoint.browseEndpoint(browseId,params))')
 _NAVBTN = ('musicNavigationButtonRenderer(buttonText.runs.text,solid.leftStripeColor,'
            'clickCommand.browseEndpoint(browseId,params))')
 _GRID = ('gridRenderer(header.gridHeaderRenderer.title.runs.text,items(%s,%s))'
@@ -89,7 +93,7 @@ MASK_SEARCH = ('contents.tabbedSearchResultsRenderer.tabs.tabRenderer.content.'
                '(contents.%s,continuations.nextContinuationData.continuation)') % (_SHELF, _RLI)
 MASK_FEED = ('contents.singleColumnBrowseResultsRenderer.tabs.tabRenderer.content.'
              'sectionListRenderer(contents(%s,%s,%s),continuations.nextContinuationData.'
-             'continuation),continuationContents.sectionListContinuation(contents(%s,%s),'
+             'continuation,' + _CHIPS + '),continuationContents.sectionListContinuation(contents(%s,%s),'
              'continuations.nextContinuationData.continuation)') % (_CAR, _SHELF, _GRID, _CAR, _SHELF)
 _HDR = ('musicResponsiveHeaderRenderer(title.runs.text,straplineTextOne.runs.text,'
         'subtitle.runs.text,secondSubtitle.runs.text,%s,'
@@ -103,17 +107,21 @@ MASK_BROWSE = ('header(musicImmersiveHeaderRenderer(title.runs.text,%s),'
                'twoColumnBrowseResultsRenderer(tabs.tabRenderer.content.sectionListRenderer.'
                'contents.%s,secondaryContents.sectionListRenderer.contents(%s,'
                'musicPlaylistShelfRenderer(contents.%s,continuations.nextContinuationData.'
-               'continuation))))') % (
-    _THUMB, _CAR, _SHELF, _GRID, _RLI, _HDR, _SHELF, _RLI)
+               'continuation))),sectionListRenderer.contents(%s))') % (
+    _THUMB, _CAR, _SHELF, _GRID, _RLI, _HDR, _SHELF, _RLI, _CAR)
 _PPV = ('playlistPanelVideoRenderer(title.runs.text,longBylineText.runs.text,'
         'lengthText.runs.text,videoId,thumbnail.thumbnails(url,width))')
 MASK_NEXT = ('contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.'
-             'watchNextTabbedResultsRenderer.tabs.tabRenderer.content.musicQueueRenderer.'
+             'watchNextTabbedResultsRenderer.tabs.tabRenderer(title,endpoint.browseEndpoint.'
+             'browseId,content.musicQueueRenderer.'
              'content.playlistPanelRenderer.contents(%s,playlistPanelVideoWrapperRenderer.'
-             'primaryRenderer.%s)') % (_PPV, _PPV)
+             'primaryRenderer.%s))') % (_PPV, _PPV)
+MASK_SUGGEST = ('contents.searchSuggestionsSectionRenderer.contents.searchSuggestionRenderer.'
+                'navigationEndpoint.searchEndpoint.query')
 MASK_PLAYER = ('playabilityStatus(status,reason),streamingData(expiresInSeconds,'
                'hlsManifestUrl,adaptiveFormats(itag,url,contentLength,approxDurationMs,'
-               'xtags,audioTrack(id,audioIsDefault))),'
+               'xtags,audioTrack(id,audioIsDefault),loudnessDb)),'
+               'playerConfig.audioConfig.loudnessDb,'
                'videoDetails(videoId,title,author,lengthSeconds)')
 
 # itags to try, best first: 140 = AAC-LC 128k in MP4 (what the player wants)
@@ -135,11 +143,16 @@ def music_request(endpoint, body, mask):
     if SESSION['version']:
         client['clientVersion'] = SESSION['version']
     hdr = [('Content-Type', 'application/json'), ('User-Agent', WEB_UA),
-           ('Origin', 'https://music.youtube.com'),
-           ('X-Goog-FieldMask', mask)]
+           ('Origin', 'https://music.youtube.com')]
+    if mask:
+        hdr.append(('X-Goog-FieldMask', mask))
     if SESSION['visitor']:
         client['visitorData'] = SESSION['visitor']
         hdr.append(('X-Goog-Visitor-Id', SESSION['visitor']))
+    if SESSION.get('cookie'):
+        # signed in: the account's cookie and a SAPISIDHASH signature
+        hdr.append(('Referer', 'https://music.youtube.com/'))
+        hdr.extend(auth.headers(SESSION['cookie']))
     b['context'] = {'client': client}
     return (MUSIC + endpoint + '?prettyPrint=false', _hdr_text(hdr), rjson.dumps(b))
 
@@ -582,12 +595,15 @@ def _shelves_of(sections):
         if 'musicCarouselShelfRenderer' in s:
             r = s['musicCarouselShelfRenderer']
             title = runs_text(_get(r, 'header', 'musicCarouselShelfBasicHeaderRenderer', 'title'))
+            strap = runs_text(_get(r, 'header', 'musicCarouselShelfBasicHeaderRenderer',
+                                   'strapline'))
             items = _items_of(r.get('contents'))
             style = 'row'
             if items and 'musicResponsiveListItemRenderer' in (r.get('contents') or [{}])[0]:
                 style = 'list'
             if items:
-                out.append({'title': title, 'items': items, 'style': style, 'cont': None})
+                out.append({'title': title, 'items': items, 'style': style, 'cont': None,
+                            'strap': strap})
         elif 'musicShelfRenderer' in s:
             r = s['musicShelfRenderer']
             items = _items_of(r.get('contents'))
@@ -659,6 +675,120 @@ def parse_feed(data):
     return shelves, cont
 
 
+def parse_home(data):
+    """Home (or its next page) -> {'shelves', 'cont', 'chips'}; chips are
+    mood items (title, id FEmusic_home, params)."""
+    d = _load(data)
+    shelves, cont = parse_feed(d)
+    chips = []
+    for t in _get(d, 'contents', 'singleColumnBrowseResultsRenderer', 'tabs') or []:
+        for c in _get(t, 'tabRenderer', 'content', 'sectionListRenderer', 'header',
+                      'chipCloudRenderer', 'chips') or []:
+            r = c.get('chipCloudChipRenderer') or {}
+            b = _get(r, 'navigationEndpoint', 'browseEndpoint') or {}
+            if b.get('browseId'):
+                it = _new_item()
+                it['kind'] = 'chip'
+                it['id'] = b['browseId']
+                it['params'] = b.get('params') or u''
+                it['title'] = runs_text(r.get('text'))
+                chips.append(it)
+    return {'shelves': shelves, 'cont': cont, 'chips': chips}
+
+
+def home_more_request(token):
+    return continuation_request('browse', token, MASK_FEED)
+
+
+def suggest_request(text):
+    return music_request('music/get_search_suggestions', {'input': text}, MASK_SUGGEST)
+
+
+def parse_suggest(data):
+    """-> list of suggested queries."""
+    d = _load(data)
+    out = []
+    for sec in _get(d, 'contents') or []:
+        for c in _get(sec, 'searchSuggestionsSectionRenderer', 'contents') or []:
+            q = _get(c, 'searchSuggestionRenderer', 'navigationEndpoint', 'searchEndpoint',
+                     'query')
+            if q and q not in out:
+                out.append(q)
+    return out
+
+
+def lyrics_request(title, artist, album=u'', secs=0):
+    """LRCLIB lookup (lrclib.net, free, no key)."""
+    q = [('track_name', title), ('artist_name', (artist or u'').split(u',')[0].strip())]
+    if album:
+        q.append(('album_name', album))
+    if secs:
+        q.append(('duration', u'%d' % secs))
+    return ('https://lrclib.net/api/get?' + _qs(q), _hdr_text([('User-Agent', LRCLIB_UA)]), '')
+
+
+def lyrics_search_request(title, artist):
+    q = [('q', u'%s %s' % (title, (artist or u'').split(u',')[0].strip()))]
+    return ('https://lrclib.net/api/search?' + _qs(q), _hdr_text([('User-Agent', LRCLIB_UA)]), '')
+
+
+LRCLIB_UA = 'RetroYTM (github.com/manojanasuri16/RetroYTM)'
+
+
+def _qs(pairs):
+    out = []
+    for k, v in pairs:
+        if isinstance(v, unicode):
+            v = v.encode('utf-8')
+        e = []
+        for ch in v:
+            o = isinstance(ch, int) and ch or ord(ch)
+            c = chr(o)
+            if o < 128 and (c.isalnum() or c in '-_.~'):
+                e.append(c)
+            else:
+                e.append('%%%02X' % o)
+        out.append('%s=%s' % (k, ''.join(e)))
+    return '&'.join(out)
+
+
+def parse_lyrics(data):
+    """LRCLIB answer (one object, or a search list) -> {'synced', 'lines':
+    [(ms, text)]} or None when there are none."""
+    d = _load(data)
+    if isinstance(d, list):
+        pick = None
+        for x in d:
+            if x.get('syncedLyrics'):
+                pick = x
+                break
+        if pick is None and d:
+            pick = d[0]
+        d = pick
+    if not d:
+        return None
+    synced = d.get('syncedLyrics') or u''
+    lines = []
+    if synced:
+        for l in synced.split(u'\n'):
+            if not l.startswith(u'[') or u']' not in l:
+                continue
+            ts, txt = l[1:].split(u']', 1)
+            if u':' not in ts:
+                continue
+            m, sec = ts.split(u':', 1)
+            try:
+                lines.append((int((int(m) * 60 + float(sec)) * 1000), txt.strip()))
+            except ValueError:
+                continue
+        if lines:
+            return {'synced': 1, 'lines': lines}
+    plain = d.get('plainLyrics') or u''
+    if plain:
+        return {'synced': 0, 'lines': [(0, l.strip()) for l in plain.split(u'\n')]}
+    return None
+
+
 def parse_browse(data):
     """Album / playlist / artist page -> dict with title, sub, thumb, plid,
     shelves (the first 'list' shelf holds the tracks)."""
@@ -692,6 +822,9 @@ def parse_browse(data):
                         page['plid'] = p
         page['shelves'] = _shelves_of(_get(two, 'secondaryContents', 'sectionListRenderer',
                                            'contents'))
+    sl = _get(d, 'contents', 'sectionListRenderer', 'contents')
+    if sl:
+        page['shelves'].extend(_shelves_of(sl))      # a song's Related page
     one = _get(d, 'contents', 'singleColumnBrowseResultsRenderer', 'tabs')
     if one:
         for t in one:
@@ -714,6 +847,22 @@ def parse_browse(data):
             if page['plid']:
                 break
     return page
+
+
+def parse_next_full(data):
+    """-> {'items', 'related', 'lyrics'}: the queue and the browse ids of
+    the song's Related and Lyrics tabs (u'' when missing)."""
+    d = _load(data)
+    out = {'items': parse_next(d), 'related': u'', 'lyrics': u''}
+    tabs = _get(d, 'contents', 'singleColumnMusicWatchNextResultsRenderer', 'tabbedRenderer',
+                'watchNextTabbedResultsRenderer', 'tabs') or []
+    for t in tabs:
+        bid = _get(t, 'tabRenderer', 'endpoint', 'browseEndpoint', 'browseId') or u''
+        if bid.startswith(u'MPTR'):
+            out['related'] = bid
+        elif bid.startswith(u'MPLY'):
+            out['lyrics'] = bid
+    return out
 
 
 def parse_next(data):
@@ -768,8 +917,11 @@ def parse_player(data):
            'url': u'', 'length': 0, 'duration_ms': 0, 'expires': 0,
            'title': _get(d, 'videoDetails', 'title') or u'',
            'author': _get(d, 'videoDetails', 'author') or u'', 'itag': 0,
-           'hls': u'', 'track': None}
+           'hls': u'', 'track': None, 'loudness': None}
     sd = d.get('streamingData') or {}
+    ld = _get(d, 'playerConfig', 'audioConfig', 'loudnessDb')
+    if isinstance(ld, (int, float)):
+        out['loudness'] = float(ld)
     try:
         out['expires'] = int(sd.get('expiresInSeconds') or 0)
     except ValueError:
@@ -805,3 +957,126 @@ def dur_seconds(text):
         except ValueError:
             return 0
     return n
+
+
+# ------------------------------------------------------------ account
+# (only with a cookie: see auth.py)
+LIBRARY = (('playlists', u'Playlists', 'FEmusic_liked_playlists'),
+           ('albums', u'Albums', 'FEmusic_liked_albums'),
+           ('artists', u'Artists', 'FEmusic_library_corpus_artists'),
+           ('songs', u'Songs', 'FEmusic_liked_videos'))
+LIKED_MUSIC = u'VLLM'
+
+
+def signed_in():
+    return bool(SESSION.get('cookie'))
+
+
+def _find(d, key, depth=0):
+    """First value of key anywhere in d."""
+    if depth > 30:
+        return None
+    if isinstance(d, dict):
+        if key in d:
+            return d[key]
+        vals = d.values()
+    elif isinstance(d, list):
+        vals = d
+    else:
+        return None
+    for v in vals:
+        r = _find(v, key, depth + 1)
+        if r is not None:
+            return r
+    return None
+
+
+def _sections(d, out, depth=0):
+    """Every grid / shelf in the answer, in order (library pages nest them
+    differently from page to page)."""
+    if depth > 30:
+        return out
+    if isinstance(d, dict):
+        for k in ('gridRenderer', 'musicShelfRenderer', 'musicPlaylistShelfRenderer',
+                  'musicCarouselShelfRenderer'):
+            if k in d:
+                out.append({k: d[k]})
+                return out
+        for k in d.keys():
+            _sections(d[k], out, depth + 1)
+    elif isinstance(d, list):
+        for v in d:
+            _sections(v, out, depth + 1)
+    return out
+
+
+def account_request():
+    return music_request('account/account_menu',
+                         {'deviceTheme': 'DEVICE_THEME_SELECTED',
+                          'userInterfaceTheme': 'USER_INTERFACE_THEME_DARK'}, '')
+
+
+def parse_account(data):
+    """-> {'name', 'handle', 'photo'} or None when the cookie is not
+    signed in (expired, signed out in the browser)."""
+    d = _load(data)
+    h = _find(d, 'activeAccountHeaderRenderer')
+    if not h:
+        return None
+    return {'name': runs_text(h.get('accountName')),
+            'handle': runs_text(h.get('channelHandle')),
+            'photo': thumb_url(_get(h, 'accountPhoto', 'thumbnails'), 96)}
+
+
+def library_request(browse_id):
+    return music_request('browse', {'browseId': browse_id}, '')
+
+
+def parse_library(data):
+    """Library page -> (shelves, continuation or None)."""
+    d = _load(data)
+    shelves = _shelves_of(_sections(d.get('contents'), []))
+    cont = _find(d.get('contents'), 'nextContinuationData')
+    return shelves, cont and cont.get('continuation') or None
+
+
+def rate_request(vid, rating):
+    """rating 'like', 'dislike' or 'none'."""
+    ep = {'like': 'like/like', 'dislike': 'like/dislike'}.get(rating, 'like/removelike')
+    return music_request(ep, {'target': {'videoId': vid}}, '')
+
+
+def parse_ok(data):
+    _load(data)
+    return 1
+
+
+def playlist_add_request(plid, vid):
+    if plid.startswith('VL'):
+        plid = plid[2:]
+    return music_request('browse/edit_playlist',
+                         {'playlistId': plid,
+                          'actions': [{'action': 'ACTION_ADD_VIDEO', 'addedVideoId': vid}]}, '')
+
+
+def parse_playlist_edit(data):
+    d = _load(data)
+    st = d.get('status') or u''
+    if u'SUCCEEDED' not in st:
+        raise ValueError('playlist edit refused: %s' % st)
+    return 1
+
+
+def playlist_create_request(title, vid=None):
+    body = {'title': title, 'description': u'', 'privacyStatus': 'PRIVATE'}
+    if vid:
+        body['videoIds'] = [vid]
+    return music_request('playlist/create', body, '')
+
+
+def parse_playlist_create(data):
+    d = _load(data)
+    pid = d.get('playlistId')
+    if not pid:
+        raise ValueError('no playlist id')
+    return pid

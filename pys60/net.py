@@ -4,6 +4,7 @@
 # calls back on the UI thread from tick(). Python 2.5 compatible; the PC
 # tests drive it with tests/fake_retrotls.py.
 import os
+import time
 
 import rjson
 
@@ -18,6 +19,22 @@ E_TIMEOUT = -12
 E_HTTP = -5
 E_NET = -14
 
+
+
+try:
+    unicode
+except NameError:      # PC tests on Python 3: nothing to convert
+    class unicode(object):
+        pass
+
+
+def _b(v):
+    """str for the native module: unicode becomes UTF-8, None empty."""
+    if v is None:
+        return ''
+    if isinstance(v, unicode):
+        return v.encode('utf-8')
+    return v
 
 class Job(object):
     def __init__(self, url, headers, body, path, cb, pri, tag, flags=0, alt_url=None):
@@ -84,7 +101,10 @@ class Net(object):
                 self._rm(path)
                 return
             if not job.ok:
-                cb(None, job.msg or 'network error')
+                msg = job.msg or 'network error'
+                if job.http and ('%d' % job.http) not in msg:
+                    msg = '%s %d' % (msg, job.http)
+                cb(None, msg)
                 return
             try:
                 f = open(path, 'rb')
@@ -153,15 +173,19 @@ class Net(object):
             return
         pri, seq, j = self.queue.pop(0)
         self.cur = j
+        j.t0 = time.time()
         try:
+            url, path = _b(j.url), _b(j.path)
             if j.headers or j.body or j.flags:
-                j.handle = self.rt.request(j.url, j.path, j.headers, j.body, self.iap, j.flags)
+                j.handle = self.rt.request(url, path, _b(j.headers), _b(j.body), self.iap, j.flags)
             else:
-                j.handle = self.rt.start(j.url, j.path, self.iap)
+                j.handle = self.rt.start(url, path, self.iap)
         except Exception:
             j.ok = 0
             j.err = -11
             j.msg = 'cannot start: %s' % _exc()
+            if self.log:
+                self.log(j.msg)
             self.cur = None
             self._finish(j)
             return
@@ -221,10 +245,16 @@ class Net(object):
                 self.net_error_cb(j)
             except Exception:
                 pass
+        t1 = time.time()
         try:
             j.cb(j)
         except Exception:
             self._log('callback failed: %s' % _exc())
+        t2 = time.time()
+        if t2 - t1 > 0.15 or t1 - getattr(j, 't0', t1) > 1.5:
+            # timing line for slow requests: network+TLS time, then parse/draw time
+            u = j.url.split('?')[0].split('/')
+            self._log('slow %s net %.1fs cb %.2fs' % ('/'.join(u[-2:])[:40], t1 - getattr(j, 't0', t1), t2 - t1))
 
 
 def _exc():

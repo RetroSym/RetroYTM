@@ -6,16 +6,40 @@
 # item menu. Python 2.5 compatible.
 import time
 
-BG = 0x0F0F12
-BAR = 0x17171C
-CARD = 0x24242B
-CARD2 = 0x2E2E37
+import translit
+
+BG = 0x030303            # page background (Q3 design)
+BAR = 0x030303
+CHIP = 0x272727
+MINI = 0x212121
+CARD = 0x1C1C1C
+CARD2 = 0x2C2C2C
+LINE = 0x222222
 FG = 0xFFFFFF
-SUB = 0xA8A8B3
-DIM = 0x6C6C78
-ACC = 0x3DDC97          # accent (teal green)
-ONACC = 0x0B1F17
+SUB = 0xAAAAAA
+DIM = 0x717171
+ACC = 0xF0A030          # the app's record mark (orange)
+ONACC = 0x030303
 ERR = 0xFF7A7A
+TINT = 0x4A3A30         # now-playing background when the art has no colour yet
+
+
+def blend(c1, c2, a):
+    """c1 * (1 - a) + c2 * a, colours as 0xRRGGBB."""
+    out = 0
+    for sh in (16, 8, 0):
+        x = (c1 >> sh) & 255
+        y = (c2 >> sh) & 255
+        out |= int(x + (y - x) * a + 0.5) << sh
+    return out
+
+
+def scale(c, f):
+    out = 0
+    for sh in (16, 8, 0):
+        out |= min(255, int(((c >> sh) & 255) * f)) << sh
+    return out
+
 
 TABS = ((u'Home', 'home'), (u'Explore', 'explore'), (u'Library', 'library'))
 FILTERS = ((u'Songs', 'songs'), (u'Videos', 'videos'), (u'Albums', 'albums'),
@@ -25,7 +49,7 @@ SEP = u' \u2022 '
 
 def clean(s):
     """Text the phone's fonts can draw: no surrogates (emoji), no controls."""
-    s = u'%s' % (s or u'')
+    s = translit.romanize(u'%s' % (s or u''))
     out = []
     for ch in s:
         o = ord(ch)
@@ -62,6 +86,7 @@ class Painter(object):
         return (u'normal', int(size))
 
     def text(self, x, y, s, color, size, bold=0):
+        s = translit.romanize(s)
         base = int(y + size * 0.82)
         try:
             self.c.text((int(x), base), s, fill=color, font=self.font(size, bold))
@@ -69,6 +94,7 @@ class Painter(object):
             self.c.text((int(x), base), s, fill=color)
 
     def width(self, s, size, bold=0):
+        s = translit.romanize(s)
         k = (s, size, bold)
         w = self.wcache.get(k)
         if w is not None:
@@ -177,6 +203,26 @@ def icon(p, name, cx, cy, s, color):
     elif name == 'down':
         p.line([(cx - h * 0.7, cy - h * 0.3), (cx, cy + h * 0.35), (cx + h * 0.7, cy - h * 0.3)],
                color, max(2, int(s / 9)))
+    elif name in ('dl', 'dl_done'):
+        # arrow down onto a bar (download); done = in a filled circle
+        fg = color
+        if name == 'dl_done':
+            p.circle(cx, cy, h, color)
+            fg = 0x000000
+        lw = max(1, int(s / 9))
+        k = name == 'dl_done' and 0.55 or 0.8
+        p.line([(cx, cy - h * k), (cx, cy + h * k * 0.45)], fg, lw)
+        p.line([(cx - h * k * 0.55, cy - h * k * 0.05), (cx, cy + h * k * 0.5),
+                (cx + h * k * 0.55, cy - h * k * 0.05)], fg, lw)
+        p.line([(cx - h * k * 0.7, cy + h * k * 0.85), (cx + h * k * 0.7, cy + h * k * 0.85)], fg, lw)
+    elif name == 'gear':
+        p.ring(cx, cy, h * 0.62, color, max(2, int(s / 8)))
+        p.circle(cx, cy, h * 0.2, color)
+        for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            p.circle(cx + dx * h * 0.82, cy + dy * h * 0.82, max(1, h * 0.16), color)
+    elif name == 'person':
+        p.circle(cx, cy - h * 0.35, h * 0.38, color)
+        p.rrect(cx - h * 0.75, cy + h * 0.15, cx + h * 0.75, cy + h * 0.9, h * 0.35, color)
     elif name == 'more':
         for k in (-1, 0, 1):
             p.circle(cx, cy + k * s * 0.3, max(2, s * 0.08), color)
@@ -224,6 +270,57 @@ def icon(p, name, cx, cy, s, color):
     elif name == 'minus':
         w = max(2, s * 0.12)
         p.rect(cx - h * 0.75, cy - w / 2, cx + h * 0.75, cy + w / 2, color)
+    elif name == 'home_o':
+        w = max(2, int(s / 11))
+        p.line([(cx - h * 0.8, cy - h * 0.1), (cx, cy - h * 0.8), (cx + h * 0.8, cy - h * 0.1),
+                (cx + h * 0.8, cy + h * 0.8), (cx + h * 0.25, cy + h * 0.8),
+                (cx + h * 0.25, cy + h * 0.25), (cx - h * 0.25, cy + h * 0.25),
+                (cx - h * 0.25, cy + h * 0.8), (cx - h * 0.8, cy + h * 0.8),
+                (cx - h * 0.8, cy - h * 0.1)], color, w)
+    elif name == 'explore_o':
+        w = max(2, int(s / 11))
+        p.ring(cx, cy, h * 0.82, color, w)
+        p.line([(cx + h * 0.32, cy - h * 0.32), (cx + h * 0.12, cy + h * 0.12),
+                (cx - h * 0.32, cy + h * 0.32), (cx - h * 0.12, cy - h * 0.12),
+                (cx + h * 0.32, cy - h * 0.32)], color, w)
+    elif name == 'library_o':
+        w = max(2, int(s / 11))
+        p.line([(cx - h * 0.7, cy - h * 0.8), (cx - h * 0.7, cy + h * 0.8)], color, w)
+        p.line([(cx - h * 0.2, cy - h * 0.8), (cx - h * 0.2, cy + h * 0.8)], color, w)
+        p.line([(cx + h * 0.25, cy - h * 0.8), (cx + h * 0.8, cy + h * 0.8)], color, w)
+    elif name in ('repeat', 'repeat1'):
+        w = max(2, int(s / 11))
+        p.line([(cx - h * 0.75, cy + h * 0.1), (cx - h * 0.75, cy - h * 0.45),
+                (cx + h * 0.6, cy - h * 0.45)], color, w)
+        p.poly([(cx + h * 0.45, cy - h * 0.75), (cx + h * 0.85, cy - h * 0.45),
+                (cx + h * 0.45, cy - h * 0.15)], color)
+        p.line([(cx + h * 0.75, cy - h * 0.1), (cx + h * 0.75, cy + h * 0.45),
+                (cx - h * 0.6, cy + h * 0.45)], color, w)
+        p.poly([(cx - h * 0.45, cy + h * 0.15), (cx - h * 0.85, cy + h * 0.45),
+                (cx - h * 0.45, cy + h * 0.75)], color)
+        if name == 'repeat1':
+            p.rect(cx - h * 0.06, cy - h * 0.3, cx + h * 0.1, cy + h * 0.3, color)
+    elif name in ('thumbup', 'thumbup_on', 'thumbdown'):
+        d = name == 'thumbdown' and -1 or 1
+        hand = [(-0.45, -0.05), (-0.1, -0.85), (0.05, -0.85), (0.12, -0.7), (0.0, -0.22),
+                (0.7, -0.22), (0.85, -0.05), (0.65, 0.75), (0.5, 0.85), (-0.45, 0.85)]
+        cuff = [(-0.85, -0.05), (-0.55, -0.05), (-0.55, 0.85), (-0.85, 0.85)]
+        hp = [(cx + x * h, cy + d * y * h) for x, y in hand]
+        cp = [(cx + x * h, cy + d * y * h) for x, y in cuff]
+        if name == 'thumbup_on':
+            p.poly(hp, color)
+            p.poly(cp, color)
+        else:
+            w = max(2, int(s / 12))
+            p.line(hp + [hp[0]], color, w)
+            p.line(cp + [cp[0]], color, w)
+    elif name == 'close':
+        w = max(2, int(s / 9))
+        p.line([(cx - h * 0.6, cy - h * 0.6), (cx + h * 0.6, cy + h * 0.6)], color, w)
+        p.line([(cx + h * 0.6, cy - h * 0.6), (cx - h * 0.6, cy + h * 0.6)], color, w)
+    elif name == 'logo':
+        p.circle(cx, cy, h, ACC)
+        p.circle(cx, cy, h * 0.3, BG)
     elif name == 'note':
         p.circle(cx - h * 0.3, cy + h * 0.45, h * 0.32, color)
         p.rect(cx - h * 0.02, cy - h * 0.8, cx + h * 0.14, cy + h * 0.45, color)
@@ -243,14 +340,21 @@ class Ui(object):
                       'explore': {'type': 'explore', 'scroll': 0, 'shelves': None, 'loading': 0},
                       'library': {'type': 'library', 'scroll': 0}}
         self.hits = []
-        self.rows = {}           # row id -> (x scroll, content width, y1, y2)
+        self.rows = {}           # row id -> (max x scroll, y1, y2)
         self.down = None         # (x, y, t)
         self.drag = None         # 'v', ('h', row id) or 'seek'
         self.last = None
         self.max_scroll = 0
         self.toast = None        # (text, until)
-        self.overlay = None      # 'now' or 'queue' or None
+        self.overlay = None      # 'now' or None
+        self.now_tab = None      # None (player), 'queue', 'lyrics', 'related'
+        self.now_pg = {'scroll': 0}
+        self.lyr_auto = 1        # lyrics follow the song until the user scrolls
         self.wcache = {}         # text widths
+        self.tint = TINT
+        self.fling = None        # [velocity px/s, last time, target]
+        self.trail = []          # recent (time, x, y) of the finger
+        self.fling_stopped = 0
 
     # ------------------------------------------------------------ pages
     def page(self):
@@ -265,8 +369,8 @@ class Ui(object):
 
     def back(self):
         """1 if something was closed, 0 at the root (= leave the app)."""
-        if self.overlay == 'queue':
-            self.overlay = 'now'
+        if self.overlay and self.now_tab:
+            self.now_tab = None
             return 1
         if self.overlay:
             self.overlay = None
@@ -291,8 +395,8 @@ class Ui(object):
         tabs = self.h - self.u(56)
         mini = tabs
         if self.app.player.current() is not None:
-            mini = tabs - self.u(60)
-        return self.u(52), mini, mini, tabs
+            mini = tabs - self.u(52)
+        return self.u(56), mini, mini, tabs
 
     # ------------------------------------------------------------ drawing
     def draw(self, c):
@@ -300,12 +404,10 @@ class Ui(object):
         self.p = p
         self.hits = []
         w, h = self.w, self.h
-        p.rect(0, 0, w, h, BG)
         if self.overlay == 'now':
             self.draw_now(p)
-        elif self.overlay == 'queue':
-            self.draw_queue(p)
         else:
+            p.rect(0, 0, w, h, BG)
             top, bottom, mini, tabs = self.areas()
             self.content_box = (top, bottom)
             self.draw_page(p, top, bottom)
@@ -313,56 +415,69 @@ class Ui(object):
             if mini < tabs:
                 self.draw_mini(p, mini, tabs)
             self.draw_tabs(p, tabs)
+        self.draw_pressed(p)
         if self.toast and time.time() < self.toast[1]:
             s = self.u(13)
             t = p.fit(self.toast[0], s, w - self.u(48))
             tw = p.width(t, s)
-            y = self.h - self.u(150)
+            y = self.h - self.u(160)
             p.rrect((w - tw) // 2 - self.u(14), y, (w + tw) // 2 + self.u(14), y + self.u(34),
-                    self.u(16), CARD2)
+                    self.u(17), 0x3A3A3A)
             p.text((w - tw) // 2, y + self.u(9), t, FG, s)
+
+    def draw_pressed(self, p):
+        """Lights up what the finger is on, from the moment it touches."""
+        if self.down is None or self.drag is not None or self.fling_stopped:
+            return
+        x, y = self.down[0], self.down[1]
+        for i in range(len(self.hits) - 1, -1, -1):
+            (x1, y1, x2, y2), action = self.hits[i]
+            if x1 <= x < x2 and y1 <= y < y2:
+                if action[0] in ('seek', 'nop') or y2 - y1 > self.u(240):
+                    return
+                self.app.shade(p, (x1, y1, x2, y2))
+                return
 
     def hit(self, box, action):
         self.hits.append((box, action))
 
     def draw_topbar(self, p):
         w = self.w
-        hh = self.u(52)
+        u = self.u
+        hh = u(56)
         p.rect(0, 0, w, hh, BG)
         pg = self.page()
-        x = self.u(14)
+        x = u(16)
         if self.stack:
-            icon(p, 'back', self.u(26), hh // 2, self.u(22), FG)
-            self.hit((0, 0, self.u(52), hh), ('back',))
-            x = self.u(52)
-        title = self.page_title(pg)
+            icon(p, 'back', u(28), hh // 2, u(22), FG)
+            self.hit((0, 0, u(56), hh), ('back',))
+            x = u(56)
         if pg['type'] == 'search':
-            # the search field
-            bx1, bx2 = x, w - self.u(56)
-            p.rrect(bx1, self.u(8), bx2, hh - self.u(8), self.u(18), CARD)
-            icon(p, 'search', bx1 + self.u(20), hh // 2, self.u(18), SUB)
+            bx1, bx2 = x, w - u(52)
+            p.rrect(bx1, u(9), bx2, hh - u(9), u(19), CHIP)
+            icon(p, 'search', bx1 + u(20), hh // 2, u(18), SUB)
             q = pg.get('query') or u''
-            t = q and p.fit(q, self.u(15), bx2 - bx1 - self.u(44)) or u'Search songs, artists...'
-            p.text(bx1 + self.u(38), hh // 2 - self.u(9), t, q and FG or DIM, self.u(15))
+            t = q and p.fit(q, u(15), bx2 - bx1 - u(44)) or u'Search songs, artists...'
+            p.text(bx1 + u(38), hh // 2 - u(9), t, q and FG or DIM, u(15))
             self.hit((bx1, 0, bx2, hh), ('query',))
         else:
-            size = self.u(20)
             if not self.stack:
-                # app name on the tab roots
-                icon(p, 'note', x + self.u(11), hh // 2, self.u(22), ACC)
-                p.text(x + self.u(28), hh // 2 - self.u(11), u'RetroYTM', FG, size, 1)
+                # the app name with its record mark on the tab roots
+                icon(p, 'logo', x + u(13), hh // 2, u(26), ACC)
+                p.text(x + u(34), hh // 2 - u(11), u'RetroYTM', FG, u(20), 1)
             else:
-                p.text(x, hh // 2 - self.u(11), p.fit(title, size, w - x - self.u(100)), FG, size, 1)
-            icon(p, 'search', w - self.u(72), hh // 2, self.u(22), FG)
-            self.hit((w - self.u(96), 0, w - self.u(48), hh), ('search',))
-        icon(p, 'more', w - self.u(24), hh // 2, self.u(20), FG)
-        self.hit((w - self.u(48), 0, w, hh), ('appmenu',))
+                title = self.page_title(pg)
+                p.text(x, hh // 2 - u(11), p.fit(title, u(20), w - x - u(100), 1), FG, u(20), 1)
+            icon(p, 'search', w - u(70), hh // 2, u(22), FG)
+            self.hit((w - u(94), 0, w - u(46), hh), ('search',))
+        icon(p, 'more', w - u(24), hh // 2, u(20), FG)
+        self.hit((w - u(46), 0, w, hh), ('appmenu',))
 
     def page_title(self, pg):
         t = pg['type']
         if t == 'detail':
             return (pg.get('data') or {}).get('title') or pg['item'].get('title') or u''
-        if t == 'list':
+        if t in ('list', 'settings'):
             return pg.get('title') or u''
         if t == 'search':
             return u'Search'
@@ -370,47 +485,47 @@ class Ui(object):
 
     def draw_tabs(self, p, y):
         w = self.w
+        u = self.u
         p.rect(0, y, w, self.h, BAR)
+        p.rect(0, y, w, y + 1, LINE)
         n = len(TABS)
         for i in range(n):
             label, key = TABS[i]
             x1 = w * i // n
             x2 = w * (i + 1) // n
             on = (self.tab == key and not self.stack)
-            col = on and FG or DIM
+            col = on and FG or SUB
             cx = (x1 + x2) // 2
-            if on:
-                p.rrect(cx - self.u(28), y + self.u(6), cx + self.u(28), y + self.u(32), self.u(13), CARD2)
-            icon(p, key, cx, y + self.u(19), self.u(20), on and ACC or col)
-            s = self.u(11)
-            p.text(cx - p.width(label, s) // 2, y + self.u(36), label, col, s)
+            icon(p, key + '_o', cx, y + u(20), u(22), col)
+            s = u(11)
+            p.text(cx - p.width(label, s) // 2, y + u(36), label, col, s)
             self.hit((x1, y, x2, self.h), ('tab', key))
 
     def draw_mini(self, p, y1, y2):
         w = self.w
+        u = self.u
         pl = self.app.player
         it = pl.current()
-        p.rect(0, y1, w, y2, CARD)
-        # progress line on top
+        p.rect(0, y1, w, y2, MINI)
         dur = pl.duration() or 1
         frac = min(1.0, pl.position() / float(dur))
-        p.rect(0, y1, w, y1 + self.u(2), CARD2)
-        p.rect(0, y1, int(w * frac), y1 + self.u(2), ACC)
-        a = self.u(44)
-        ax, ay = self.u(10), y1 + (y2 - y1 - a) // 2
+        p.rect(0, y1, w, y1 + u(2), 0x3A3A3A)
+        p.rect(0, y1, int(w * frac), y1 + u(2), FG)
+        a = u(40)
+        ax, ay = u(10), y1 + (y2 - y1 - a) // 2
         self.art(p, it, ax, ay, a)
-        tx = ax + a + self.u(10)
-        tw = w - tx - self.u(100)
-        p.text(tx, y1 + self.u(11), p.fit(it.get('title'), self.u(15), tw, 1), FG, self.u(15), 1)
+        tx = ax + a + u(10)
+        tw = w - tx - u(96)
+        p.text(tx, y1 + u(8), p.fit(it.get('title'), u(14), tw), FG, u(14))
         sub = self.status_line(pl, it)
-        p.text(tx, y1 + self.u(32), p.fit(sub, self.u(12), tw), pl.state == 'error' and ERR or SUB, self.u(12))
+        p.text(tx, y1 + u(27), p.fit(sub, u(12), tw), pl.state == 'error' and ERR or SUB, u(12))
         cy = (y1 + y2) // 2
-        bx = w - self.u(78)
-        self.draw_playbtn(p, bx, cy, self.u(30), 0)
-        self.hit((bx - self.u(24), y1, bx + self.u(24), y2), ('toggle',))
-        icon(p, 'next', w - self.u(26), cy, self.u(22), FG)
-        self.hit((w - self.u(50), y1, w, y2), ('next',))
-        self.hit((0, y1, bx - self.u(24), y2), ('now',))
+        bx = w - u(70)
+        self.draw_playbtn(p, bx, cy, u(28), 0)
+        self.hit((bx - u(24), y1, bx + u(24), y2), ('toggle',))
+        icon(p, 'next', w - u(24), cy, u(20), FG)
+        self.hit((w - u(46), y1, w, y2), ('next',))
+        self.hit((0, y1, bx - u(24), y2), ('now',))
 
     def status_line(self, pl, it):
         if pl.state == 'error':
@@ -422,22 +537,21 @@ class Ui(object):
             return u'Loading...'
         return it.get('artist') or it.get('sub') or u''
 
-    def draw_playbtn(self, p, cx, cy, size, big):
+    def draw_playbtn(self, p, cx, cy, size, big, bg=FG, fg=0x111111):
         pl = self.app.player
         r = size // 2
         if big:
-            p.circle(cx, cy, r, FG)
-            col = BG
+            p.circle(cx, cy, r, bg)
+            col = fg
         else:
             col = FG
         if pl.state == 'playing':
-            icon(p, 'pause', cx, cy, int(size * (big and 0.45 or 0.75)), col)
+            icon(p, 'pause', cx, cy, int(size * (big and 0.42 or 0.75)), col)
         elif pl.state == 'loading':
-            # three dots while buffering
             for k in (-1, 0, 1):
                 p.circle(cx + k * size * 0.2, cy, max(2, size * 0.06), col)
         else:
-            icon(p, 'play', cx + size * 0.04, cy, int(size * (big and 0.45 or 0.75)), col)
+            icon(p, 'play', cx + size * 0.04, cy, int(size * (big and 0.42 or 0.75)), col)
 
     def art(self, p, it, x, y, s, rounded=1):
         """Thumbnail of an item (or a placeholder) in an s x s square."""
@@ -457,40 +571,66 @@ class Ui(object):
         out = []
         t = pg['type']
         if t == 'home':
+            if pg.get('chips'):
+                out.append(('chips', u(50), ('chip', pg['chips'], pg.get('chip'))))
             hist = self.app.store.data['history'][:12]
-            if hist:
-                out.append(('title', u(44), u'Recently played'))
-                out.append(('row', u(184), ('hist', hist)))
+            if hist and not pg.get('chip'):
+                out.append(('title', u(46), u'Listen again'))
+                out.append(('row', u(206), ('hist', hist)))
             self.feed_blocks(pg, out)
+            if pg.get('cont') and pg.get('shelves'):
+                out.append(('loadmore', u(56), None))
         elif t == 'explore':
             self.feed_blocks(pg, out)
         elif t == 'library':
             st = self.app.store.data
-            out.append(('title', u(44), u'Your library'))
+            if self.app.signed_in():
+                ac = self.app.account or {}
+                out.append(('title', u(46), u'YouTube Music'))
+                out.append(('lib', u(64), ('settings', ac.get('name') or u'Signed in',
+                                           ac.get('handle') or u'Account', 'person')))
+                out.append(('lib', u(64), ('yt:liked', u'Liked music', u'On your account', 'heart_on')))
+                out.append(('lib', u(64), ('yt:playlists', u'Playlists', u'On your account', 'library')))
+                out.append(('lib', u(64), ('yt:albums', u'Albums', u'Saved albums', 'note')))
+                out.append(('lib', u(64), ('yt:artists', u'Artists', u'Subscriptions', 'person')))
+            out.append(('title', u(46), u'Your library'))
             out.append(('lib', u(64), ('likes', u'Liked songs', songs(len(st['likes'])), 'heart_on')))
             out.append(('lib', u(64), ('history', u'History', songs(len(st['history'])), 'queue')))
+            out.append(('lib', u(64), ('local', u'On this phone', self.app.local_sub(), 'note')))
+            dls = self.app.player.downloads()
+            out.append(('lib', u(64), ('downloads', u'Downloads', self.dl_sub(dls), 'dl')))
             n = len([k for k in self.app.player.cache.keys()])
-            out.append(('lib', u(64), ('cached', u'On this phone', songs(n) + u' saved', 'note')))
-            out.append(('title', u(44), u'Playlists'))
+            out.append(('lib', u(64), ('cached', u'Recently played', songs(n) + u' cached', 'note')))
+            out.append(('title', u(46), u'Playlists'))
             for pl in st['playlists']:
                 out.append(('lib', u(64), ('pl:' + pl['name'], pl['name'], songs(len(pl['items'])), 'library')))
             out.append(('lib', u(64), ('newpl', u'New playlist', u'', 'plus')))
-            out.append(('title', u(44), u'About'))
-            out.append(('text', u(80), u'RetroYTM %s. Music search, radio and playback. '
-                        u'Library, likes and playlists stay on this phone.' % self.app.version))
+            out.append(('lib', u(64), ('settings', u'Settings', u'ListenBrainz, playback', 'gear')))
+            out.append(('title', u(46), u'About'))
+            out.append(('text', u(80), u'RetroYTM %s. Unofficial music client. The library here stays '
+                        u'on this phone; sign-in is optional.' % self.app.version))
+        elif t == 'settings':
+            out.append(('listhead', u(72), pg))
+            for row in self.app.settings_rows():
+                if row[0] == 'title':
+                    out.append(('title', u(46), row[1]))
+                else:
+                    out.append(('lib', u(64), row))
         elif t == 'search':
-            out.append(('chips', u(48), ('filter', FILTERS, pg.get('filter') or 'songs')))
+            out.append(('chips', u(50), ('filter', FILTERS, pg.get('filter') or 'songs')))
             if not pg.get('query'):
                 recent = self.app.store.setting('searches', []) or []
                 if recent:
-                    out.append(('title', u(40), u'Recent searches'))
+                    out.append(('title', u(42), u'Recent searches'))
                     for q in recent[:10]:
-                        out.append(('recent', u(48), q))
+                        out.append(('recent', u(48), ('recent', q, 'search')))
                 else:
                     out.append(('text', u(60), u'Tap the search field to type.'))
+            for q in pg.get('suggest') or []:
+                out.append(('recent', u(44), ('suggest', q, 'search')))
             self.status_blocks(pg, out)
             for it in pg.get('items') or []:
-                out.append(('item', u(64), it))
+                out.append(('item', u(60), it))
             if pg.get('cont') and pg.get('items'):
                 out.append(('more', u(56), u'More results'))
         elif t == 'detail':
@@ -502,21 +642,30 @@ class Ui(object):
                 for sh in d['shelves']:
                     if sh['style'] == 'list':
                         if sh['title'] and not first:
-                            out.append(('title', u(44), sh['title']))
+                            out.append(('title', u(46), sh['title']))
                         for it in sh['items']:
-                            out.append(('item', u(64), it))
+                            out.append(('item', u(60), it))
                     else:
-                        out.append(('title', u(44), sh['title']))
-                        out.append(('row', u(184), (id(sh), sh['items'])))
+                        out.append(('title', u(46), sh['title']))
+                        out.append(('row', u(206), (id(sh), sh['items'])))
                     first = 0
         elif t == 'list':
             items = pg['items']
             out.append(('listhead', u(72), pg))
-            if not items:
+            self.status_blocks(pg, out)
+            if not items and not pg.get('loading') and not pg.get('error'):
                 out.append(('text', u(60), pg.get('empty') or u'Nothing here yet.'))
             for it in items:
-                out.append(('item', u(64), it))
+                out.append(('item', u(60), it))
         return out
+
+    def dl_sub(self, dls):
+        pl = self.app.player
+        n = len(dls)
+        busy = len(pl.dlq) + (pl.bg is not None and 1 or 0)
+        if busy:
+            return u'%s, %d to go' % (songs(n), busy)
+        return songs(n)
 
     def feed_blocks(self, pg, out):
         u = self.u
@@ -525,20 +674,27 @@ class Ui(object):
             items = sh['items']
             if items and items[0]['kind'] == 'mood':
                 if sh['title']:
-                    out.append(('title', u(44), sh['title']))
+                    out.append(('title', u(46), sh['title']))
                 for k in range(0, len(items), 2):
                     out.append(('moods', u(52), items[k:k + 2]))
                 continue
-            out.append(('title', u(44), sh['title']))
-            if sh['style'] == 'list':
-                for it in items[:8]:
-                    out.append(('item', u(64), it))
+            if sh.get('strap'):
+                out.append(('strap', u(20), sh['strap']))
+            songs_only = items and len([1 for it in items if it['kind'] in ('song', 'video')]) == len(items)
+            if sh['style'] == 'list' or (songs_only and sh['style'] != 'row'):
+                n = len(items)
+                out.append(('title', u(42), (sh['title'], n > 4 and sh or None)))
+                for it in items[:4]:
+                    out.append(('item', u(60), it))
             else:
-                out.append(('row', u(184), (id(sh), items)))
+                out.append(('title', u(46), sh['title']))
+                out.append(('row', u(206), (id(sh), items)))
 
     def status_blocks(self, pg, out):
         if pg.get('loading'):
-            out.append(('text', self.u(60), u'Loading...'))
+            # placeholder rows at once, the content replaces them
+            for i in range(7):
+                out.append(('skel', self.u(60), i))
         elif pg.get('error'):
             out.append(('error', self.u(96), pg['error']))
 
@@ -555,30 +711,57 @@ class Ui(object):
             pg['scroll'] = 0
         y = top - pg['scroll']
         self.rows = {}
+        ahead = bottom + (bottom - top)
         for kind, bh, data in bl:
             if y + bh > top and y < bottom:
                 self.draw_block(p, kind, y, bh, data, top, bottom)
+            elif bottom <= y < ahead or top - (bottom - top) < y + bh <= top:
+                self.prefetch(kind, data)
             y += bh
-        # cover what scrolled under the bars
         if self.max_scroll > 0 and total:
-            # scroll indicator
             frac = pg['scroll'] / float(self.max_scroll)
             vh = bottom - top
             bar = max(self.u(30), vh * vh // (total + 1))
             by = top + int((vh - bar) * frac)
             p.rect(self.w - self.u(3), by, self.w, by + bar, CARD2)
 
+    def prefetch(self, kind, data):
+        """Thumbnails of blocks one screen away start loading early."""
+        if kind == 'item':
+            its = [data]
+        elif kind == 'row':
+            its = data[1][:3]
+        else:
+            return
+        for it in its:
+            if it.get('thumb'):
+                self.app.prefetch_thumb(it['thumb'])
+
     def draw_block(self, p, kind, y, bh, data, top, bottom):
         u = self.u
         w = self.w
         if kind == 'title':
-            p.text(u(16), y + u(14), p.fit(data, u(19), w - u(32), 1), FG, u(19), 1)
+            more = None
+            if isinstance(data, tuple):
+                data, more = data
+            tw = w - u(32)
+            if more:
+                t = u'More'
+                mw = p.width(t, u(12)) + u(24)
+                p.rrect(w - u(16) - mw, y + u(10), w - u(16), y + u(36), u(13), BG)
+                p.frame(w - u(16) - mw, y + u(10), w - u(16), y + u(36), 0x3A3A3A)
+                p.text(w - u(16) - mw + u(12), y + u(16), t, FG, u(12))
+                self.hit((w - u(32) - mw, y, w, y + bh), ('shelf', more))
+                tw -= mw + u(8)
+            p.text(u(16), y + u(10), p.fit(data, u(22), tw, 1), FG, u(22), 1)
+        elif kind == 'strap':
+            p.text(u(16), y + u(4), p.fit(data.upper(), u(12), w - u(32)), SUB, u(12))
         elif kind == 'text':
             self.wrap(p, data, u(16), y + u(12), w - u(32), u(14), SUB, 3)
         elif kind == 'error':
             self.wrap(p, data, u(16), y + u(8), w - u(32), u(14), ERR, 2)
             bx = u(16)
-            p.rrect(bx, y + u(52), bx + u(96), y + u(86), u(17), CARD2)
+            p.rrect(bx, y + u(52), bx + u(96), y + u(86), u(17), CHIP)
             p.text(bx + u(28), y + u(61), u'Retry', FG, u(14), 1)
             self.hit((bx, y + u(52), bx + u(96), y + u(86)), ('retry',))
         elif kind == 'item':
@@ -588,19 +771,28 @@ class Ui(object):
         elif kind == 'chips':
             self.draw_chips(p, data, y, bh)
         elif kind == 'recent':
-            icon(p, 'search', u(30), y + bh // 2, u(18), DIM)
-            p.text(u(56), y + u(14), p.fit(data, u(15), w - u(72)), FG, u(15))
-            self.hit((0, y, w, y + bh), ('recent', data))
+            act, q, ic = data
+            icon(p, ic, u(30), y + bh // 2, u(18), DIM)
+            p.text(u(56), y + (bh - u(15)) // 2, p.fit(q, u(15), w - u(72)), FG, u(15))
+            self.hit((0, y, w, y + bh), (act, q))
         elif kind == 'more':
-            p.rrect(u(16), y + u(10), w - u(16), y + bh - u(6), u(20), CARD)
+            p.rrect(u(16), y + u(10), w - u(16), y + bh - u(6), u(20), CHIP)
             t = data
             p.text((w - p.width(t, u(14))) // 2, y + u(20), t, FG, u(14), 1)
             self.hit((0, y, w, y + bh), ('more',))
+        elif kind == 'loadmore':
+            t = u'Loading more...'
+            p.text((w - p.width(t, u(13))) // 2, y + u(18), t, DIM, u(13))
+            self.app.home_more()
+        elif kind == 'skel':
+            p.rrect(u(16), y + u(6), u(64), y + u(54), u(4), CARD2)
+            p.rrect(u(76), y + u(14), w - u(60 + 18 * (data % 3)), y + u(26), u(5), CHIP)
+            p.rrect(u(76), y + u(34), w - u(140 + 14 * (data % 2)), y + u(44), u(5), CARD2)
         elif kind == 'lib':
             key, title, sub, ic = data
-            p.rrect(u(16), y + u(8), u(64), y + u(56), u(6), CARD2)
+            p.rrect(u(16), y + u(8), u(64), y + u(56), u(4), CHIP)
             icon(p, ic, u(40), y + u(32), u(22), key == 'likes' and ACC or FG)
-            p.text(u(78), y + u(12), p.fit(title, u(16), w - u(100), 1), FG, u(16), 1)
+            p.text(u(78), y + u(12), p.fit(title, u(16), w - u(100)), FG, u(16))
             if sub:
                 p.text(u(78), y + u(34), sub, SUB, u(13))
             self.hit((0, y, w, y + bh), ('lib', key))
@@ -608,9 +800,9 @@ class Ui(object):
             cw = (w - u(16) * 2 - u(10)) // 2
             x = u(16)
             for it in data:
-                p.rrect(x, y + u(4), x + cw, y + bh - u(4), u(6), CARD)
+                p.rrect(x, y + u(4), x + cw, y + bh - u(4), u(8), CHIP)
                 col = it.get('color') or ACC
-                p.rect(x, y + u(4) + u(6), x + u(5), y + bh - u(4) - u(6), col)
+                p.rect(x, y + u(4) + u(8), x + u(4), y + bh - u(4) - u(8), col)
                 p.text(x + u(16), y + u(17), p.fit(it['title'], u(14), cw - u(24), 1), FG, u(14), 1)
                 self.hit((x, y, x + cw, y + bh), ('open', it))
                 x += cw + u(10)
@@ -619,66 +811,85 @@ class Ui(object):
         elif kind == 'listhead':
             pg = data
             p.text(u(16), y + u(6), p.fit(pg.get('title'), u(22), w - u(140), 1), FG, u(22), 1)
-            p.text(u(16), y + u(36), songs(len(pg['items'])), SUB, u(13))
+            if 'items' not in pg:
+                if pg.get('sub'):
+                    p.text(u(16), y + u(38), p.fit(pg['sub'], u(13), w - u(32)), SUB, u(13))
+                return
+            p.text(u(16), y + u(38), songs(len(pg['items'])), SUB, u(13))
             if pg['items']:
-                self.draw_round_btn(p, w - u(48), y + u(30), u(44), 'play', ('playall', 0))
-                self.draw_round_btn(p, w - u(104), y + u(30), u(40), 'shuffle', ('playall', 1), 0)
+                self.draw_round_btn(p, w - u(46), y + u(30), u(48), 'play', ('playall', 0))
+                self.draw_round_btn(p, w - u(102), y + u(30), u(40), 'shuffle', ('playall', 1), 0)
 
-    def wrap(self, p, text, x, y, maxw, size, color, lines):
+    def wrap(self, p, text, x, y, maxw, size, color, lines, bold=0, step=None):
+        """Draws text over at most `lines` lines; returns the lines used."""
         words = clean(text).split(u' ')
         cur = u''
         n = 0
+        step = step or int(size * 1.35)
         for wd in words:
             t = cur and cur + u' ' + wd or wd
-            if p.width(t, size) <= maxw:
+            if p.width(t, size, bold) <= maxw:
                 cur = t
                 continue
             if cur:
-                p.text(x, y, cur, color, size)
-                y += int(size * 1.35)
+                if color is not None:
+                    p.text(x, y, cur, color, size, bold)
+                y += step
                 n += 1
                 if n >= lines:
-                    return
+                    return n
             cur = wd
         if cur and n < lines:
-            p.text(x, y, p.fit(cur, size, maxw), color, size)
+            if color is not None:
+                p.text(x, y, p.fit(cur, size, maxw, bold), color, size, bold)
+            n += 1
+        return n
 
     def draw_round_btn(self, p, cx, cy, size, ic, action, filled=1):
         if filled:
-            p.circle(cx, cy, size // 2, ACC)
-            icon(p, ic, cx + (ic == 'play' and size * 0.04 or 0), cy, int(size * 0.42), ONACC)
+            p.circle(cx, cy, size // 2, FG)
+            icon(p, ic, cx + (ic == 'play' and size * 0.04 or 0), cy, int(size * 0.42), 0x111111)
         else:
-            p.circle(cx, cy, size // 2, CARD2)
+            p.circle(cx, cy, size // 2, CHIP)
             icon(p, ic, cx, cy, int(size * 0.5), FG)
         r = size // 2 + self.u(4)
         self.hit((cx - r, cy - r, cx + r, cy + r), action)
 
-    def draw_item(self, p, it, y, bh):
+    def draw_item(self, p, it, y, bh, fg=FG, sub_col=SUB, menu=1):
         u = self.u
         w = self.w
         cur = self.app.player.current()
         playing = cur is not None and cur.get('id') == it.get('id')
         a = u(48)
         self.art(p, it, u(16), y + (bh - a) // 2, a, it['kind'] != 'artist')
-        if it['kind'] == 'artist':
-            pass
         tx = u(16) + a + u(12)
-        tw = w - tx - u(48)
-        p.text(tx, y + u(12), p.fit(it.get('title'), u(15), tw, 1), playing and ACC or FG, u(15), 1)
+        tw = w - tx - u(44)
+        p.text(tx, y + (bh - u(36)) // 2, p.fit(it.get('title'), u(15), tw), playing and ACC or fg, u(15))
         sub = it.get('sub') or u''
         kind = it['kind']
         if kind in ('album', 'playlist', 'artist') and not sub:
             sub = kind.capitalize()
         if it.get('dur'):
             sub = sub and sub + SEP + it['dur'] or it['dur']
-        p.text(tx, y + u(34), p.fit(sub, u(12), tw), SUB, u(12))
-        icon(p, 'more', w - u(24), y + bh // 2, u(18), SUB)
-        self.hit((w - u(48), y, w, y + bh), ('itemmenu', it))
-        self.hit((0, y, w - u(48), y + bh), ('open', it))
+        sx = tx
+        if kind in ('song', 'video'):
+            ds = self.app.player.download_state(it.get('id'))
+            if ds is not None:
+                cy = y + (bh - u(36)) // 2 + u(28)
+                if ds == 'done':
+                    icon(p, 'dl_done', tx + u(6), cy, u(13), SUB)
+                else:
+                    icon(p, 'dl', tx + u(6), cy, u(13), ds in ('error', 'partial') and 0xE05A4A or ACC)
+                sx = tx + u(17)
+        p.text(sx, y + (bh - u(36)) // 2 + u(21), p.fit(sub, u(12), tw - (sx - tx)), sub_col, u(12))
+        if menu:
+            icon(p, 'more', w - u(24), y + bh // 2, u(18), sub_col)
+            self.hit((w - u(44), y, w, y + bh), ('itemmenu', it))
+        self.hit((0, y, w - u(44), y + bh), ('open', it))
 
     def draw_row(self, p, rid, items, y, bh):
         u = self.u
-        card = u(132)
+        card = u(140)
         gap = u(12)
         x0 = u(16)
         content = x0 * 2 + len(items) * (card + gap) - gap
@@ -695,27 +906,44 @@ class Ui(object):
                 continue
             self.art(p, it, x, y + u(4), card)
             if it['kind'] in ('album', 'playlist') and it.get('plid'):
-                # small play button on the art
                 bx, by = x + card - u(22), y + u(4) + card - u(22)
                 p.circle(bx, by, u(15), 0x000000)
                 icon(p, 'play', bx + u(1), by, u(13), FG)
                 self.hit((bx - u(18), by - u(18), bx + u(18), by + u(18)), ('playitem', it))
-            p.text(x, y + card + u(10), p.fit(it.get('title'), u(14), card, 1), FG, u(14), 1)
+            p.text(x, y + card + u(12), p.fit(it.get('title'), u(14), card, 1), FG, u(14), 1)
             sub = it.get('sub') or it['kind'].capitalize()
-            p.text(x, y + card + u(29), p.fit(sub, u(12), card), SUB, u(12))
+            p.text(x, y + card + u(32), p.fit(sub, u(12), card), SUB, u(12))
             self.hit((x, y, x + card, y + bh), ('open', it))
 
     def draw_chips(self, p, data, y, bh):
+        """A row of chips; scrolls sideways when it does not fit."""
         u = self.u
         tag, chips, sel = data
-        x = u(16)
-        for label, key in chips:
-            tw = p.width(label, u(13))
-            cw = tw + u(26)
-            on = key == sel
-            p.rrect(x, y + u(8), x + cw, y + bh - u(8), u(16), on and FG or CARD)
-            p.text(x + u(13), y + u(15), label, on and BG or FG, u(13))
-            self.hit((x, y, x + cw, y + bh), (tag, key))
+        rid = 'chips:' + tag
+        widths = []
+        for c in chips:
+            label = isinstance(c, tuple) and c[0] or c.get('title') or u''
+            widths.append(p.width(clean(label), u(13)) + u(24))
+        content = u(16) * 2 + sum(widths) + u(8) * (len(widths) - 1)
+        rs = self.page().setdefault('rows', {})
+        maxx = max(0, content - self.w)
+        sx = max(0, min(rs.get(rid, 0), maxx))
+        rs[rid] = sx
+        self.rows[rid] = (maxx, y, y + bh)
+        x = u(16) - sx
+        for i in range(len(chips)):
+            c = chips[i]
+            if isinstance(c, tuple):
+                label, key = c
+                on = key == sel
+            else:
+                label, key = c.get('title') or u'', c
+                on = c is sel
+            cw = widths[i]
+            if x + cw > 0 and x < self.w:
+                p.rrect(x, y + u(8), x + cw, y + bh - u(8), u(8), on and FG or CHIP)
+                p.text(x + u(12), y + (bh - u(13)) // 2 - u(1), clean(label), (on and [0x000000] or [FG])[0], u(13))
+                self.hit((x, y, x + cw, y + bh), (tag, key))
             x += cw + u(8)
 
     def draw_header(self, p, pg, y, bh):
@@ -732,9 +960,8 @@ class Ui(object):
         title = d.get('title') or it.get('title') or u''
         sub = d.get('sub') or it.get('sub') or u''
         ty = y + a + u(16)
-        t = p.fit(title, u(18), w - u(130), 1)
-        p.text(u(16), ty, t, FG, u(18), 1)
-        p.text(u(16), ty + u(24), p.fit(sub, u(12), w - u(130)), SUB, u(12))
+        p.text(u(16), ty, p.fit(title, u(20), w - u(130), 1), FG, u(20), 1)
+        p.text(u(16), ty + u(26), p.fit(sub, u(12), w - u(130)), SUB, u(12))
         if d and self.page_tracks(pg):
             self.draw_round_btn(p, w - u(42), ty + u(22), u(48), 'play', ('playall', 0))
             self.draw_round_btn(p, w - u(98), ty + u(22), u(40), 'shuffle', ('playall', 1), 0)
@@ -753,107 +980,325 @@ class Ui(object):
         return []
 
     # ------------------------------------------------------------ now playing
+    def grad_color(self, y):
+        """The now-playing background at height y (art colour to near black)."""
+        c = self.tint
+        f = y / float(self.h)
+        if f < 0.55:
+            return blend(scale(c, 1.0), scale(c, 0.48), f / 0.55)
+        return blend(scale(c, 0.48), scale(c, 0.14), (f - 0.55) / 0.45)
+
+    def grad(self, p, y1, y2):
+        step = self.u(8)
+        y = y1
+        while y < y2:
+            y3 = min(y2, y + step)
+            p.rect(0, y, self.w, y3, self.grad_color(y))
+            y = y3
+
+    def big_thumb(self, it):
+        big = dict(it)
+        if big.get('thumb'):
+            big['thumb'] = big['thumb'].replace(u'=w120-h120', u'=w544-h544').replace(
+                u'/mqdefault.jpg', u'/hqdefault.jpg')
+        return big
+
     def draw_now(self, p):
         u = self.u
         w, h = self.w, self.h
         pl = self.app.player
         it = pl.current() or {}
-        icon(p, 'down', u(28), u(28), u(24), FG)
+        col = None
+        if it.get('thumb'):
+            col = self.app.art_color(it['thumb'])
+        self.tint = col is not None and col or TINT
+        self.grad(p, 0, h)
+        if self.now_tab:
+            self.draw_now_tab(p, it)
+        else:
+            self.draw_player(p, it)
+        # the tabs at the bottom: UP NEXT / LYRICS / RELATED
+        ty = h - u(52)
+        n = 3
+        for i in range(n):
+            label, key = ((u'UP NEXT', 'queue'), (u'LYRICS', 'lyrics'), (u'RELATED', 'related'))[i]
+            x1 = w * i // n
+            x2 = w * (i + 1) // n
+            on = self.now_tab == key
+            bgc = self.grad_color(ty + u(26))
+            c = on and FG or blend(bgc, FG, 0.75)
+            tw = p.width(label, u(13), 1)
+            p.text((x1 + x2 - tw) // 2, ty + u(18), label, c, u(13), 1)
+            if on:
+                p.rect((x1 + x2 - tw) // 2, ty + u(40), (x1 + x2 + tw) // 2, ty + u(42), FG)
+            self.hit((x1, ty, x2, h), ('nowtab', key))
+
+    def draw_player(self, p, it):
+        u = self.u
+        w, h = self.w, self.h
+        pl = self.app.player
+        icon(p, 'down', u(30), u(28), u(24), FG)
         self.hit((0, 0, u(60), u(56)), ('close',))
-        t = u'Now playing'
-        p.text((w - p.width(t, u(13))) // 2, u(18), t, SUB, u(13))
-        icon(p, 'queue', w - u(28), u(28), u(24), FG)
-        self.hit((w - u(60), 0, w, u(56)), ('queue',))
-        a = w - u(60)
-        ay = u(64)
-        big = dict(it)
-        if big.get('thumb'):
-            big['thumb'] = big['thumb'].replace(u'=w120-h120', u'=w544-h544').replace(
-                u'/mqdefault.jpg', u'/hqdefault.jpg')
-        self.art(p, big, u(30), ay, a)
-        y = ay + a + u(22)
-        p.text(u(30), y, p.fit(it.get('title'), u(21), w - u(110), 1), FG, u(21), 1)
-        p.text(u(30), y + u(30), p.fit(it.get('artist') or it.get('sub'), u(15), w - u(110)), SUB, u(15))
+        icon(p, 'more', w - u(28), u(28), u(20), FG)
+        self.hit((w - u(60), 0, w, u(56)), ('playermenu',))
+        a = u(280)
+        ax, ay = (w - a) // 2, u(58)
+        # soft shadow under the art
+        for k in range(6, 0, -1):
+            c = blend(self.grad_color(ay + a), 0x000000, 0.12 * (7 - k))
+            p.rrect(ax - k + u(2), ay + k * 2, ax + a + k - u(2), ay + a + k * 2, u(8), c)
+        self.art(p, self.big_thumb(it), ax, ay, a)
+        y = ay + a + u(20)
+        bgc = self.grad_color(y)
+        tw = w - u(48) - u(100)
+        p.text(u(24), y, p.fit(it.get('title'), u(22), tw, 1), FG, u(22), 1)
+        p.text(u(24), y + u(30), p.fit(it.get('artist') or it.get('sub'), u(15), tw),
+               blend(bgc, FG, 0.75), u(15))
+        # like / dislike pill
+        px2 = w - u(24)
+        px1 = px2 - u(88)
+        py = y + u(4)
+        p.rrect(px1, py, px2, py + u(40), u(20), blend(bgc, FG, 0.12))
         liked = it.get('id') and self.app.store.liked(it['id'])
-        icon(p, liked and 'heart_on' or 'heart', w - u(46), y + u(22), u(26), liked and ACC or FG)
-        self.hit((w - u(76), y, w, y + u(52)), ('like', it))
+        icon(p, liked and 'thumbup_on' or 'thumbup', px1 + u(22), py + u(20), u(20), FG)
+        self.hit((px1 - u(4), py - u(6), px1 + u(44), py + u(46)), ('like', it))
+        icon(p, 'thumbdown', px2 - u(22), py + u(20), u(20), FG)
+        self.hit((px1 + u(44), py - u(6), px2 + u(4), py + u(46)), ('dislike', it))
         # seek bar
         y += u(70)
-        bx1, bx2 = u(30), w - u(30)
+        bx1, bx2 = u(24), w - u(24)
         self.seekbar = (bx1, bx2, y - u(16), y + u(16))
         dur = pl.duration() or 1
         pos = pl.position()
         if self.drag == 'seek':
             pos = getattr(self, 'seek_pos', pos)
+        bgc = self.grad_color(y)
+        p.rrect(bx1, y - u(2), bx2, y + u(2), u(2), blend(bgc, FG, 0.25))
         avail = pl.available()
-        p.rrect(bx1, y - u(2), bx2, y + u(2), u(2), CARD2)
-        ax = bx1 + int((bx2 - bx1) * min(1.0, avail / float(dur)))
-        p.rect(bx1, y - u(2), ax, y + u(2), DIM)
+        axx = bx1 + int((bx2 - bx1) * min(1.0, avail / float(dur)))
+        p.rect(bx1, y - u(2), axx, y + u(2), blend(bgc, FG, 0.4))
         px = bx1 + int((bx2 - bx1) * min(1.0, pos / float(dur)))
         p.rect(bx1, y - u(2), px, y + u(2), FG)
-        p.circle(px, y, u(7), FG)
+        p.circle(px, y, u(6), FG)
         self.hit((bx1 - u(10), y - u(20), bx2 + u(10), y + u(20)), ('seek',))
-        p.text(bx1, y + u(12), fmt_time(pos), SUB, u(12))
+        tc = blend(bgc, FG, 0.7)
+        p.text(bx1, y + u(10), fmt_time(pos), tc, u(12))
         right = fmt_time(dur)
-        p.text(bx2 - p.width(right, u(12)), y + u(12), right, SUB, u(12))
+        p.text(bx2 - p.width(right, u(12)), y + u(10), right, tc, u(12))
         msg = None
         if pl.state == 'error':
             msg = (pl.message or u'cannot play', ERR)
         elif pl.state == 'loading':
             b = pl.buffering()
-            msg = (b is not None and u'Loading %d%%' % int(b * 100) or u'Loading...', SUB)
+            msg = (b is not None and u'Loading %d%%' % int(b * 100) or u'Loading...', tc)
         elif pl.partial():
-            msg = (u'Only the start of this song is available', SUB)
+            msg = (u'Only the start of this song is available', tc)
+        else:
+            left = self.app.sleep_left()
+            if left:
+                msg = (left < 0 and u'Sleep: end of song' or u'Sleep in %d min' % left, tc)
         if msg:
-            t = p.fit(msg[0], u(12), w - u(120))
-            p.text((w - p.width(t, u(12))) // 2, y + u(12), t, msg[1], u(12))
-        # buttons
-        y += u(66)
+            t = p.fit(msg[0], u(12), w - u(130))
+            p.text((w - p.width(t, u(12))) // 2, y + u(10), t, msg[1], u(12))
+        # controls: shuffle, prev, play, next, repeat
+        y += u(62)
         cx = w // 2
+        bgc = self.grad_color(y)
         self.draw_playbtn(p, cx, y, u(72), 1)
         self.hit((cx - u(40), y - u(40), cx + u(40), y + u(40)), ('toggle',))
-        icon(p, 'prev', cx - u(96), y, u(30), FG)
-        self.hit((cx - u(136), y - u(36), cx - u(56), y + u(36)), ('prev',))
-        icon(p, 'next', cx + u(96), y, u(30), FG)
-        self.hit((cx + u(56), y - u(36), cx + u(136), y + u(36)), ('next',))
+        icon(p, 'prev', cx - u(74), y, u(28), FG)
+        self.hit((cx - u(102), y - u(34), cx - u(42), y + u(34)), ('prev',))
+        icon(p, 'next', cx + u(74), y, u(28), FG)
+        self.hit((cx + u(42), y - u(34), cx + u(102), y + u(34)), ('next',))
+        off = blend(bgc, FG, 0.55)
+        icon(p, 'shuffle', u(46), y, u(22), pl.shuffle and FG or off)
+        if pl.shuffle:
+            p.circle(u(46), y + u(17), u(2), FG)
+        self.hit((u(14), y - u(30), u(76), y + u(30)), ('shuffle',))
+        icon(p, pl.repeat == 'one' and 'repeat1' or 'repeat', w - u(46), y, u(22),
+             pl.repeat != 'off' and FG or off)
+        if pl.repeat != 'off':
+            p.circle(w - u(46), y + u(17), u(2), FG)
+        self.hit((w - u(76), y - u(30), w - u(14), y + u(30)), ('repeat',))
         # volume
-        y += u(66)
-        if y + u(20) < h:
-            icon(p, 'minus', u(44), y, u(18), SUB)
-            self.hit((0, y - u(22), u(88), y + u(22)), ('vol', -1))
-            icon(p, 'plus', w - u(44), y, u(18), SUB)
-            self.hit((w - u(88), y - u(22), w, y + u(22)), ('vol', 1))
+        y += u(62)
+        if y + u(14) < h - u(52):
+            bgc = self.grad_color(y)
+            icon(p, 'minus', u(40), y, u(16), off)
+            self.hit((0, y - u(20), u(76), y + u(20)), ('vol', -1))
+            icon(p, 'plus', w - u(40), y, u(16), off)
+            self.hit((w - u(76), y - u(20), w, y + u(20)), ('vol', 1))
             v = self.app.volume_frac()
-            p.rrect(u(80), y - u(2), w - u(80), y + u(2), u(2), CARD2)
-            p.rect(u(80), y - u(2), u(80) + int((w - u(160)) * v), y + u(2), SUB)
+            p.rrect(u(76), y - u(2), w - u(76), y + u(2), u(2), blend(bgc, FG, 0.25))
+            p.rect(u(76), y - u(2), u(76) + int((w - u(152)) * v), y + u(2), blend(bgc, FG, 0.8))
 
-    def draw_queue(self, p):
+    def draw_now_tab(self, p, it):
         u = self.u
         w, h = self.w, self.h
         pl = self.app.player
-        icon(p, 'down', u(28), u(28), u(24), FG)
-        self.hit((0, 0, u(60), u(56)), ('back',))
-        p.text(u(60), u(16), u'Up next', FG, u(19), 1)
-        top = u(56)
-        pg = self.queue_page
-        bh = u(64)
-        total = len(pl.queue) * bh
-        self.max_scroll = max(0, total - (h - top))
+        top = u(112)
+        bottom = h - u(52) - u(108)
+        self.content_box = (top, bottom)
+        if self.now_tab == 'queue':
+            self.draw_queue_list(p, top, bottom)
+        elif self.now_tab == 'lyrics':
+            self.app.want_lyrics()
+            self.draw_lyrics(p, top, bottom)
+        else:
+            self.app.want_related()
+            self.draw_related(p, top, bottom)
+        # header over what scrolled up
+        self.grad(p, 0, top)
+        icon(p, 'down', u(30), u(28), u(24), FG)
+        self.hit((0, 0, u(60), u(56)), ('close',))
+        icon(p, 'more', w - u(28), u(28), u(20), FG)
+        self.hit((w - u(60), 0, w, u(56)), ('playermenu',))
+        a = u(48)
+        self.art(p, it, u(24), u(56), a)
+        bgc = self.grad_color(u(80))
+        p.text(u(84), u(58), p.fit(it.get('title'), u(16), w - u(108), 1), FG, u(16), 1)
+        p.text(u(84), u(80), p.fit(it.get('artist') or it.get('sub'), u(13), w - u(108)),
+               blend(bgc, FG, 0.75), u(13))
+        self.hit((0, u(50), w, top), ('nowtab', self.now_tab))
+        # compact controls under the list
+        self.grad(p, bottom, h - u(52))
+        y = bottom + u(16)
+        bx1, bx2 = u(24), w - u(24)
+        self.seekbar = (bx1, bx2, y - u(14), y + u(14))
+        dur = pl.duration() or 1
+        pos = pl.position()
+        if self.drag == 'seek':
+            pos = getattr(self, 'seek_pos', pos)
+        bgc = self.grad_color(y)
+        p.rrect(bx1, y - u(2), bx2, y + u(2), u(2), blend(bgc, FG, 0.25))
+        p.rect(bx1, y - u(2), bx1 + int((bx2 - bx1) * min(1.0, pos / float(dur))), y + u(2), FG)
+        self.hit((bx1 - u(10), y - u(16), bx2 + u(10), y + u(16)), ('seek',))
+        cy = y + u(44)
+        cx = w // 2
+        self.draw_playbtn(p, cx, cy, u(56), 1)
+        self.hit((cx - u(32), cy - u(32), cx + u(32), cy + u(32)), ('toggle',))
+        icon(p, 'prev', cx - u(72), cy, u(26), FG)
+        self.hit((cx - u(100), cy - u(30), cx - u(36), cy + u(30)), ('prev',))
+        icon(p, 'next', cx + u(72), cy, u(26), FG)
+        self.hit((cx + u(36), cy - u(30), cx + u(100), cy + u(30)), ('next',))
+        if self.now_tab == 'lyrics':
+            t = u'Lyrics from LRCLIB'
+            c = blend(self.grad_color(h - u(60)), FG, 0.6)
+            p.text((w - p.width(t, u(11))) // 2, h - u(52) - u(16), t, c, u(11))
+
+    def _list_scroll(self, total, top, bottom):
+        pg = self.now_pg
+        self.max_scroll = max(0, total - (bottom - top))
         pg['scroll'] = max(0, min(pg['scroll'], self.max_scroll))
-        y = top - pg['scroll']
-        self.content_box = (top, h)
+        return top - pg['scroll']
+
+    def draw_queue_list(self, p, top, bottom):
+        u = self.u
+        w = self.w
+        pl = self.app.player
+        bh = u(60)
+        y = self._list_scroll(len(pl.queue) * bh + u(36), top, bottom)
+        bgc = self.grad_color((top + bottom) // 2)
+        sub = blend(bgc, FG, 0.65)
+        mode = []
+        if pl.shuffle:
+            mode.append(u'shuffle')
+        if pl.repeat != 'off':
+            mode.append(u'repeat ' + pl.repeat)
+        if pl.autoplay:
+            mode.append(u'autoplay')
+        head = u'Up next' + (mode and u' (' + u', '.join(mode) + u')' or u'')
+        if y + u(36) > top:
+            p.text(u(24), y + u(8), head, sub, u(13), 1)
+        y += u(36)
         for i in range(len(pl.queue)):
-            if y + bh > top and y < h:
+            if y + bh > top and y < bottom:
                 it = pl.queue[i]
                 if i == pl.index:
-                    p.rect(0, y, w, y + bh, CARD)
-                self.draw_item(p, it, y, bh)
-                # replace the item's open action with a jump
-                self.hits[-1] = ((0, y, w - u(48), y + bh), ('jump', i))
+                    p.rect(0, y, w, y + bh, blend(self.grad_color(y), FG, 0.1))
+                self.draw_item(p, it, y, bh, FG, blend(self.grad_color(y), FG, 0.65))
+                # tap = play this one, ... = move / remove
+                self.hits[-1] = ((0, y, w - u(44), y + bh), ('jump', i))
+                self.hits[-2] = ((w - u(44), y, w, y + bh), ('qmenu', i))
             y += bh
-        p.rect(0, 0, w, top, BG)
-        icon(p, 'down', u(28), u(28), u(24), FG)
-        p.text(u(60), u(16), u'Up next', FG, u(19), 1)
+
+    def draw_lyrics(self, p, top, bottom):
+        u = self.u
+        w = self.w
+        L = self.app.lyrics
+        bgc = self.grad_color((top + bottom) // 2)
+        dim = blend(bgc, FG, 0.45)
+        if L is None or L['state'] == 'loading':
+            p.text(u(24), top + u(20), u'Loading lyrics...', dim, u(16))
+            return
+        if L['state'] != 'ok':
+            t = L['state'] == 'error' and u'Could not load lyrics' or u'No lyrics for this song'
+            p.text(u(24), top + u(20), t, dim, u(16))
+            return
+        lines = L['data']['lines']
+        synced = L['data']['synced']
+        size = u(22)
+        step = int(size * 1.3)
+        gap = u(14)
+        maxw = w - u(48)
+        # measure every line (cached per song)
+        key = (L['vid'], w)
+        if getattr(self, 'lyr_key', None) != key:
+            self.lyr_key = key
+            hs = []
+            for t, text in lines:
+                n = text and self.wrap(p, text, 0, 0, maxw, size, None, 6, 1, step) or 1
+                hs.append(n * step + gap)
+            self.lyr_h = hs
+        hs = self.lyr_h
+        total = sum(hs)
+        cur = -1
+        if synced:
+            ms = self.app.player.position() * 1000
+            for i in range(len(lines)):
+                if lines[i][0] <= ms:
+                    cur = i
+            if self.lyr_auto and cur >= 0 and self.drag is None:
+                yy = sum(hs[:cur])
+                self.now_pg['scroll'] = max(0, yy - (bottom - top) // 3)
+        y = self._list_scroll(total + (bottom - top) // 2, top, bottom)
+        y += u(8)
+        for i in range(len(lines)):
+            hh = hs[i]
+            if y + hh > top and y < bottom and lines[i][1]:
+                c = (not synced or i == cur) and FG or blend(self.grad_color(y), FG, 0.45)
+                self.wrap(p, lines[i][1], u(24), y, maxw, size, c, 6, 1, step)
+            y += hh
+
+    def draw_related(self, p, top, bottom):
+        u = self.u
+        w = self.w
+        R = self.app.related
+        bgc = self.grad_color((top + bottom) // 2)
+        dim = blend(bgc, FG, 0.45)
+        if R is None or R['state'] == 'loading':
+            p.text(u(24), top + u(20), u'Loading...', dim, u(16))
+            return
+        if R['state'] != 'ok' or not R['shelves']:
+            p.text(u(24), top + u(20), u'Nothing related found', dim, u(16))
+            return
+        bl = []
+        for sh in R['shelves']:
+            if sh['title']:
+                bl.append(('t', u(44), sh['title']))
+            for it in sh['items'][:6]:
+                bl.append(('i', u(60), it))
+        total = 0
+        for b in bl:
+            total += b[1]
+        y = self._list_scroll(total, top, bottom)
+        for kind, bh, data in bl:
+            if y + bh > top and y < bottom:
+                if kind == 't':
+                    p.text(u(16), y + u(12), p.fit(data, u(18), w - u(32), 1), FG, u(18), 1)
+                else:
+                    self.draw_item(p, data, y, bh, FG, blend(self.grad_color(y), FG, 0.65))
+            y += bh
 
     # ------------------------------------------------------------ input
     def find(self, x, y):
@@ -864,9 +1309,9 @@ class Ui(object):
         return None
 
     def scroll_page(self):
-        if self.overlay == 'queue':
-            return self.queue_page
-        if self.overlay:
+        if self.overlay == 'now':
+            if self.now_tab:
+                return self.now_pg
             return None
         return self.page()
 
@@ -874,21 +1319,28 @@ class Ui(object):
         """kind 'down' / 'drag' / 'up'. Returns 1 when a redraw is needed."""
         now = time.time()
         if kind == 'down':
+            # a touch stops a fling (and is not a tap then)
+            self.fling_stopped = self.fling is not None and abs(self.fling[0]) > 150
+            self.fling = None
             self.down = (x, y, now)
             self.last = (x, y)
+            self.trail = [(now, x, y)]
             self.drag = None
             a = self.find(x, y)
             if a and a[0] == 'seek' and self.overlay == 'now':
                 self.drag = 'seek'
                 self.seek_to(x, 0)
                 return 1
-            return 0
+            return a is not None or self.fling_stopped   # pressed look
         if self.down is None:
             return 0
         if kind == 'drag':
             dx = x - self.last[0]
             dy = y - self.last[1]
             self.last = (x, y)
+            self.trail.append((now, x, y))
+            if len(self.trail) > 6:
+                del self.trail[0]
             if self.drag == 'seek':
                 self.seek_to(x, 0)
                 return 1
@@ -898,7 +1350,7 @@ class Ui(object):
                 if tx < self.u(10) and ty < self.u(10):
                     return 0
                 self.drag = 'v'
-                if tx > ty:
+                if tx > ty and self.overlay is None:
                     for rid in self.rows.keys():
                         maxx, y1, y2 = self.rows[rid]
                         if y1 <= self.down[1] < y2 and maxx > 0:
@@ -911,6 +1363,8 @@ class Ui(object):
                 return 0
             if self.drag == 'v':
                 pg['scroll'] = max(0, min(self.max_scroll, pg['scroll'] - dy))
+                if self.overlay == 'now' and self.now_tab == 'lyrics':
+                    self.lyr_auto = 0
             else:
                 rid = self.drag[1]
                 rs = pg.setdefault('rows', {})
@@ -924,7 +1378,11 @@ class Ui(object):
             self.drag = None
             return 1
         if self.drag is not None:
+            self.start_fling(now, x, y)
             self.drag = None
+            return 1
+        if self.fling_stopped:
+            self.fling_stopped = 0
             return 1
         long_press = now - d[2] > 0.6
         a = self.find(d[0], d[1])
@@ -932,7 +1390,55 @@ class Ui(object):
             return 0
         if long_press and a[0] == 'open' and a[1].get('kind') in ('song', 'video'):
             a = ('itemmenu', a[1])
+        elif long_press and a[0] == 'jump':
+            a = ('qmenu', a[1])
+        if a[0] == 'nowtab':
+            self.lyr_auto = 1
         self.app.action(a)
+        return 1
+
+    def start_fling(self, now, x, y):
+        old = [e for e in self.trail if now - e[0] <= 0.12]
+        if not old or now - old[0][0] < 0.01:
+            return
+        dt = now - old[0][0]
+        horiz = self.drag != 'v'
+        v = ((horiz and x - old[0][1]) or (not horiz and y - old[0][2]) or 0) / dt
+        if abs(v) > self.u(300):
+            self.fling = [-v, now, self.drag]
+
+    def animate(self, now=None):
+        """Moves a fling on; 1 while it runs (redraw needed)."""
+        f = self.fling
+        if f is None:
+            return 0
+        if now is None:
+            now = time.time()
+        dt = min(0.1, max(0.0, now - f[1]))
+        f[1] = now
+        pg = self.scroll_page()
+        if pg is None or self.down is not None:
+            self.fling = None
+            return 0
+        step = f[0] * dt
+        if f[2] == 'v':
+            new = max(0, min(self.max_scroll, pg['scroll'] + step))
+            moved = new != pg['scroll']
+            pg['scroll'] = new
+            if self.overlay == 'now' and self.now_tab == 'lyrics':
+                self.lyr_auto = 0
+        else:
+            rid = f[2][1]
+            if rid not in self.rows:
+                self.fling = None
+                return 0
+            rs = pg.setdefault('rows', {})
+            old = rs.get(rid, 0)
+            rs[rid] = max(0, min(self.rows[rid][0], old + step))
+            moved = rs[rid] != old
+        f[0] *= 0.04 ** dt                 # friction: 4% left after 1 s
+        if not moved or abs(f[0]) < self.u(40):
+            self.fling = None
         return 1
 
     def seek_to(self, x, commit):

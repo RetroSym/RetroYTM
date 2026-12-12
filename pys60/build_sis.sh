@@ -27,7 +27,7 @@ if [ ! -f cert/key.pem ]; then
 fi
 rm -rf build/app
 mkdir -p build/app/extras/sys/bin
-for f in default.py retroytm.py appcore.py ui.py player.py net.py ytm.py rjson.py adts.py store.py; do
+for f in default.py retroytm.py appcore.py ui.py player.py net.py ytm.py rjson.py adts.py store.py scrobble.py auth.py localmusic.py translit.py; do
   cp $f build/app/
 done
 cp "$PYD" build/app/extras/sys/bin/kf_retrotls.pyd
@@ -40,7 +40,7 @@ OUT=$HERE/dist/RetroYTM.sis
 (cd $ENS20 && $PY ensymble.py py2sis --uid=$UID_APP --appname=RetroYTM \
   --version=$VERSION --caption=RetroYTM --shortcaption=RetroYTM --vendor=RetroYTM \
   --icon=$HERE/icon.svg \
-  --caps=LocalServices+NetworkServices+ReadUserData+WriteUserData+UserEnvironment \
+  --caps=LocalServices+NetworkServices+ReadUserData+WriteUserData+UserEnvironment+SwEvent \
   --heapsize=4k,24M --sourcecode --mode=pys60 --platform-uid=0x101f7961 \
   --extrasdir=extras --cert=$HERE/cert/cert.pem --privkey=$HERE/cert/key.pem \
   $HERE/build/app $OUT </dev/null)

@@ -60,7 +60,23 @@ def _string(s):
     return s
 
 
+_native = None
+
+
+def use_native(fn):
+    """fn = retrotls.jloads (C reader); None switches back to Python."""
+    global _native
+    _native = fn
+
+
 def loads(data):
+    if _native is not None:
+        try:
+            if isinstance(data, unicode):
+                data = data.encode('utf-8')
+            return _native(data)
+        except Exception:
+            pass             # fall back to the Python reader below
     if not isinstance(data, unicode):
         data = data.decode('utf-8', 'replace')
     match = _TOK.match

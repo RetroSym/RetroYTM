@@ -2,12 +2,14 @@
 
 A music client for the Nokia 808 PureView (Symbian Belle, 360x640 touch),
 written for Python for S60 2.0. Search, home and explore feeds, albums,
-playlists, artists, moods and genres, song radio, a play queue, and a local
-library (likes, history, own playlists). It talks HTTPS straight to the
+playlists, artists, moods and genres, song radio, a play queue with shuffle,
+repeat and autoplay, synced lyrics, related songs, a sleep timer, offline
+downloads, ListenBrainz scrobbling, optional sign-in (likes, playlists and
+library of the account), and a local library (likes, history, own playlists). It talks HTTPS straight to the
 music service with RetroTLS (BearSSL in a native module), with no relay or
 PC in between. Inspired by the desktop client ytm-rs.
 
-Version 0.2.0. No account and no sign-in: the library lives on the phone.
+Version 0.5.0. Sign-in is optional: without it the library lives on the phone.
 
 **Unofficial.** RetroYTM is a hobby client for personal use. It is not made,
 endorsed or supported by the music service or its owner, uses none of their
@@ -31,6 +33,9 @@ logos or artwork, and can stop working whenever the service changes.
 | `kf_retrotls.pyd` (PyS60 2.0 build of RetroTLS 0.2.0) | Built; loads and works on the 808 |
 | Network on the 808 | The default connection does not start on its own (error -1), so the app asks for an access point at the first start (Library menu: Access point...). API calls and thumbnails work with a chosen access point |
 | Playback on the 808 | 0.2.0 plays songs on a real 808 (owner's test, 2026-12-11) |
+| 0.3.0 features (home mood chips and more pages, search suggestions, Up next / Lyrics / Related tabs, shuffle, repeat off/all/one, autoplay radio, sleep timer, loudness normalization, queue menu) | Tested on the PC with live data (`tests/preview.py`). Not yet tested on the 808 |
+| 0.5.0 features (sign-in with a cookie file, signed requests, account name, Liked music / playlists / albums / artists of the account, likes and dislikes sent to the account, add to an account playlist, new account playlist) | Offline unit tests (cookie parsing, SHA-1 and SAPISIDHASH, request shapes, answer parsing) and the PC preview (drawing only). **Not tested against the real service with a real account, and not tested on the 808** |
+| 0.4.0 features (Library > Downloads: save songs for offline in the background, play them without a connection, remove; download marks on song rows; ListenBrainz scrobbling with a queue for offline listens; Settings page; touch feedback, fling scrolling, placeholder rows while loading, thumbnail prefetch) | Offline unit tests and the PC preview pass; ListenBrainz checked on the PC only against its error answer (no real token used). Not yet tested on the 808 |
 
 ### Known limits
 
@@ -41,7 +46,31 @@ logos or artwork, and can stop working whenever the service changes.
   is available"). The HLS client gives whole songs.
 - Home without an account has only a few shelves; the app adds the new
   releases feed. Explore shows the explore feed, charts, moods and genres.
-- No continuation of the home feed.
+- Lyrics come from LRCLIB (lrclib.net). Songs it does not know have none.
+- No playback speed control: the PyS60 `audio.Sound` player has no rate
+  setting.
+- ListenBrainz: paste the user token from listenbrainz.org/settings in
+  Settings. A listen is sent after half the song or 4 minutes (whichever
+  comes first); songs under 30 seconds are not sent.
+- Normalization only lowers loud songs (the server's loudness value), it
+  never boosts quiet ones.
+
+## Sign-in (optional)
+
+1. In a desktop browser, sign in at music.youtube.com.
+2. Export the cookies for youtube.com as a Netscape `cookies.txt` (a
+   browser add-on does this), or copy the `Cookie:` request header from the
+   browser's developer tools into a text file.
+3. Copy the file to the phone as `E:\Data\RetroYTM\cookie.txt` (for
+   example `symdb push cookie.txt 'E:\Data\RetroYTM\cookie.txt'`).
+4. In RetroYTM: Library > Settings > Sign in with a cookie.
+
+The cookie is a full sign-in for your account: anyone with the file can use
+it. It stays in that file on the card and in memory, is sent only to
+music.youtube.com, and is never written to a log. Settings > (your name) >
+Sign out deletes the file. Signing out in the browser also ends it. QR
+sign-in is not offered: the music service has no QR or device-code sign-in
+that gives web-client cookies.
 
 ## How it works
 

@@ -3,10 +3,13 @@
 # in the PC tests), next/prev/seek, a song cache and a prefetch of the next
 # song. Everything runs on the UI thread from tick(). Python 2.5 compatible.
 import os
+import random
 import time
 
 import adts
 import net
+import localmusic
+import store as store_mod
 import ytm
 
 CHUNK = 262144          # bytes per ranged GET (about 16 s of 128k AAC)
@@ -162,6 +165,7 @@ class Download(object):
         self.error = ''
         self.retries = 0
         self.dur_ms = 0
+        self.loudness = None
         self.errs = []
         self.ci = -1
         self.second_try = 0
@@ -242,6 +246,8 @@ class Download(object):
             return self._try_next(u'%s %s' % (res['status'], res['reason']))
         if res['duration_ms']:
             self.dur_ms = res['duration_ms']
+        if res.get('loudness') is not None:
+            self.loudness = res['loudness']
         if self.client.get('mode') == 'hls':
             if not res['hls']:
                 return self._try_next(u'no HLS manifest')
@@ -464,9 +470,24 @@ class Player(object):
         self.fails = 0
         self.listeners = []
         self.cache = {}          # vid -> {'secs', 'partial', 't'}
+        self.local = {}          # id of a file on the phone -> its path
+        self.local_secs = {}     # id -> length read from the player
+        self.export_dir = None   # folder for saved (offline) songs, or None
         self.queue_tag = None
+        self.shuffle = 0
+        self.orig = None         # queue order before shuffle
+        self.repeat = 'off'      # off, all, one
+        self.autoplay = 1
+        self.need_more = None    # callback(last item): fill the queue (radio)
+        self.more_for = None
+        self.end_hook = None     # called at the natural end of a song
+        self.bg = None           # Download of a song saved for offline
+        self.dlq = []            # songs waiting to be saved
+        self.dl_err = {}         # vid -> why saving failed
+        self._dls = []
         if store is not None:
             self.cache = store.data.get('cache') or {}
+            self.dlq = [it for it in self.downloads() if not self.saved(it['id'])]
 
     # ------------------------------------------------------------ helpers
     def log(self, s):
@@ -486,15 +507,126 @@ class Player(object):
         return None
 
     def song_path(self, vid):
+        if vid in self.local:
+            return self.local[vid]
+        e = self.cache.get(vid)
+        if e and e.get('file'):
+            return e['file']          # saved in the download folder
         return os.path.join(self.cache_dir, '%s.aac' % vid)
 
     def cached(self, vid):
+        if vid in self.local:
+            return os.path.exists(self.local[vid])
         e = self.cache.get(vid)
         return e and os.path.exists(self.song_path(vid))
 
+    def saved(self, vid):
+        """The whole song is on the card."""
+        return self.cached(vid) and not self.cache[vid].get('partial')
+
+    # ------------------------------------------------------------ downloads
+    def downloads(self):
+        """Songs saved for offline (newest first), kept out of the cache
+        clean-up."""
+        if self.store is None:
+            return self._dls
+        d = self.store.data.get('downloads')
+        if not isinstance(d, list):
+            d = self.store.data['downloads'] = []
+        return d
+
+    def is_download(self, vid):
+        for it in self.downloads():
+            if it.get('id') == vid:
+                return 1
+        return 0
+
+    def download_state(self, vid):
+        """None (not saved for offline), 'queued', 'loading', 'done',
+        'partial' or 'error'."""
+        if not self.is_download(vid):
+            return None
+        for d in (self.bg, self.dl, self.pre):
+            if d is not None and d.vid == vid and d.state in ('resolving', 'loading'):
+                return 'loading'
+        for it in self.dlq:
+            if it['id'] == vid:
+                return 'queued'
+        if self.cached(vid):
+            return self.cache[vid].get('partial') and 'partial' or 'done'
+        return 'error'
+
+    def download(self, item):
+        """Saves a song for offline listening. 0 = it already was."""
+        if self.is_download(item['id']) or localmusic.is_local(item['id']):
+            return 0
+        self.downloads().insert(0, store_mod.slim(item))
+        self.dl_err.pop(item['id'], None)
+        if not self.saved(item['id']):
+            self.dlq.append(item)
+        self._save_cache()
+        self._pump()
+        self.changed()
+        return 1
+
+    def remove_download(self, vid):
+        """Forgets an offline song and deletes its file (unless playing)."""
+        dls = self.downloads()
+        dls[:] = [it for it in dls if it.get('id') != vid]
+        self.dlq = [it for it in self.dlq if it['id'] != vid]
+        if self.bg is not None and self.bg.vid == vid:
+            self.bg.cancel()
+            try:
+                os.remove(self.bg.path)
+            except Exception:
+                pass
+            self.bg = None
+        cur = self.current()
+        if not (cur and cur['id'] == vid) and vid in self.cache:
+            try:
+                os.remove(self.song_path(vid))
+            except Exception:
+                pass
+            del self.cache[vid]
+        self._save_cache()
+        self._pump()
+        self.changed()
+
+    def retry_downloads(self):
+        """Queues the offline songs that failed or came only in part."""
+        n = 0
+        for it in self.downloads():
+            if self.download_state(it['id']) in ('error', 'partial'):
+                self.dl_err.pop(it['id'], None)
+                self.dlq.append(it)
+                n += 1
+        self._pump()
+        self.changed()
+        return n
+
+    def _pump(self):
+        if self.bg is not None:
+            return
+        while self.dlq:
+            it = self.dlq.pop(0)
+            vid = it['id']
+            if self.saved(vid):
+                continue
+            busy = 0
+            for d in (self.dl, self.pre):
+                if d is not None and d.vid == vid and d.state != 'error':
+                    busy = 1      # already coming for playback
+            if busy:
+                continue
+            self.bg = Download(self, it, self.song_path(vid), net.PRI_PREFETCH)
+            return
+
     def _save_cache(self):
-        # keep the newest MAX_CACHE songs
-        keys = list(self.cache.keys())
+        # keep the newest MAX_CACHE songs (offline songs do not count)
+        keep = {}
+        for it in self.downloads():
+            keep[it.get('id')] = 1
+        keys = [k for k in self.cache.keys() if k not in keep]
         if len(keys) > MAX_CACHE:
             keys.sort(key=lambda k: self.cache[k].get('t', 0))
             for k in keys[:len(keys) - MAX_CACHE]:
@@ -511,11 +643,12 @@ class Player(object):
             self.store.save()
 
     def clear_cache(self):
-        """Deletes the saved songs (not the one playing). -> count."""
+        """Deletes the cached songs (not the one playing, not offline
+        songs). -> count."""
         cur = self.current()
         n = 0
         for k in list(self.cache.keys()):
-            if cur and cur['id'] == k:
+            if (cur and cur['id'] == k) or self.is_download(k):
                 continue
             try:
                 os.remove(self.song_path(k))
@@ -533,7 +666,15 @@ class Player(object):
             return
         self.queue = list(items)
         self.fails = 0
-        self._start(min(max(index, 0), len(self.queue) - 1))
+        self.more_for = None
+        index = min(max(index, 0), len(self.queue) - 1)
+        if self.shuffle:
+            self.orig = list(self.queue)
+            rest = self.queue[:index] + self.queue[index + 1:]
+            random.shuffle(rest)
+            self.queue = [self.queue[index]] + rest
+            index = 0
+        self._start(index)
 
     def add_next(self, item):
         if not self.queue:
@@ -555,6 +696,99 @@ class Player(object):
         self.queue = self.queue[:self.index + 1] + rest
         self.changed()
 
+    def append_items(self, items):
+        """Autoplay: adds songs not in the queue yet. -> number added."""
+        have = {}
+        for it in self.queue:
+            have[it['id']] = 1
+        n = 0
+        for it in items:
+            if it.get('kind') in ('song', 'video') and it.get('id') and it['id'] not in have:
+                have[it['id']] = 1
+                self.queue.append(it)
+                if self.orig is not None:
+                    self.orig.append(it)
+                n += 1
+        self.changed()
+        return n
+
+    def remove(self, i):
+        if not (0 <= i < len(self.queue)) or i == self.index:
+            return
+        it = self.queue.pop(i)
+        if i < self.index:
+            self.index -= 1
+        if self.orig is not None:
+            self.orig = [x for x in self.orig if x is not it]
+        if self.pre is not None and self.pre.vid == it['id']:
+            self._drop_prefetch()
+        self.changed()
+
+    def move(self, i, d):
+        j = i + d
+        if not (0 <= i < len(self.queue) and 0 <= j < len(self.queue)):
+            return
+        q = self.queue
+        q[i], q[j] = q[j], q[i]
+        if self.index == i:
+            self.index = j
+        elif self.index == j:
+            self.index = i
+        self._drop_prefetch()
+        self.changed()
+
+    def set_shuffle(self, on):
+        if on and not self.shuffle:
+            self.orig = list(self.queue)
+            rest = self.queue[self.index + 1:]
+            random.shuffle(rest)
+            self.queue = self.queue[:self.index + 1] + rest
+        elif not on and self.shuffle and self.orig is not None:
+            cur = self.current()
+            q = list(self.orig)
+            ids = {}
+            for it in q:
+                ids[id(it)] = 1
+            for it in self.queue:
+                if id(it) not in ids:
+                    q.append(it)
+            self.queue = q
+            for k in range(len(q)):
+                if q[k] is cur:
+                    self.index = k
+                    break
+            self.orig = None
+        self.shuffle = on and 1 or 0
+        self._drop_prefetch()
+        self.changed()
+
+    def cycle_repeat(self):
+        self.repeat = {'off': 'all', 'all': 'one', 'one': 'off'}[self.repeat]
+        self.changed()
+        return self.repeat
+
+    def loudness(self):
+        """Loudness (dB, from the player answer) of the current song or None."""
+        cur = self.current()
+        if cur is None:
+            return None
+        if self.dl is not None and self.dl.vid == cur['id'] and self.dl.loudness is not None:
+            return self.dl.loudness
+        return (self.cache.get(cur['id']) or {}).get('loud')
+
+    def _want_more(self):
+        if (self.autoplay and self.need_more and self.queue and
+                self.index >= len(self.queue) - 2 and self.repeat == 'off'):
+            last = self.queue[-1]
+            if localmusic.is_local(last['id']):
+                return                     # no radio for a file on the phone
+            if self.more_for != last['id']:
+                self.more_for = last['id']
+                try:
+                    self.need_more(last)
+                except Exception:
+                    self.log('autoplay failed: %s' % net._exc())
+
     def jump(self, index):
         if 0 <= index < len(self.queue):
             self.fails = 0
@@ -563,6 +797,8 @@ class Player(object):
     def next(self):
         if self.index + 1 < len(self.queue):
             self._start(self.index + 1)
+        elif self.repeat == 'all' and self.queue:
+            self._start(0)
         else:
             self._stop_sound()
             self.state = 'idle'
@@ -625,6 +861,8 @@ class Player(object):
         e = self.cache.get(cur['id'])
         if e and e.get('dur'):
             return e['dur']
+        if self.local_secs.get(cur['id']):
+            return self.local_secs[cur['id']]
         return ytm.dur_seconds(cur.get('dur')) or self.available()
 
     def buffering(self):
@@ -669,12 +907,20 @@ class Player(object):
         self.message = u''
         item = self.queue[index]
         vid = item['id']
+        if item.get('path'):
+            self.local[vid] = item['path']      # a file on the phone
         if self.store is not None:
             self.store.add_history(item)
         if self.pre is not None and self.pre.vid == vid:
             self.dl = self.pre
             self.pre = None
             self.dl.pri = net.PRI_SONG
+        elif self.bg is not None and self.bg.vid == vid:
+            # being saved for offline: play from that download
+            self.dl = self.bg
+            self.bg = None
+            self.dl.pri = net.PRI_SONG
+            self._pump()
         elif self.cached(vid):
             self.dl = None
         else:
@@ -682,23 +928,93 @@ class Player(object):
             self.dl = Download(self, item, self.song_path(vid), net.PRI_SONG)
         self.state = 'loading'
         self._maybe_open()
+        self._want_more()
         self.changed()
 
     def download_done(self, d):
         if d.state == 'done':
             self.cache[d.vid] = {'secs': d.seconds(), 'partial': d.partial,
-                                 't': int(_now()), 'dur': d.total_seconds()}
+                                 't': int(_now()), 'dur': d.total_seconds(),
+                                 'loud': d.loudness}
+            self._export(d)
             self._save_cache()
+        if d is self.bg:
+            self.bg = None
+            self._pump()
         if d is self.dl:
             self._maybe_open()
             self._prefetch()
+
+    def export_saved(self):
+        """Moves offline songs that are still in app storage to the download
+        folder (after the folder was chosen). -> count moved."""
+        n = 0
+        for it in list(self.downloads()):
+            e = self.cache.get(it.get('id'))
+            if not e or e.get('partial') or e.get('file'):
+                continue
+            if self.dl is not None and self.dl.vid == it['id']:
+                continue            # playing from that file right now
+
+            class D(object):
+                vid = it['id']
+                path = self.song_path(it['id'])
+            self._export(D())
+            if e.get('file'):
+                n += 1
+        if n:
+            self._save_cache()
+        return n
+
+    def _export(self, d):
+        """A finished offline song goes to the chosen folder as
+        'Artist - Title.aac' with an ID3 tag, so the phone's own player
+        finds it too."""
+        e = self.cache.get(d.vid)
+        if not self.export_dir or e is None or e.get('partial') or not self.is_download(d.vid):
+            return
+        item = None
+        for it in self.downloads():
+            if it.get('id') == d.vid:
+                item = it
+        if item is None:
+            return
+        try:
+            if not os.path.isdir(self.export_dir):
+                os.makedirs(self.export_dir)
+            dest = os.path.join(self.export_dir, localmusic.song_filename(item))
+            if os.path.exists(dest):
+                base = dest[:-4]
+                dest = u'%s (%s).aac' % (base, d.vid)
+            src = d.path
+            tag = localmusic.to_bytes(localmusic.id3_header(
+                item.get('title') or u'', item.get('artist') or u'', item.get('album') or u''))
+            fin = open(src, 'rb')
+            fout = open(dest, 'wb')
+            try:
+                fout.write(tag)
+                while 1:
+                    chunk = fin.read(65536)
+                    if not chunk:
+                        break
+                    fout.write(chunk)
+            finally:
+                fin.close()
+                fout.close()
+            e['file'] = dest
+            try:
+                os.remove(src)
+            except Exception:
+                pass
+        except Exception:
+            self.log('cannot save to %s: %s' % (self.export_dir, net._exc()))
 
     def _prefetch(self):
         nxt = self.index + 1
         if nxt >= len(self.queue) or self.pre is not None:
             return
         item = self.queue[nxt]
-        if self.cached(item['id']):
+        if self.cached(item['id']) or (self.bg is not None and self.bg.vid == item['id']):
             return
         self.pre = Download(self, item, self.song_path(item['id']), net.PRI_PREFETCH)
 
@@ -722,6 +1038,13 @@ class Player(object):
         try:
             self.sound.open(path, secs)
             self.opened = (path, secs)
+            if cur['id'] in self.local:
+                dur = getattr(self.sound, 'duration', None)
+                if dur is not None:
+                    try:
+                        self.local_secs[cur['id']] = dur()
+                    except Exception:
+                        pass
             if self.pos > 0:
                 self.sound.seek(self.pos)
             self.sound.play()
@@ -729,6 +1052,23 @@ class Player(object):
             self.fails = 0
         except Exception:
             self.log('cannot play %s: %s' % (path, net._exc()))
+            vid = cur['id']
+            if self.dl is None and vid in self.cache and not getattr(self, '_refetched', {}).get(vid):
+                # a cached file the player cannot open is broken: fetch it again once
+                if not hasattr(self, '_refetched'):
+                    self._refetched = {}
+                self._refetched[vid] = 1
+                self.sound.close()
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+                del self.cache[vid]
+                self._save_cache()
+                self.dl = Download(self, cur, path, net.PRI_SONG)
+                self.state = 'loading'
+                self.changed()
+                return
             self.state = 'error'
             self.message = u'cannot play this file'
         self.changed()
@@ -747,6 +1087,13 @@ class Player(object):
 
     def tick(self):
         """Call a few times a second."""
+        if self.bg is not None and self.bg.state == 'error':
+            self.dl_err[self.bg.vid] = self.bg.error
+            self.bg = None
+            self._pump()
+            self.changed()
+        elif self.bg is None and self.dlq:
+            self._pump()
         cur = self.current()
         if cur is None:
             return
@@ -783,8 +1130,21 @@ class Player(object):
             return
         self._stop_sound()
         self.pos = 0.0
-        if self.index + 1 < len(self.queue):
+        if self.end_hook is not None:
+            # sleep timer 'end of this song'
+            h = self.end_hook
+            self.end_hook = None
+            if h():
+                self.state = 'paused'
+                self.want_play = 0
+                self.changed()
+                return
+        if self.repeat == 'one':
+            self._start(self.index)
+        elif self.index + 1 < len(self.queue):
             self._start(self.index + 1)
+        elif self.repeat == 'all' and self.queue:
+            self._start(0)
         else:
             self.state = 'idle'
             self.changed()

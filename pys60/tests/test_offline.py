@@ -12,6 +12,8 @@ import adts
 import net
 import player
 import rjson
+import auth
+import scrobble
 import store
 import ytm
 
@@ -245,8 +247,9 @@ class TestHls(unittest.TestCase):
         ok = rjson.dumps({'playabilityStatus': {'status': 'OK'},
                           'streamingData': {'hlsManifestUrl': 'https://m/master'}})
         bot = rjson.dumps({'playabilityStatus': {'status': 'LOGIN_REQUIRED', 'reason': 'bot'}})
-        answers = {'https://music.youtube.com/': [page], 'player': [bot, ok],
-                   'https://m/master': [MASTER], 'https://m/itag/234/dub': [MEDIA]}
+        answers = {'https://music.youtube.com/': [page], 'player': [bot, ok, ok],
+                   'https://m/master': [MASTER, MASTER],
+                   'https://m/itag/234/dub': [MEDIA, MEDIA]}
         seen = []
 
         class Rt(object):
@@ -288,8 +291,145 @@ class TestHls(unittest.TestCase):
         self.assertEqual(st.setting('session')['visitor'], 'V1')
         self.assertTrue('X-Goog-Visitor-Id: V1' in seen[1][1])
         self.assertEqual(p.state, 'playing')
+        # save another song for offline in the background
+        v2 = {'kind': 'song', 'id': 'v2', 'title': u'two'}
+        self.assertEqual(p.download(v2), 1)
+        self.assertEqual(p.download(v2), 0)
+        self.assertEqual(p.download_state('v2'), 'loading')
+        for i in range(50):
+            n.tick()
+            p.tick()
+        self.assertEqual(p.download_state('v2'), 'done')
+        self.assertEqual(p.bg, None)
+        self.assertEqual(p.clear_cache(), 0)          # v1 plays, v2 is offline
+        self.assertTrue(p.saved('v2'))
+        self.assertEqual(store.Store(os.path.join(tmp, 'lib.json')).data['downloads'][0]['id'], 'v2')
+        p.remove_download('v2')
+        self.assertEqual(p.download_state('v2'), None)
+        self.assertFalse(os.path.exists(p.song_path('v2')))
         ytm.SESSION['visitor'] = ''
         ytm.SESSION['version'] = ''
+
+
+class TestScrobble(unittest.TestCase):
+    def test_rules_and_queue(self):
+        tmp = tempfile.mkdtemp()
+        st = store.Store(os.path.join(tmp, 'lib.json'))
+        st.set_setting('lb_token', u'tok')
+        sent = []
+        answer = ['{"status":"ok"}']
+
+        class FakeNet(object):
+            def api(self, req, parse, cb, tag=None, pri=0):
+                sent.append(rjson.loads(req[2]))
+                self.last_hdr = req[1]
+                cb(parse(answer[0]), None)
+        clock = [1000.0]
+
+        class Pl(object):
+            state = 'playing'
+            pos = 0.0
+            item = {'kind': 'song', 'id': 'v1', 'title': u'Song', 'sub': u'Band \u2022 Album'}
+
+            def current(self):
+                return self.item
+
+            def position(self):
+                return self.pos
+
+            def duration(self):
+                return 200.0
+        pl = Pl()
+        fn = FakeNet()
+        sc = scrobble.Scrobbler(fn, pl, st, u'0.4.0', now=lambda: clock[0])
+        sc.tick()
+        self.assertEqual(sent[0]['listen_type'], 'playing_now')
+        self.assertEqual(sent[0]['payload'][0]['track_metadata']['artist_name'], u'Band')
+        self.assertTrue('Authorization: Token tok' in fn.last_hdr)
+        answer[0] = 'not json'           # offline: keep it in the queue
+        for i in range(99):
+            pl.pos += 1.0
+            sc.tick()
+        self.assertEqual(len(sent), 1)   # 99 s < half of 200 s
+        pl.pos += 1.0
+        sc.tick()
+        self.assertEqual(sent[-1]['listen_type'], 'single')
+        self.assertEqual(sent[-1]['payload'][0]['listened_at'], 1000)
+        self.assertEqual(len(sc.queue()), 1)
+        n = len(sent)
+        sc.tick()
+        self.assertEqual(len(sent), n)   # waits before retrying
+        clock[0] += 200
+        answer[0] = '{"status":"ok"}'
+        sc.tick()
+        self.assertEqual(len(sc.queue()), 0)
+        answer[0] = '{"code":401,"error":"Invalid authorization token."}'
+        pl.item = {'kind': 'song', 'id': 'v2', 'title': u'Two', 'artist': u'X'}
+        pl.pos = 0.0
+        sc.tick()
+        self.assertFalse(sc.enabled())
+        self.assertEqual(scrobble._secs(u'3:05'), 185)
+
+
+class TestAuth(unittest.TestCase):
+    NETSCAPE = ('# Netscape HTTP Cookie File\n'
+                '.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsid1\n'
+                '#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tHSID\thsid\n'
+                '.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tsap/123\n'
+                '.google.com\tTRUE\t/\tTRUE\t0\tNID\tother\n')
+
+    def test_parse(self):
+        self.assertEqual(auth.parse_cookie(self.NETSCAPE), 'SID=sid1; HSID=hsid; SAPISID=sap/123')
+        self.assertEqual(auth.parse_cookie('Cookie: A=1; __Secure-3PAPISID=x; B=2\r\n'),
+                         'A=1; __Secure-3PAPISID=x; B=2')
+        self.assertEqual(auth.parse_cookie('A=1; B=2'), '')          # no SAPISID
+        self.assertEqual(auth.sapisid('A=1; SAPISID=s; __Secure-3PAPISID=p'), 'p')
+
+    def test_sign(self):
+        import hashlib
+        h = dict(auth.headers('SAPISID=abc; X=1', now=1700000000))
+        want = hashlib.sha1(b'1700000000 abc https://music.youtube.com').hexdigest()
+        self.assertEqual(h['Authorization'], 'SAPISIDHASH 1700000000_' + want)
+        self.assertEqual(auth.sha1_hex_pure(b'1700000000 abc https://music.youtube.com'), want)
+        self.assertEqual(h['Cookie'], 'SAPISID=abc; X=1; SOCS=CAI')
+        self.assertEqual(auth.headers(''), [])
+
+    def test_requests(self):
+        self.assertFalse('Authorization' in ytm.search_request(u'x')[1])
+        ytm.SESSION['cookie'] = 'SAPISID=abc'
+        try:
+            url, hdr, body = ytm.rate_request('v1', 'like')
+            self.assertTrue(url.startswith(ytm.MUSIC + 'like/like?'))
+            self.assertTrue('Authorization: SAPISIDHASH ' in hdr)
+            self.assertFalse('X-Goog-FieldMask' in hdr)
+            self.assertEqual(rjson.loads(body)['target'], {'videoId': 'v1'})
+            b = rjson.loads(ytm.playlist_add_request('VLPLx', 'v1')[2])
+            self.assertEqual((b['playlistId'], b['actions'][0]['addedVideoId']), ('PLx', 'v1'))
+            b = rjson.loads(ytm.playlist_create_request(u'Mix', 'v1')[2])
+            self.assertEqual((b['title'], b['videoIds'], b['privacyStatus']), (u'Mix', ['v1'], 'PRIVATE'))
+        finally:
+            ytm.SESSION['cookie'] = ''
+
+    def test_parse_account_library(self):
+        acc = {'actions': [{'openPopupAction': {'popup': {'multiPageMenuRenderer': {'header': {
+            'activeAccountHeaderRenderer': {'accountName': {'runs': [{'text': u'Ann'}]},
+                                            'channelHandle': {'runs': [{'text': u'@ann'}]},
+                                            'accountPhoto': {'thumbnails': [{'url': 'https://p/a.jpg', 'width': 88}]}}}}}}}]}
+        a = ytm.parse_account(rjson.dumps(acc))
+        self.assertEqual((a['name'], a['handle']), (u'Ann', u'@ann'))
+        self.assertEqual(ytm.parse_account('{"actions":[]}'), None)
+        two = {'musicTwoRowItemRenderer': {
+            'title': {'runs': [{'text': u'My mix'}]},
+            'navigationEndpoint': {'browseEndpoint': {'browseId': 'VLPL1'}}}}
+        lib = {'contents': {'singleColumnBrowseResultsRenderer': {'tabs': [{'tabRenderer': {'content': {
+            'sectionListRenderer': {'contents': [{'itemSectionRenderer': {'contents': [
+                {'gridRenderer': {'items': [two]}}]}}]}}}}]}}}
+        shelves, cont = ytm.parse_library(rjson.dumps(lib))
+        self.assertEqual(shelves[0]['items'][0]['id'], 'VLPL1')
+        self.assertEqual(shelves[0]['items'][0]['kind'], 'playlist')
+        self.assertEqual(ytm.parse_playlist_edit('{"status":"STATUS_SUCCEEDED"}'), 1)
+        self.assertRaises(ValueError, ytm.parse_playlist_edit, '{"status":"STATUS_FAILED"}')
+        self.assertEqual(ytm.parse_playlist_create('{"playlistId":"PL9"}'), 'PL9')
 
 
 class TestStore(unittest.TestCase):

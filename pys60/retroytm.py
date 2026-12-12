@@ -15,6 +15,7 @@ import key_codes
 import appcore
 import net
 import player
+import rjson
 import store
 import ui
 
@@ -55,11 +56,13 @@ class PhoneSound(object):
     def open(self, path, secs):
         self.close()
         self.s = self.audio.Sound.open(unicode(path))
+        # the player may still be opening: wait (up to 3 s) for ENotPlaying
+        n = 0
+        while n < 30 and self.s.state() == self.audio.ENotReady:
+            e32.ao_sleep(0.1)
+            n += 1
         if self.vol is not None:
-            try:
-                self.s.set_volume(self.vol)
-            except Exception:
-                pass
+            self.set_frac(self.vol)
 
     def play(self):
         self.s.play()
@@ -92,6 +95,13 @@ class PhoneSound(object):
         if self.s is not None:
             self.s.set_position(int(secs * 1000000))
 
+    def duration(self):
+        """Length of the open file in seconds (0 when unknown)."""
+        try:
+            return self.s.duration() / 1000000.0
+        except Exception:
+            return 0
+
     def is_playing(self):
         if self.s is None:
             return 0
@@ -108,11 +118,12 @@ class PhoneSound(object):
             pass
         return 10
 
-    def set_volume(self, v):
-        self.vol = v
+    def set_frac(self, f):
+        """Volume as 0..1 of the player's maximum."""
+        self.vol = f
         if self.s is not None:
             try:
-                self.s.set_volume(v)
+                self.s.set_volume(int(self.s.max_volume() * f + 0.5))
             except Exception:
                 pass
 
@@ -130,6 +141,7 @@ class Thumbs(object):
         self.fetching = {}
         self.failed = {}
         self.decode = []       # keys waiting for decode
+        self.colors = {}       # url -> average colour (now-playing background)
 
     def path(self, url):
         h = 0
@@ -150,6 +162,19 @@ class Thumbs(object):
             if k not in self.decode:
                 self.decode.append(k)
             return None
+        self._fetch(url, path, net.PRI_THUMB, 'thumb', 14)
+        return None
+
+    def prefetch(self, url):
+        """Only the file, for rows coming into view soon."""
+        url = url.encode('ascii', 'ignore')
+        if url in self.fetching:
+            return
+        path = self.path(url)
+        if not os.path.exists(path):
+            self._fetch(url, path, net.PRI_THUMB + 2, 'thumbpre', 10)
+
+    def _fetch(self, url, path, pri, tag, keep):
         if url not in self.fetching:
             self.fetching[url] = 1
             part = path + '.part'
@@ -165,11 +190,45 @@ class Thumbs(object):
                     except Exception:
                         pass
                     self.app.redraw()
-            self.app.net.fetch(url, '', '', part, done, net.PRI_THUMB, 'thumb')
-            self.app.net.drop('thumb', 14)
-        return None
+            self.app.net.fetch(url, '', '', part, done, pri, tag)
+            self.app.net.drop(tag, keep)
+
+    def color(self, url):
+        """Average colour of a decoded thumbnail of url, or None."""
+        c = self.colors.get(url)
+        if c is not None:
+            return c
+        img = None
+        for k in self.order:
+            if k[0] == url:
+                img = self.mem.get(k)
+                break
+        if img is None:
+            return None
+        try:
+            w, h = img.size
+            r = g = b = n = 0
+            for i in range(5):
+                for j in range(5):
+                    px = img.getpixel((w * (2 * i + 1) // 10, h * (2 * j + 1) // 10))
+                    if isinstance(px, list):
+                        px = px[0]
+                    r += px[0]
+                    g += px[1]
+                    b += px[2]
+                    n += 1
+            c = ((r // n) << 16) | ((g // n) << 8) | (b // n)
+        except Exception:
+            c = 0x4A3A30
+        self.colors[url] = c
+        if len(self.colors) > 200:
+            self.colors = {}
+        return c
 
     def tick(self):
+        ui_ = self.app.ui
+        if ui_.drag is not None or ui_.fling is not None:
+            return       # decoding a JPEG would stall the scrolling
         n = 0
         while self.decode and n < 2:
             k = self.decode.pop()
@@ -221,6 +280,8 @@ class PhoneApp(appcore.AppCore):
         log('RetroYTM %s start, data in %s' % (VERSION, root))
         import retrotls
         self.rt = retrotls
+        if hasattr(retrotls, 'jloads'):
+            rjson.use_native(retrotls.jloads)
         try:
             retrotls.set_log(root[:2] + '\\retroytm_tls_log.txt')
         except Exception:
@@ -234,6 +295,8 @@ class PhoneApp(appcore.AppCore):
                            root + '\\clients.json')
         appcore.AppCore.__init__(self, n, pl, st, log)
         self.thumbs = Thumbs(self, root + '\\thumbs')
+        self.cookie_file = root + '\\cookie.txt'
+        self.local_file = root + '\\local.json'
         self.dirty = 1
         self.fg = 1
         self.lock = e32.Ao_lock()
@@ -248,7 +311,10 @@ class PhoneApp(appcore.AppCore):
                                graphics.FONT_ANTIALIAS | graphics.FONT_BOLD)
         except AttributeError:
             self.font_flags = None
-        vol = st.setting('volume', 0.6)
+        self.veil = None
+        self.keylog = 0
+        self.ticking = 0
+        vol = 1.0      # the phone's volume keys set the loudness; the in-app bar only lowers it
         self.vol_frac = vol
 
     # ------------------------------------------------------------ window
@@ -276,6 +342,7 @@ class PhoneApp(appcore.AppCore):
         self.buf = graphics.Image.new((w, h))
         self.ui = ui.Ui(self, w, h)
         log('canvas %dx%d' % (w, h))
+        self.volume_keys(1)
         for code, name in ((key_codes.EKeyUpArrow, 'up'), (key_codes.EKeyDownArrow, 'down'),
                            (key_codes.EKeySelect, 'select')):
             try:
@@ -288,19 +355,53 @@ class PhoneApp(appcore.AppCore):
             self.asked_ap = 1
             self.timer2.after(0.5, self.ask_first)
         else:
+            self.start_auth()
             self.load_root('home')
             self.player.streams.warm()
 
     def ask_first(self):
         self.pick_ap()
+        self.start_auth()
         self.load_root('home')
         self.player.streams.warm()
         self.dirty = 1
 
     def on_focus(self, fg):
         self.fg = fg
+        # the phone's volume keys belong to us only while we are on screen
+        self.volume_keys(fg)
         if fg:
             self.dirty = 1
+
+    def volume_keys(self, on):
+        """Nothing: the side keys stay with the phone's own volume control
+        (the app plays at the phone's volume, see apply_volume)."""
+        return
+
+    def poll_volume(self):
+        return
+
+    def on_volume_key(self, code):
+        try:
+            import keycapture
+            if self.keylog < 12:
+                self.keylog += 1
+                log('captured key %s' % (code,))
+            if code in (keycapture.EKeyIncVolume, keycapture.EStdKeyIncVolume):
+                d = 1
+            elif code in (keycapture.EKeyDecVolume, keycapture.EStdKeyDecVolume):
+                d = -1
+            else:
+                return
+            now = time.time()
+            if now - getattr(self, 'vol_t', 0) < 0.12:
+                return                 # one press gives a key code and a scan code
+            self.vol_t = now
+            self.change_volume(d)
+            self.ui.show_toast(u'Volume %d%%' % int(self.vol_frac * 100 + 0.5))
+            self.paint()
+        except Exception:
+            log('volume key failed: %s' % net._exc())
 
     def on_redraw(self, rect=None):
         self.dirty = 1
@@ -321,8 +422,32 @@ class PhoneApp(appcore.AppCore):
     def redraw(self):
         self.dirty = 1
 
+    def volume_event(self, ev):
+        """The side volume keys, when the canvas gets them. -> 1 if used."""
+        code = ev.get('keycode')
+        scan = ev.get('scancode')
+        d = 0
+        if code == key_codes.EKeyIncVolume or scan == key_codes.EStdKeyIncVolume:
+            d = 1
+        elif code == key_codes.EKeyDecVolume or scan == key_codes.EStdKeyDecVolume:
+            d = -1
+        if not d:
+            return 0
+        t = ev.get('type')
+        if t in (getattr(key_codes, "EEventKey", 1), getattr(key_codes, "EEventKeyDown", 2)) or t is None:
+            self.change_volume(d)
+            self.ui.show_toast(u'Volume %d%%' % int(self.vol_frac * 100 + 0.5))
+            self.paint()
+        return 1
+
     def on_event(self, ev):
         try:
+            if 'keycode' in ev or 'scancode' in ev:
+                if self.keylog < 6:
+                    self.keylog += 1
+                    log('key event %s' % (ev,))
+                if self.volume_event(ev):
+                    return
             t = ev.get('type')
             kind = None
             if t == key_codes.EButton1Down:
@@ -335,16 +460,29 @@ class PhoneApp(appcore.AppCore):
                 return
             x, y = ev['pos']
             if self.ui.pointer(kind, x, y):
-                if kind == 'drag':
-                    self.paint()       # follow the finger now
+                # paint at once (the loop may sleep up to a second), but
+                # skip drag frames that come faster than we can draw
+                if kind != 'drag' or time.time() - self.last_draw > 0.03:
+                    self.paint()
                 else:
                     self.dirty = 1
+                    self.kick()
         except Exception:
             log('touch failed: %s' % net._exc())
 
     def on_key(self, name):
         if self.ui.key(name):
-            self.dirty = 1
+            self.paint()
+
+    def kick(self):
+        """Runs the loop again soon (it may be sleeping for a second)."""
+        if self.ticking:
+            return
+        try:
+            self.timer.cancel()
+        except Exception:
+            pass
+        self.timer.after(0.02, self.tick)
 
     def on_back(self):
         self.action(('back',))
@@ -356,6 +494,14 @@ class PhoneApp(appcore.AppCore):
         except Exception:
             return None
 
+    def drives(self):
+        try:
+            import e32
+            ds = [d for d in e32.drive_list() if d[:1].upper() != 'Z']
+            return ds
+        except Exception:
+            return [u'C:', u'E:', u'F:']
+
     def choose(self, title, options):
         try:
             return appuifw.popup_menu([ui.clean(o) for o in options], ui.clean(title)[:40])
@@ -364,6 +510,36 @@ class PhoneApp(appcore.AppCore):
 
     def thumb(self, url, size):
         return self.thumbs.get(url, size)
+
+    def art_color(self, url):
+        return self.thumbs.color(url)
+
+    def prefetch_thumb(self, url):
+        self.thumbs.prefetch(url)
+
+    def shade(self, p, box):
+        # a 25% white veil: a white image blitted through a grey mask
+        x1, y1, x2, y2 = [int(v) for v in box]
+        x1 = max(0, x1)
+        y1 = max(0, y1)
+        w = min(x2, self.ui.w) - x1
+        h = min(y2, self.ui.h) - y1
+        if w <= 0 or h <= 0:
+            return
+        try:
+            if self.veil is None:
+                W, H = self.ui.w, self.ui.u(240)
+                white = graphics.Image.new((W, H))
+                white.clear(0xFFFFFF)
+                mask = graphics.Image.new((W, H), 'L')
+                mask.clear(0x404040)
+                self.veil = (white, mask)
+            white, mask = self.veil
+            h = min(h, white.size[1])
+            p.c.blit(white, target=(x1, y1), source=((0, 0), (w, h)), mask=mask)
+        except Exception:
+            self.veil = 0
+            appcore.AppCore.shade(self, p, box)
 
     def pick_ap(self):
         try:
@@ -409,8 +585,11 @@ class PhoneApp(appcore.AppCore):
         self.store.set_setting('volume', self.vol_frac)
 
     def apply_volume(self):
-        mx = self.sound.max_volume() or 10
-        self.sound.set_volume(int(mx * self.vol_frac + 0.5))
+        f = round(self.vol_frac * self.gain(), 3)
+        if f != getattr(self, 'vol_set', None) or self.sound.s is not getattr(self, 'vol_s', None):
+            self.vol_set = f
+            self.vol_s = self.sound.s
+            self.sound.set_frac(f)
 
     def quit(self):
         self.running = 0
@@ -420,9 +599,14 @@ class PhoneApp(appcore.AppCore):
     def tick(self):
         if not self.running:
             return
+        self.ticking = 1
         try:
+            anim = self.ui.animate()
             busy = self.net.tick()
             self.player.tick()
+            self.tick_extra()
+            self.apply_volume()
+            self.poll_volume()
             self.thumbs.tick()
             playing = self.player.state in ('playing', 'loading')
             if playing and time.time() - self.last_draw > 0.5:
@@ -430,14 +614,18 @@ class PhoneApp(appcore.AppCore):
             if self.ui.toast and time.time() > self.ui.toast[1]:
                 self.ui.toast = None
                 self.dirty = 1
-            if self.dirty:
+            if self.dirty or anim:
                 self.paint()
         except Exception:
             log('tick failed: %s' % net._exc())
             busy = 0
             playing = 0
+            anim = 0
+        self.ticking = 0
         delay = 1.0
-        if busy or self.thumbs.decode or self.dirty:
+        if anim or self.ui.fling is not None:
+            delay = 0.02
+        elif busy or self.thumbs.decode or self.dirty:
             delay = 0.08
         elif playing:
             delay = 0.25
