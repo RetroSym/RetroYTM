@@ -314,7 +314,7 @@ class PhoneApp(appcore.AppCore):
         self.veil = None
         self.keylog = 0
         self.ticking = 0
-        vol = 1.0      # the phone's volume keys set the loudness; the in-app bar only lowers it
+        vol = st.setting('volume', 0.6)
         self.vol_frac = vol
 
     # ------------------------------------------------------------ window
@@ -374,12 +374,41 @@ class PhoneApp(appcore.AppCore):
             self.dirty = 1
 
     def volume_keys(self, on):
-        """Nothing: the side keys stay with the phone's own volume control
-        (the app plays at the phone's volume, see apply_volume)."""
-        return
+        """The side volume keys come through the system Remote Control
+        service (RemCon), like in the phone's own music player
+        (retrovol.pyd). The newest registered target gets them, so this is
+        called again whenever playback starts."""
+        if not on:
+            return
+        try:
+            import retrovol
+            err = retrovol.start()
+            log('retrovol start -> %s' % (err,))
+            self.rv = (err == 0) and retrovol or 0
+        except Exception:
+            log('retrovol: %s' % net._exc())
+            self.rv = 0
 
     def poll_volume(self):
-        return
+        rv = getattr(self, 'rv', 0)
+        if not rv:
+            return
+        st = self.player.state
+        if st == 'playing' and getattr(self, 'rv_state', '') != 'playing' and self.fg:
+            self.volume_keys(1)
+            rv = self.rv
+            if not rv:
+                return
+        self.rv_state = st
+        n = rv.poll()
+        seen = rv.seen()
+        if seen != getattr(self, 'rv_seen', 0):
+            self.rv_seen = seen
+            log('volume commands seen %d (steps %d)' % (seen, n))
+        if n:
+            self.change_volume(n)
+            self.ui.show_toast(u'Volume %d%%' % int(self.vol_frac * 100 + 0.5))
+            self.dirty = 1
 
     def on_volume_key(self, code):
         try:
@@ -622,7 +651,7 @@ class PhoneApp(appcore.AppCore):
             playing = 0
             anim = 0
         self.ticking = 0
-        delay = 1.0
+        delay = getattr(self, 'rv', 0) and self.fg and 0.2 or 1.0
         if anim or self.ui.fling is not None:
             delay = 0.02
         elif busy or self.thumbs.decode or self.dirty:

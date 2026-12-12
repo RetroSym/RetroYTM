@@ -31,6 +31,9 @@ for f in default.py retroytm.py appcore.py ui.py player.py net.py ytm.py rjson.p
   cp $f build/app/
 done
 cp "$PYD" build/app/extras/sys/bin/kf_retrotls.pyd
+RV=${RV:-$NOKIA/retroytm/native/build/out/kf_retrovol.pyd}
+[ -f "$RV" ] || { echo "no $RV: run native/build.sh" >&2; exit 1; }
+cp "$RV" build/app/extras/sys/bin/kf_retrovol.pyd
 
 ENS20=$HERE/build/ensymble20
 $PY $NOKIA/symbiolink/scripts/ensymble20.py $T/src/src/tools/py2sis/ensymble \

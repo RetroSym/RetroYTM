@@ -1,0 +1,21 @@
+// kf_retrovol.pyd: volume keys through RemCon for PyS60 2.0 (Nokia 808). UID 0xE7A3D504.
+TARGET          kf_retrovol.pyd
+TARGETTYPE      dll
+UID             0x1000008d 0xE7A3D504
+CAPABILITY      LocalServices NetworkServices ReadUserData WriteUserData UserEnvironment SwEvent
+VENDORID        0
+EPOCALLOWDLLDATA
+
+SOURCEPATH      ..\src
+SOURCE          retrovol.cpp
+
+USERINCLUDE     ..\src
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\python25
+SYSTEMINCLUDE   \epoc32\include\stdapis
+SYSTEMINCLUDE   \epoc32\include\libc
+
+LIBRARY         python25.lib euser.lib remconcoreapi.lib remconinterfacebase.lib
+
+DEFFILE         ..\eabi\retrovol.def
+NOSTRICTDEF

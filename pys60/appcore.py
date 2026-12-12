@@ -14,7 +14,7 @@ import rjson
 import scrobble
 import ytm
 
-VERSION = u'0.7.4'
+VERSION = u'0.7.5'
 
 DEFAULT_MUSIC_DIRS = [u'F:\\Music', u'E:\\Music', u'F:\\Sounds', u'E:\\Sounds', u'C:\\Data\\Sounds\\Digital']
 
