@@ -19,23 +19,41 @@ void CService::ConstructL(const TDesC& aDataDir, const TDesC8& aVersion)
 {
     iDataDir.Copy(aDataDir);
     if (iDataDir.Length() == 0 || iDataDir[iDataDir.Length() - 1] != '\\') iDataDir.Append('\\');
-    iFs.MkDirAll(iDataDir);
+    TInt e = iFs.MkDirAll(iDataDir);
+    LogF("boot: service data dir %d", e);
     iErrCb = new (ELeave) CAsyncCallBack(TCallBack(ErrCb, this), CActive::EPriorityStandard);
+    LogLine("boot: service net hub");
     iHub = CNetHub::NewL();
+    LogLine("boot: service settings");
     iSettings = CSettings::NewL(iFs, iDataDir);
     iHub->Net().SetIap(iSettings->iIap);
+    LogLine("boot: service session");
     iSession = CYtSession::NewL(*iHub, *iSettings);
+    LogLine("boot: service stream adapters");
     iStreams = CStreamAdapter::NewL(*iHub, *iSession);
     iSegments = CSegmentAdapter::NewL(*iHub, *iStreams);
+    LogLine("boot: service library");
     iLibrary = CLibrary::NewL(iFs, iDataDir);
+    // optional parts: a failure is logged and the app runs without them
+    LogLine("boot: service localscan");
     TFileName p(iDataDir);
     p.Append(_L("localindex.txt"));
-    iLocal = CLocalScan::NewL(iFs, p, this);
-    iLocal->LoadIndex();
+    TRAP(e, iLocal = CLocalScan::NewL(iFs, p, this));
+    if (e != KErrNone) { LogF("boot: service localscan failed %d", e); iLocal = NULL; }
+    else {
+        LogLine("boot: service localscan index");
+        TInt r = iLocal->LoadIndex();
+        LogF("boot: service localscan index %d, %d songs", r, iLocal->Count());
+    }
+    LogLine("boot: service thumbs");
     p.Copy(iDataDir);
     p.Append(_L("thumbs\\"));
-    iThumbs = CThumbs::NewL(*iHub, iFs, p, *this);
-    iScrobbler = CScrobbler::NewL(*iHub, iFs, *iSettings, iDataDir, aVersion);
+    TRAP(e, iThumbs = CThumbs::NewL(*iHub, iFs, p, *this));
+    if (e != KErrNone) { LogF("boot: service thumbs failed %d", e); iThumbs = NULL; }
+    LogLine("boot: service scrobbler");
+    TRAP(e, iScrobbler = CScrobbler::NewL(*iHub, iFs, *iSettings, iDataDir, aVersion));
+    if (e != KErrNone) { LogF("boot: service scrobbler failed %d", e); iScrobbler = NULL; }
+    LogLine("boot: service ready");
 }
 
 CService::~CService()
@@ -55,9 +73,10 @@ CService::~CService()
 }
 
 void CService::ApplySettings() { iHub->Net().SetIap(iSettings->iIap); }
-void CService::RescanLocal() { TRAPD(e, iLocal->StartL(iSettings->iMusicDirs)); if (e != KErrNone) LogF("rescan failed %d", e); }
+void CService::RescanLocal() { if (!iLocal) return; TRAPD(e, iLocal->StartL(iSettings->iMusicDirs)); if (e != KErrNone) LogF("rescan failed %d", e); }
 void CService::ThumbReady(const TDesC8& aUrl) { if (iThumbObs) iThumbObs->ThumbReady(aUrl); }
 void CService::ThumbFailed(const TDesC8& aUrl) { if (iThumbObs) iThumbObs->ThumbFailed(aUrl); }
+void CService::ThumbDropped(const TDesC8& aUrl) { if (iThumbObs) iThumbObs->ThumbDropped(aUrl); }
 
 // ------------------------------------------------------------------ helpers
 void CService::ToQItem(const yt::Item& aItem, TQItem& aOut)
@@ -149,9 +168,10 @@ TInt CService::Submit(TJob* aJob, TBool aSlot)
     }
     aJob->iReq = iNextReq++;
     if (iJobs.Append(aJob) != KErrNone) { delete aJob; return KErrNoMemory; }
-    if (aJob->iStage == -1) { iErrCb->CallBack(); return aJob->iReq; }
+    TInt req = aJob->iReq;           // Ensure() can fail and delete the job synchronously
+    if (aJob->iStage == -1) { if (!iErrCb->IsActive()) iErrCb->CallBack(); return req; }
     iSession->Ensure(*this);
-    return aJob->iReq;
+    return req;
 }
 
 // async error delivery for requests refused up front

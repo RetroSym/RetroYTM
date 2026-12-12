@@ -1,7 +1,18 @@
-# RetroYTM native 0.2.0: phone test list
+# RetroYTM native 0.2.2: phone test list
 
 Install `dist/RetroYTMn.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
+
+## 0.2.2: hang fix, offline
+- [ ] Log has `hb: <frames> <net> <decodes> <stage> idle N thumbs fetching M` every second (every 30 s in the
+      background). Open a long playlist, scroll a bit, wait: `idle` drops back to 0, no `wd: UI thread stuck`.
+- [ ] Thumbnails: at most one `net: thumbs N done` line per 20; only cards/rows near the view fetch.
+- [ ] `E:\Data\RetroYTMN\nothumbs.txt` present = no thumbnails at all (placeholders), log says so.
+- [ ] Flight mode / no IAP: starts at once, no access-point prompt, Home shows "Offline: no network" + Retry,
+      On this phone opens by itself; next start opens On this phone first. Log: one `net: offline` line per 60 s max.
+- [ ] Settings > Start on: Home / On this phone.
+- [ ] Local songs: long list fast scroll (drag the right-edge bar, a letter shows), next song on its own,
+      screen off / locked keeps playing, volume rocker. Exit and restart: last song is there, paused, same position.
 
 ## Start / feeds
 - [ ] Starts on Home (no scroll test). Home loads (skeleton rows, then shelves), thumbnails fill in.

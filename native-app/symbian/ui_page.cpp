@@ -161,6 +161,7 @@ void CUiPage::ClearBlocks()
 
 void CUiPage::Rebuild()
     {
+    HB_STAGE("page rebuild");
     if (iBuilding) { iPending = ETrue; return; }   // a model callback inside BuildL
     iBuilding = ETrue;
     do
@@ -543,6 +544,19 @@ void CUiPage::PaintContent(TUiPainter& aP, TInt aY0, TInt aY1)
         }
     }
 
+void CUiPage::TileBegin(TBool aFetchThumbs)
+    {
+    HB_STAGE("tile paint");
+    iView.BeginThumbScope(aFetchThumbs);
+    }
+
+TBool CUiPage::TileEnd()
+    {
+    TBool missed = iView.ThumbMissed();
+    iView.SetThumbFetch(ETrue);
+    return missed;
+    }
+
 void CUiPage::DrawRoundBtn(TUiPainter& aP, TInt cx, TInt cy, TInt aSize, TInt aIcon, TBool aFilled)
     {
     if (aFilled)
@@ -720,15 +734,25 @@ void CUiPage::PaintStrip(TUiPainter& aP, TInt aId, TInt aW, TInt aH)
         return;
         }
     if (b.iKind != EBRow || !b.iList) return;
+    HB_STAGE("strip paint");
     const RPointerArray<CUiItem>& items = *b.iList;
     TInt card = iView.U(140), gap = iView.U(12), x0 = iView.U(16);
     TInt n = Min(items.Count(), KMaxRowItems);
+    // thumbnails only for the cards on screen and about a screen to the right
+    CUiStrip* st = b.iStrip;
+    TInt sx = st ? st->iScroll.Pos() : 0;
+    TInt fx0 = sx - iView.W() / 2, fx1 = sx + iView.W() * 2;
+    if (st) { st->iFetchX0 = fx0; st->iFetchX1 = fx1; }
+    TBool missed = EFalse;
     for (TInt i = 0; i < n; i++)
         {
         const CUiItem& it = *items[i];
         TInt x = x0 + i * (card + gap);
         if (x >= aW) break;
+        iView.BeginThumbScope(x + card > fx0 && x < fx1);
         iView.Art(aP, &it, x, iView.U(4), card, it.iKind != EKindArtist);
+        if (iView.ThumbMissed()) missed = ETrue;
+        iView.SetThumbFetch(ETrue);
         if (it.iKind == EKindAlbum || it.iKind == EKindPlaylist)
             {
             TInt bx = x + card - iView.U(22), by = iView.U(4) + card - iView.U(22);
@@ -739,6 +763,7 @@ void CUiPage::PaintStrip(TUiPainter& aP, TInt aId, TInt aW, TInt aH)
         const TDesC& sub = it.iSub->Length() ? *it.iSub : (it.iArtist->Length() ? *it.iArtist : KindName(it.iKind));
         aP.TextFit(x, card + iView.U(32), sub, KUiSub, iView.U(12), card);
         }
+    if (st) st->iMissing = missed;
     }
 
 void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
@@ -756,6 +781,10 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
         const TUiBlock& b = iBlocks[i];
         if (!b.iStrip) continue;
         if (b.iY + b.iH <= scroll || b.iY >= scroll + vh) continue;
+        CUiStrip* st = b.iStrip;
+        if (st->iMissing && !st->iDirty && !st->iScroll.Moving() && st != iDragStrip &&
+            (st->iScroll.Pos() < st->iFetchX0 + iView.W() / 2 || st->iScroll.Pos() + iView.W() > st->iFetchX1 - iView.W() / 2))
+            st->iDirty = ETrue;      // scrolled sideways to cards painted without thumbnails
         b.iStrip->Prepare(iView.Mode(), iView.Fonts(), *this, iView.W(), KUiBg);
         b.iStrip->Blit(gc, aArea.iTl.iX, aArea.iTl.iY + b.iY - scroll, iView.W());
         }
@@ -767,7 +796,24 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
         {
         TInt bar = Max(iView.U(30), vh * vh / (iTotal + 1));
         TInt by = aArea.iTl.iY + (TInt)((TInt64)(vh - bar) * scroll / mx);
-        aP.Rect(aArea.iBr.iX - iView.U(3), by, aArea.iBr.iX, by + bar, KUiCard2);
+        TBool fast = iTotal > 3 * vh;       // long list: the bar can be dragged
+        aP.Rect(aArea.iBr.iX - iView.U(fast ? 6 : 3), by, aArea.iBr.iX, by + bar, iBarDrag ? KUiFg : KUiCard2);
+        if (iBarDrag)
+            {
+            // first letter of the row at the top of the view
+            TInt i = BlockAt(scroll + iView.U(4));
+            for (; i >= 0 && i < iBlocks.Count() && iBlocks[i].iKind != EBItem; i++) {}
+            if (i >= 0 && i < iBlocks.Count())
+                {
+                TBuf<1> l;
+                const TDesC& t = *iBlocks[i].iItem->iTitle;
+                if (t.Length()) { l.Append(t[0]); l.UpperCase(); }
+                TInt s2 = iView.U(64);
+                TInt bx = aArea.iBr.iX - iView.U(24) - s2, bcy = Min(Max(by + bar / 2, aArea.iTl.iY + s2 / 2), aArea.iBr.iY - s2 / 2);
+                aP.RRect(bx, bcy - s2 / 2, bx + s2, bcy + s2 / 2, iView.U(12), KUiChip);
+                aP.TextCentre(bx + s2 / 2, bcy - iView.U(16), l, KUiFg, iView.U(32), ETrue);
+                }
+            }
         }
     gc.CancelClippingRect();
     }
@@ -888,8 +934,38 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
         }
     }
 
+TBool CUiPage::BarHit(const TPoint& aPt) const
+    {
+    TInt vh = iArea.Height();
+    TInt mx = iScroll.Max();
+    if (mx <= 0 || iTotal <= 3 * vh || aPt.iX < iArea.iBr.iX - iView.U(26)) return EFalse;
+    TInt bar = Max(iView.U(30), vh * vh / (iTotal + 1));
+    TInt by = iArea.iTl.iY + (TInt)((TInt64)(vh - bar) * iScroll.Pos() / mx);
+    return aPt.iY >= by - iView.U(36) && aPt.iY < by + bar + iView.U(36);
+    }
+
+void CUiPage::BarTo(TInt aY)
+    {
+    TInt vh = iArea.Height();
+    TInt bar = Max(iView.U(30), vh * vh / (iTotal + 1));
+    TInt range = vh - bar;
+    if (range <= 0) return;
+    TInt y = aY - iArea.iTl.iY - bar / 2;
+    iScroll.SetPos((TInt)((TInt64)iScroll.Max() * Max(0, Min(range, y)) / range));
+    }
+
 void CUiPage::PointerDown(const TPoint& aPt, TInt64 aT)
     {
+    if (BarHit(aPt))
+        {
+        iBarDrag = ETrue;
+        iDown = ETrue;
+        iScroll.Stop();
+        iPress.iType = EActNone;
+        BarTo(aPt.iY);
+        iView.Redraw();
+        return;
+        }
     iDown = ETrue;
     iDownPt = aPt;
     iDownT = aT;
@@ -908,6 +984,7 @@ void CUiPage::PointerDown(const TPoint& aPt, TInt64 aT)
 void CUiPage::PointerDrag(const TPoint& aPt, TInt64 aT)
     {
     if (!iDown) return;
+    if (iBarDrag) { BarTo(aPt.iY); iView.Redraw(); return; }
     if (iDrag == 0)
         {
         TInt tx = Abs(aPt.iX - iDownPt.iX);
@@ -934,6 +1011,7 @@ void CUiPage::PointerUp(const TPoint& aPt, TInt64 aT)
     {
     if (!iDown) return;
     iDown = EFalse;
+    if (iBarDrag) { iBarDrag = EFalse; iView.Redraw(); return; }
     if (iDrag == 1)
         iScroll.Up(aT, aPt.iY);
     else if (iDrag == 2 && iDragStrip)
@@ -948,8 +1026,13 @@ void CUiPage::PointerUp(const TPoint& aPt, TInt64 aT)
         if (aT - iDownT > 600000 && a.iType == EActOpen && a.iItem && a.iItem->IsTrack())
             a.iType = EActItemMenu;
         iPress.iType = EActNone;
+        iDrag = 0;
+        iDragStrip = NULL;
+        CUiView& view = iView;       // the action may pop (delete) this page: touch nothing of ours after it
         if (!HandleAction(a))
-            iView.DoAction(a);
+            view.DoAction(a);
+        view.Redraw();
+        return;
         }
     iDrag = 0;
     iDragStrip = NULL;
@@ -1117,6 +1200,7 @@ void CUiPage::Deactivated()
     {
     iActive = EFalse;
     iDown = EFalse;
+    iBarDrag = EFalse;
     iScroll.Stop();
     iFlingStrip = NULL;
     // free the wide strip bitmaps of pages under the stack

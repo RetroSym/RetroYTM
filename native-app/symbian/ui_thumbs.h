@@ -29,6 +29,11 @@ public:
     // from the source
     void FileReady(const TDesC8& aUrl, const TDesC& aPath);
     void FileFailed(const TDesC8& aUrl);
+    void FileDropped(const TDesC8& aUrl);     // not fetched now (offline / too many): ask again when drawn
+    TBool Failed(const TDesC8& aUrl) const;   // known bad (or thumbnails disabled): no point asking
+    TInt PendingDecodes() const;              // waiting + running decodes (heartbeat)
+    TInt Fetching() const;                    // asked from the source, no answer yet
+    void SetDisabled(TBool aOff) { iDisabled = aOff; }   // debug: nothumbs.txt
     // UI busy scrolling: hold decodes back (they run on a thread, but scaling
     // the result happens here)
     void SetPaused(TBool aPaused);
@@ -71,6 +76,7 @@ private:
     TInt iDecIdx;           // entry being decoded (-1 none)
     HBufC8* iDecUrl;        // its url (entries may move while decoding)
     TBool iPaused;
+    TBool iDisabled;
     };
 
 // Stub source until net is wired in: "stub:N" -> E:\retroytmn\thumbs\N.jpg,

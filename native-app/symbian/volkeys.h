@@ -33,7 +33,8 @@ private:
     CVolKeys(MVolKeyObserver& aObs);
     void ConstructL();
     void Reply(TRemConCoreApiOperationId aId);
-    void RunL() {}
+    void RunL();
+    void SendNext();
     void DoCancel();
     virtual void MrccatoCommand(TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct);
     virtual void MrccatoPlay(TRemConCoreApiPlaybackSpeed, TRemConCoreApiButtonAction) {}
@@ -46,5 +47,8 @@ private:
     CRemConInterfaceSelector* iSel;
     CRemConCoreApiTarget* iTarget;
     TInt iSeen, iSeenTotal, iPresses, iPressesOld, iRestarts;
+    enum { KQ = 32 };
+    TRemConCoreApiOperationId iQ[KQ];   // commands waiting for their response
+    TInt iQn;
 };
 #endif

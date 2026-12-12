@@ -38,14 +38,22 @@ static inline void LogLine(const char* aText)
     fs.Close();
 }
 
+class TLogOverflow8 : public TDes8Overflow
+{
+public:
+    void Overflow(TDes8&) {}      // too long: cut instead of panicking
+};
+
 static inline void LogF(const char* aFmt, ...)
 {
     TBuf8<400> b;
     TPtrC8 fmt((const TUint8*)aFmt);
     VA_LIST list;
     VA_START(list, aFmt);
-    b.AppendFormatList(fmt, list);
+    TLogOverflow8 ov;
+    b.AppendFormatList(fmt, list, &ov);
     VA_END(list);
+    if (b.Length() > b.MaxLength() - 1) b.SetLength(b.MaxLength() - 1);
     b.Append(TChar(0));
     LogLine((const char*)b.Ptr());
 }

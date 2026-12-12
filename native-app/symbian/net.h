@@ -56,6 +56,11 @@ public:
     // valid inside NetDone for the request being delivered:
     TInt LastMs() const;                 // net time of the request (queue wait excluded)
     TBool LastReused() const;            // used the kept-alive connection
+    // ETrue while the network could not be started (no IAP, start failed); then every request
+    // fails at once with RTLS_E_NET (-14) and a new start is tried at most every 60 s.
+    TBool Offline() const;
+    void RetryNow();                     // forget the back-off (user tapped Retry)
+    TInt Pending() const;                // requests queued / running / waiting for delivery
 private:
     CNet(MNetObserver& aObserver);
     void ConstructL();

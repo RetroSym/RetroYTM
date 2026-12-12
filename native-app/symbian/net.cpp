@@ -15,6 +15,7 @@
 #include "rtls.h"
 #include "net.h"
 #include "log.h"
+#include "ui_log.h"
 
 enum { ST_FREE = 0, ST_QUEUED, ST_RUNNING, ST_DELIVER, ST_RELEASE };
 
@@ -23,7 +24,8 @@ const TInt KPollUs = 100000;
 const TInt KDnsSecs = 40;
 const TInt KConnectSecs = 40;
 const TInt KIoSecs = 60;
-const TInt KStartSecs = 60;
+const TInt KStartSecs = 20;        // RConnection::Start cap (worker thread)
+const TInt KOfflineBackoffSecs = 60; // after a failed start, fail fast for this long
 const TInt KWorkerStack = 0x10000;
 const TInt KWorkerHeapMin = 0x20000;
 const TInt KWorkerHeapMax = 0x600000;
@@ -64,6 +66,8 @@ struct TNetImpl {
     volatile TInt iSignalled;
     volatile TInt iIap;
     volatile TInt iMaxBody;
+    volatile TInt iOffline;        // 1 = the last connection start failed
+    volatile TInt iRetryNow;       // UI asks: skip the back-off once
     TInt iLastMs;
     TBool iLastReused;
     CNet* iOwner;
@@ -115,6 +119,9 @@ public:
     TInt iAppendBase;
     TUint32 iTimings[16];
     TInt iTimingN;
+    TUint32 iFailTick;      // User::NTickCount() of the last failed start (0 = none)
+    TInt iFailErr;
+    TInt iThumbN, iThumbErr, iThumbMs;   // thumbnail jobs: logged 1 line per 20
     rtls_io iIo;
 
     TInt Wait(TRequestStatus& aStat, TInt aSecs, TInt aWhich);
@@ -270,24 +277,46 @@ TInt CWorker::StartNet()
     iFreshConn = EFalse;
     if (iConnUp && iConnIap == iJob->iIap) return KErrNone;
     StopNet();
+    // offline: fail fast instead of starting (and maybe waiting on) a connection for every request
+    if (iFailTick && !iM->iRetryNow) {
+        TInt tickMs = 1;
+        HAL::Get(HALData::ENanoTickPeriod, tickMs);     // microseconds per nano tick
+        TUint32 ago = User::NTickCount() - iFailTick;
+        if ((TInt64)ago * (tickMs > 0 ? tickMs : 1000) < (TInt64)KOfflineBackoffSecs * 1000000)
+            return iFailErr ? iFailErr : KErrNotReady;
+    }
+    iM->iRetryNow = 0;
     const char* how = "";
     TInt iap = PickIap(iJob->iIap, &how);
+    if (iap <= 0) {
+        // never RConnection::Start() without an IAP: that may show the access point prompt
+        LogLine("net: offline (no access point found), retry in 60 s");
+        iFailTick = User::NTickCount();
+        iFailErr = KErrNotFound;
+        iM->iOffline = 1;
+        return KErrNotFound;
+    }
     TInt err = iConn.Open(iSs);
     if (err != KErrNone) { LogF("net: RConnection::Open failed %d", err); return err; }
     iConnOpen = ETrue;
     TRequestStatus st;
     TCommDbConnPref pref;
-    if (iap > 0) {
-        LogF("net: starting connection, IAP %d (%s)", iap, how);
-        pref.SetIapId(iap);
-        pref.SetDialogPreference(ECommDbDialogPrefDoNotPrompt);
-        iConn.Start(pref, st);
-    } else {
-        LogLine("net: no IAP found, trying the default connection");
-        iConn.Start(st);
-    }
+    LogF("net: starting connection, IAP %d (%s)", iap, how);
+    pref.SetIapId(iap);
+    pref.SetDialogPreference(ECommDbDialogPrefDoNotPrompt);
+    iConn.Start(pref, st);
     err = Wait(st, KStartSecs, W_CONN);
-    if (err != KErrNone) { LogF("net: connection start failed %d (IAP %d)", err, iap); StopNet(); return err; }
+    if (err != KErrNone) {
+        StopNet();
+        if (err == KErrCancel) return err;     // preempted / cancelled: not an offline sign
+        LogF("net: offline (connection start failed %d, IAP %d), retry in 60 s", err, iap);
+        iFailTick = User::NTickCount();
+        iFailErr = err;
+        iM->iOffline = 1;
+        return err;
+    }
+    iFailTick = 0;
+    iM->iOffline = 0;
     iConnUp = ETrue;
     iConnIap = iJob->iIap;
     iFreshConn = ETrue;
@@ -647,9 +676,20 @@ void CWorker::RunJob(TJob* aJob)
     if (code == RTLS_E_IO || code == RTLS_E_TIMEOUT || code == RTLS_E_NET) { DropConn(); StopNet(); }
 
     char host[64];
-    LogF("net: id %d prio %d %s %s -> err %d http %d bytes %d ms %d %s%s", aJob->iId, aJob->iPrio,
-        aJob->iPost ? "POST" : "GET", Host(aJob->iUrl, host, sizeof host), code, aJob->iHttp,
-        aJob->iDone, ms, iSawReuse ? "reused" : "new-conn", iPreempted ? " PREEMPTED" : "");
+    if (aJob->iPrio == KNetPrioThumb) {
+        // thumbnails: one summary line per 20 (they come in bursts)
+        iThumbN++;
+        iThumbMs += ms;
+        if (code != RTLS_OK) iThumbErr++;
+        if (iThumbN % 20 == 0)
+            LogF("net: thumbs %d done, %d failed, avg %d ms (last id %d err %d http %d)", iThumbN, iThumbErr,
+                iThumbMs / 20, aJob->iId, code, aJob->iHttp);
+        if (iThumbN % 20 == 0) iThumbMs = 0;
+    } else if (!(code == RTLS_E_NET && iM->iOffline)) {     // offline: StartNet said it once
+        LogF("net: id %d prio %d %s %s -> err %d http %d bytes %d ms %d %s%s", aJob->iId, aJob->iPrio,
+            aJob->iPost ? "POST" : "GET", Host(aJob->iUrl, host, sizeof host), code, aJob->iHttp,
+            aJob->iDone, ms, iSawReuse ? "reused" : "new-conn", iPreempted ? " PREEMPTED" : "");
+    }
 
     iM->iLock.Wait();
     if (code == RTLS_E_CANCEL && iPreempted && !aJob->iCancel) {
@@ -840,6 +880,7 @@ static void FreeJobBufs(TJob& j)
 void CNet::RunL()
 {
     // re-arm FIRST, then clear the flag: the worker may signal again at any time after that
+    HB_STAGE("net deliver");
     iStatus = KRequestPending;
     SetActive();
     iImpl->iSignalled = 0;
@@ -856,7 +897,7 @@ void CNet::RunL()
             iImpl->iLastMs = j->iMs;
             iImpl->iLastReused = j->iReused;
             TPtrC8 body(j->iBody ? j->iBody : (const TUint8*)"", j->iBodyLen);
-            iObserver.NetDone(j->iId, j->iErr, j->iHttp, body);
+            TRAP_IGNORE(iObserver.NetDone(j->iId, j->iErr, j->iHttp, body));   // a leave must not reach the scheduler
         }
         FreeJobBufs(*j);
         iImpl->iLock.Wait();
@@ -983,3 +1024,17 @@ void CNet::SetIap(TInt aIap) { iImpl->iIap = aIap; }
 void CNet::SetMaxBody(TInt aBytes) { iImpl->iMaxBody = aBytes; }
 TInt CNet::LastMs() const { return iImpl->iLastMs; }
 TBool CNet::LastReused() const { return iImpl->iLastReused; }
+TBool CNet::Offline() const { return iImpl->iOffline != 0; }
+void CNet::RetryNow() { iImpl->iRetryNow = 1; iImpl->iOffline = 0; }
+
+TInt CNet::Pending() const
+{
+    TInt n = 0;
+    iImpl->iLock.Wait();
+    for (TInt i = 0; i < KMaxJobs; i++) {
+        TInt st = iImpl->iJobs[i].iState;
+        if (st == ST_QUEUED || st == ST_RUNNING || st == ST_DELIVER) n++;
+    }
+    iImpl->iLock.Signal();
+    return n;
+}

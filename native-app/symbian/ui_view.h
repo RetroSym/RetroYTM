@@ -41,6 +41,11 @@ public:
     // thumbnail or placeholder in an s x s square
     void Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool aRound = ETrue);
     void ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s);
+    // painting far from the view: draw cached thumbnails only, note what was left out
+    void SetThumbFetch(TBool aFetch) { iThumbFetch = aFetch; if (aFetch) iThumbMissed = EFalse; }
+    void BeginThumbScope(TBool aFetch) { iThumbFetch = aFetch; iThumbMissed = EFalse; }
+    TBool ThumbMissed() const { return iThumbMissed; }
+    void KickIdle();                 // background work waiting (tiles to paint again)
     // 25% white veil over a box (the pressed look)
     void Veil(CFbsBitGc& aGc, const TRect& aBox);
     void PlayButton(TUiPainter& aP, TInt cx, TInt cy, TInt aSize, TBool aBig, TUint32 aBg, TUint32 aFg);
@@ -119,9 +124,12 @@ private:
     TUiAction iChromeAct;
     TPoint iDownPt;
     TBool iDirty;
+    TBool iFirstDrawn;     // boot log: first frame drawn
 
     HBufC* iToast;
     TInt64 iToastUntil;
+    TBool iThumbFetch;
+    TBool iThumbMissed;
 
     // frame stats (logged every 2 s while animating)
     TInt64 iStatStart;

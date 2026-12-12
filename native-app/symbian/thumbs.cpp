@@ -7,6 +7,7 @@ CThumbs::CThumbs(CNetHub& aHub, RFs& aFs, MThumbObserver& aObs)
     : CActive(EPriorityLow), iHub(aHub), iFs(aFs), iObs(aObs), iClock(0), iMaxBmp(64), iPaused(EFalse),
       iDec(NULL), iRaw(NULL), iDecUrl(NULL), iNextTag(1)
 {
+    iFailLogs = 0;
 }
 
 CThumbs* CThumbs::NewL(CNetHub& aHub, RFs& aFs, const TDesC& aDir, MThumbObserver& aObs)
@@ -34,6 +35,7 @@ CThumbs::~CThumbs()
     delete iRaw;
     delete iDecUrl;
     iPending.ResetAndDestroy();
+    iWait.ResetAndDestroy();
     for (TInt i = 0; i < iBmps.Count(); i++) { delete iBmps[i].iUrl; delete iBmps[i].iBmp; }
     iBmps.Close();
     for (TInt i = 0; i < iWants.Count(); i++) delete iWants[i].iUrl;
@@ -65,16 +67,63 @@ void CThumbs::Fetch(const TDesC8& aUrl)
 {
     if (aUrl.Length() == 0) return;
     TFileName p;
-    if (FilePath(aUrl, p)) { iObs.ThumbReady(aUrl); return; }
+    if (FilePath(aUrl, p)) { iObs.ThumbReady(aUrl); return; }      // disk cache hit: no network
+    if (iHub.Net().Offline()) { iObs.ThumbDropped(aUrl); return; }  // no request loop while offline
     for (TInt i = 0; i < iPending.Count(); i++) if (*iPending[i] == aUrl) return;
+    for (TInt i = 0; i < iWait.Count(); i++)
+        if (*iWait[i] == aUrl) {
+            // asked again: it is on screen now, move it to the front (newest)
+            HBufC8* u = iWait[i];
+            iWait.Remove(i);
+            if (iWait.Append(u) != KErrNone) { delete u; iObs.ThumbDropped(aUrl); }
+            return;
+        }
+    if (iPending.Count() < KMaxInFlight) { Send(aUrl); return; }
     HBufC8* u = aUrl.Alloc();
-    if (!u) return;
-    if (iPending.Append(u) != KErrNone) { delete u; return; }
+    if (!u || iWait.Append(u) != KErrNone) { delete u; iObs.ThumbDropped(aUrl); return; }
+    while (iWait.Count() > KMaxWait) {
+        // the oldest wish is far off screen by now
+        HBufC8* old = iWait[0];
+        iWait.Remove(0);
+        iObs.ThumbDropped(*old);
+        delete old;
+    }
+}
+
+TBool CThumbs::Send(const TDesC8& aUrl)
+{
+    HBufC8* u = aUrl.Alloc();
+    if (!u) { iObs.ThumbDropped(aUrl); return EFalse; }
+    if (iPending.Append(u) != KErrNone) { delete u; iObs.ThumbDropped(aUrl); return EFalse; }
     TInt id = iHub.Thumb(*this, Hash(aUrl), aUrl);
     if (id <= 0) {
         iPending.Remove(iPending.Count() - 1);
         delete u;
-        iObs.ThumbFailed(aUrl);
+        iObs.ThumbDropped(aUrl);   // queue full etc.: may be asked again
+        return EFalse;
+    }
+    return ETrue;
+}
+
+void CThumbs::SendWaiting()
+{
+    while (iPending.Count() < KMaxInFlight && iWait.Count() > 0) {
+        HBufC8* u = iWait[iWait.Count() - 1];
+        iWait.Remove(iWait.Count() - 1);
+        TFileName p;
+        if (FilePath(*u, p)) iObs.ThumbReady(*u);
+        else Send(*u);
+        delete u;
+    }
+}
+
+void CThumbs::DropAll()
+{
+    while (iWait.Count() > 0) {
+        HBufC8* u = iWait[iWait.Count() - 1];
+        iWait.Remove(iWait.Count() - 1);
+        iObs.ThumbDropped(*u);
+        delete u;
     }
 }
 
@@ -95,13 +144,17 @@ void CThumbs::NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody)
             f.Close();
             if (!ok) iFs.Delete(p);
         }
-    } else LogF("thumb failed net %d http %d", aErr, aHttp);
+    } else if (iFailLogs++ % 20 == 0) LogF("thumb failed net %d http %d (%d so far)", aErr, aHttp, iFailLogs);
     if (ok) {
         iObs.ThumbReady(*url);
-        // a bitmap may be waiting for this file
-        if (!IsActive() && !iDec) StartNext();
-    } else iObs.ThumbFailed(*url);
+        if (!IsActive() && !iDec) StartNext();     // a bitmap may be waiting for this file
+    } else if (aErr == -14 /* RTLS_E_NET */ || iHub.Net().Offline()) {
+        iObs.ThumbDropped(*url);
+        DropAll();            // offline: stop here, the UI asks again when it draws them
+    } else if (aHttp >= 400 && aHttp < 500) iObs.ThumbFailed(*url);   // gone for good
+    else iObs.ThumbDropped(*url);                                     // timeout etc.: later
     delete url;
+    SendWaiting();
 }
 
 TInt CThumbs::FindBmp(const TDesC8& aUrl, const TSize& aSize)
@@ -146,6 +199,7 @@ void CThumbs::Cancel2()
 {
     iHub.CancelClient(*this);
     iPending.ResetAndDestroy();
+    iWait.ResetAndDestroy();
     for (TInt i = 0; i < iWants.Count(); i++) delete iWants[i].iUrl;
     iWants.Reset();
 }

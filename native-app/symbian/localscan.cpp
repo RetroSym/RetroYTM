@@ -71,7 +71,7 @@ void CLocalScan::SaveIndex()
     for (TInt i = 0; i < iSongs.Count(); i++) {
         const CLocalSong& s = *iSongs[i];
         buf += tc::ToUtf8(*s.iPath); buf += '\t';
-        char n[24];
+        char n[40];
         sprintf(n, "%d\t%d\t", s.iSize, s.iMtime);
         buf += n;
         buf += tc::ToUtf8(*s.iTitle); buf += '\t';
@@ -96,7 +96,7 @@ static void SplitTabs(const yt::Str& aLine, yt::Vec<yt::Str>& aOut)
     }
 }
 
-static HBufC* U16(const yt::Str& s) { return tc::ToUtf16L(s); }
+static HBufC* U16(const yt::Str& s) { HBufC* h = NULL; TRAP_IGNORE(h = tc::ToUtf16L(s)); return h; }   // NULL on OOM: callers check
 
 TInt CLocalScan::LoadIndex()
 {

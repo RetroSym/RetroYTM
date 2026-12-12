@@ -2,7 +2,7 @@
 
 CVolKeys::CVolKeys(MVolKeyObserver& aObs)
     : CActive(EPriorityStandard), iObs(aObs), iSel(NULL), iTarget(NULL),
-      iSeen(0), iSeenTotal(0), iPresses(0), iPressesOld(0), iRestarts(0)
+      iSeen(0), iSeenTotal(0), iPresses(0), iPressesOld(0), iRestarts(0), iQn(0)
 {
     CActiveScheduler::Add(this);
 }
@@ -24,6 +24,7 @@ void CVolKeys::Stop()
     delete iSel;
     iSel = NULL;
     iTarget = NULL;
+    iQn = 0;
     Cancel();
     iSeenTotal += iSeen; iSeen = 0;
     iPressesOld += iPresses; iPresses = 0;
@@ -50,14 +51,27 @@ TInt CVolKeys::Start()
     return KErrNone;
 }
 
+// Every command must be answered, one response at a time: an unanswered
+// command makes RemCon panic the client a few seconds later.
 void CVolKeys::Reply(TRemConCoreApiOperationId aId)
 {
-    if (IsActive() || !iTarget) return;
+    if (iQn < KQ) iQ[iQn++] = aId;
+    if (!IsActive()) SendNext();
+}
+
+void CVolKeys::SendNext()
+{
+    if (iQn <= 0 || !iTarget) return;
+    TRemConCoreApiOperationId id = iQ[0];
+    for (TInt i = 1; i < iQn; i++) iQ[i - 1] = iQ[i];
+    iQn--;
     iStatus = KRequestPending;
-    if (aId == ERemConCoreApiVolumeUp) iTarget->VolumeUpResponse(iStatus, KErrNone);
+    if (id == ERemConCoreApiVolumeUp) iTarget->VolumeUpResponse(iStatus, KErrNone);
     else iTarget->VolumeDownResponse(iStatus, KErrNone);
     SetActive();
 }
+
+void CVolKeys::RunL() { SendNext(); }
 
 void CVolKeys::DoCancel()
 {

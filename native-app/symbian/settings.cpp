@@ -56,6 +56,7 @@ CSettings* CSettings::NewL(RFs& aFs, const TDesC& aDir)
     s->iFile.Append(KSettingsFile);
     s->iVolumeStep = 5; s->iRepeat = 0; s->iShuffle = EFalse; s->iAutoplay = ETrue;
     s->iRomanize = EFalse; s->iHighQuality = ETrue; s->iSleepMin = 0; s->iIap = 0; s->iSessionAt = 0;
+    s->iStartOn = 0; s->iLastOffline = EFalse; s->iResumeMs = 0;
     s->LoadL();
     if (s->iMusicDirs.Count() == 0) s->SetMusicDirsDefault();
     CleanupStack::Pop();
@@ -121,6 +122,10 @@ void CSettings::LoadL()
         else if (KeyIs(k, "sleep")) iSleepMin = Max(0, n);
         else if (KeyIs(k, "iap")) iIap = Max(0, n);
         else if (KeyIs(k, "session_at")) iSessionAt = n;
+        else if (KeyIs(k, "start_on")) iStartOn = n == 1 ? 1 : 0;
+        else if (KeyIs(k, "last_offline")) iLastOffline = n != 0;
+        else if (KeyIs(k, "resume_ms")) iResumeMs = Max(0, n);
+        else if (KeyIs(k, "resume_id")) { iResumeId.Zero(); tc::ToUtf16(v.Left(24), iResumeId); }
         else if (KeyIs(k, "download_dir")) { iDownloadDir.Zero(); tc::ToUtf16(v, iDownloadDir); }
         else if (KeyIs(k, "lb_token")) iLbToken = tc::Str8(v);
         else if (KeyIs(k, "visitor")) iVisitor = tc::Str8(v);
@@ -151,6 +156,7 @@ void CSettings::SaveL()
     PUTN("volume", iVolumeStep); PUTN("repeat", iRepeat); PUTN("shuffle", iShuffle ? 1 : 0);
     PUTN("autoplay", iAutoplay ? 1 : 0); PUTN("romanize", iRomanize ? 1 : 0); PUTN("hq", iHighQuality ? 1 : 0);
     PUTN("sleep", iSleepMin); PUTN("iap", iIap); PUTN("session_at", iSessionAt);
+    PUTN("start_on", iStartOn); PUTN("last_offline", iLastOffline ? 1 : 0); PUTN("resume_ms", iResumeMs);
     #undef PUTN
     yt::Str u = tc::ToUtf8(iDownloadDir);
     out.ReAllocL(out.Length() + u.size() + iLbToken.size() + iVisitor.size() + iClientVersion.size() + 128);
@@ -158,6 +164,12 @@ void CSettings::SaveL()
     AddLine(out, "lb_token", tc::Ptr8(iLbToken));
     AddLine(out, "visitor", tc::Ptr8(iVisitor));
     AddLine(out, "client_version", tc::Ptr8(iClientVersion));
+    {
+        TBuf8<24> rid;
+        rid.Copy(iResumeId);
+        out.ReAllocL(out.Length() + rid.Length() + 16);
+        AddLine(out, "resume_id", rid);
+    }
     for (TInt i = 0; i < iMusicDirs.Count(); i++) {
         yt::Str d = tc::ToUtf8(*iMusicDirs[i]);
         out.ReAllocL(out.Length() + d.size() + 16);
@@ -274,14 +286,14 @@ void CLibrary::AddSearchL(const TDesC& aQuery)
 
 void CLibrary::ClearSearches() { iSearches.ResetAndDestroy(); SaveSearches(); }
 
-void CLibrary::LoadHistoryL(RArray<TQItem>& aOut)
+void CLibrary::LoadHistoryL(RQItemArray& aOut)
 {
     TFileName p(iDir);
     p.Append(KHistoryFile);
     TItemFile::LoadL(iFs, p, aOut);
 }
 
-void CLibrary::LoadOfflineL(RArray<TQItem>& aOut)
+void CLibrary::LoadOfflineL(RQItemArray& aOut)
 {
     TFileName p(iDir);
     p.Append(KDownloadsFile);

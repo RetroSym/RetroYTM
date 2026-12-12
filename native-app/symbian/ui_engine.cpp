@@ -107,6 +107,8 @@ TBool TUiScroller::Step(TInt64 aT)
     if (dt > 0.1) dt = 0.1;
     if (iToTarget)
         {
+        if (iTarget > iMax) iTarget = iMax;     // the content got shorter meanwhile
+        if (iTarget < 0) iTarget = 0;
         TReal d = iTarget - iPos;
         iPos += d * (1.0 - Exp(-dt * 10.0));
         if (d < 0.75 && d > -0.75) { iPos = iTarget; iToTarget = EFalse; }
@@ -131,11 +133,17 @@ CUiTiles* CUiTiles::NewL(TInt aW, TInt aTileH, TInt aSlots, TDisplayMode aMode,
     self->iW = aW;
     self->iTileH = aTileH;
     self->iBg = KUiBg;
+    self->iFetchFirst = 0;
+    self->iFetchLast = 2;
+    self->iKeepFirst = 0;
+    self->iKeepLast = aSlots - 1;
+    self->iLastScroll = -1;
     for (TInt i = 0; i < aSlots; i++)
         {
         TSlot s;
         s.iTile = -1;
         s.iValid = EFalse;
+        s.iMissing = EFalse;
         s.iUse = 0;
         s.iCanvas = NULL;
         // canvases are made on first use (a short page needs few)
@@ -155,6 +163,8 @@ CUiTiles::~CUiTiles()
 
 void CUiTiles::InvalidateAll()
     {
+    iIdleRuns = 0;
+    iGaveUp = EFalse;
     for (TInt i = 0; i < iSlots.Count(); i++)
         iSlots[i].iValid = EFalse;
     }
@@ -165,8 +175,48 @@ void CUiTiles::Invalidate(TInt aY0, TInt aY1)
         {
         TInt t0 = iSlots[i].iTile * iTileH;
         if (iSlots[i].iValid && t0 < aY1 && t0 + iTileH > aY0)
+            {
             iSlots[i].iValid = EFalse;
+            iIdleRuns = 0;
+            iGaveUp = EFalse;
+            }
         }
+    }
+
+void CUiTiles::Window(TInt aScroll, TInt aViewH)
+    {
+    TInt first = aScroll / iTileH;
+    TInt last = (aScroll + aViewH - 1) / iTileH;
+    TInt screen = (aViewH + iTileH - 1) / iTileH;
+    iFetchFirst = first - 1;
+    iFetchLast = last + screen;
+    // keep at most the slots: two thirds of the spare ones below the view, the rest above
+    TInt budget = iSlots.Count() - (last - first + 1);
+    if (budget < 0) budget = 0;
+    TInt below = budget * 2 / 3;
+    if (below < screen && budget >= screen) below = screen;
+    if (below > budget) below = budget;
+    TInt above = budget - below;
+    iKeepFirst = first - above;
+    iKeepLast = last + below;
+    if (aScroll != iLastScroll)
+        {
+        iLastScroll = aScroll;
+        iIdleRuns = 0;
+        iGaveUp = EFalse;
+        }
+    }
+
+// tile there, valid and (when aNeedThumbs) painted with its thumbnails asked for
+TBool CUiTiles::Present(TInt aTile, TBool aNeedThumbs)
+    {
+    for (TInt i = 0; i < iSlots.Count(); i++)
+        {
+        const TSlot& s = iSlots[i];
+        if (s.iTile == aTile && s.iCanvas)
+            return s.iValid && !(aNeedThumbs && s.iMissing);
+        }
+    return EFalse;
     }
 
 void CUiTiles::RenderTile(TSlot& aSlot, TInt aTile)
@@ -177,7 +227,9 @@ void CUiTiles::RenderTile(TSlot& aSlot, TInt aTile)
     TUiPainter p(gc, iFonts, iW);
     p.Rect(0, 0, iW, iTileH, iBg);
     gc.SetOrigin(TPoint(0, -aTile * iTileH));
+    iContent.TileBegin(aTile >= iFetchFirst && aTile <= iFetchLast);
     iContent.PaintContent(p, aTile * iTileH, (aTile + 1) * iTileH);
+    aSlot.iMissing = iContent.TileEnd();
     gc.SetOrigin(TPoint(0, 0));
     aSlot.iTile = aTile;
     aSlot.iValid = ETrue;
@@ -192,7 +244,8 @@ TInt CUiTiles::SlotFor(TInt aTile, TBool aRender)
         TSlot& s = iSlots[i];
         if (s.iTile == aTile && s.iCanvas)
             {
-            if (!s.iValid)
+            TBool stale = s.iMissing && aTile >= iFetchFirst && aTile <= iFetchLast;
+            if (!s.iValid || (stale && aRender))
                 {
                 if (!aRender) return -1;
                 RenderTile(s, aTile);
@@ -200,7 +253,11 @@ TInt CUiTiles::SlotFor(TInt aTile, TBool aRender)
             s.iUse = ++iClock;
             return i;
             }
-        if (free < 0 || iSlots[free].iUse > s.iUse) free = i;   // least recently used
+        // least recently used, but first a slot that is empty or holds a tile nobody wants now
+        TUint32 use = (!s.iCanvas || s.iTile < iKeepFirst || s.iTile > iKeepLast) ? 0 : s.iUse;
+        TUint32 fuse = free < 0 ? 0 : ((!iSlots[free].iCanvas || iSlots[free].iTile < iKeepFirst ||
+                                       iSlots[free].iTile > iKeepLast) ? 0 : iSlots[free].iUse);
+        if (free < 0 || fuse > use) free = i;
         }
     if (!aRender) return -1;
     TSlot& s = iSlots[free];
@@ -226,6 +283,7 @@ TInt CUiTiles::SlotFor(TInt aTile, TBool aRender)
 void CUiTiles::Blit(CFbsBitGc& aDst, TInt aScroll, const TRect& aView)
     {
     TInt viewH = aView.Height();
+    Window(aScroll, viewH);
     TInt first = aScroll / iTileH;
     TInt last = (aScroll + viewH - 1) / iTileH;
     for (TInt t = first; t <= last; t++)
@@ -252,28 +310,44 @@ void CUiTiles::Blit(CFbsBitGc& aDst, TInt aScroll, const TRect& aView)
 
 TBool CUiTiles::Prerender(TInt aScroll, TInt aViewH, TInt aTotal)
     {
-    // nearest missing tile within one screen above / two below, but never
-    // more tiles than slots minus the visible ones (else they evict each other)
+    // one tile per call: first the view and the next screen (with thumbnails), then the
+    // rest of the keep range (without). The keep range never holds more tiles than there are
+    // slots, so this always ends (0.2.1 let the two ends evict each other forever).
+    Window(aScroll, aViewH);
+    if (iGaveUp) return EFalse;
+    if (++iIdleRuns > 4 * iSlots.Count())
+        {
+        iGaveUp = ETrue;
+        UiLog(_L("tiles: prerender stopped after %d tiles (scroll %d)"), iIdleRuns - 1, aScroll);
+        return EFalse;
+        }
     TInt first = aScroll / iTileH;
     TInt last = (aScroll + aViewH - 1) / iTileH;
     TInt maxTile = aTotal > 0 ? (aTotal - 1) / iTileH : 0;
-    TInt budget = iSlots.Count() - (last - first + 1);
-    for (TInt d = 0; d <= budget + 1; d++)
+    TInt span = Max(iKeepLast - last, first - iKeepFirst);
+    for (TInt pass = 0; pass < 2; pass++)
         {
-        TInt cand[2];
-        cand[0] = last + d;
-        cand[1] = first - d;
-        for (TInt k = 0; k < 2; k++)
+        TInt lo = pass == 0 ? Max(iFetchFirst, iKeepFirst) : iKeepFirst;
+        TInt hi = pass == 0 ? Min(iFetchLast, iKeepLast) : iKeepLast;
+        for (TInt t = first; t <= last; t++)
+            if (t <= maxTile && !Present(t, ETrue)) { SlotFor(t, ETrue); return ETrue; }
+        for (TInt d = 1; d <= span; d++)
             {
-            TInt t = cand[k];
-            if (t < 0 || t > maxTile) continue;
-            if (t > last && t - last > budget) continue;
-            if (t < first && first - t > budget / 2) continue;
-            if (SlotFor(t, EFalse) >= 0) continue;
-            SlotFor(t, ETrue);
-            return ETrue;
+            TInt cand[2];
+            cand[0] = last + d;
+            cand[1] = first - d;
+            for (TInt k = 0; k < 2; k++)
+                {
+                TInt t = cand[k];
+                if (t < 0 || t > maxTile || t < lo || t > hi) continue;
+                TBool needThumbs = t >= iFetchFirst && t <= iFetchLast;
+                if (Present(t, needThumbs)) continue;
+                SlotFor(t, ETrue);
+                return ETrue;
+                }
             }
         }
+    iIdleRuns = 0;
     return EFalse;
     }
 

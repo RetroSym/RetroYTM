@@ -245,7 +245,7 @@ TInt CStreamAdapter::Resolve(const TDesC8& aVideoId, TInt aTag, TInt aAttempt, M
         // no more clients: report from the scheduler's next turn, not inside this call
         j->iWaiting = EFalse;
         j->iStage = -1;
-        iCb->CallBack();
+        if (!iCb->IsActive()) iCb->CallBack();
         return KErrNone;
     }
     iSess.Ensure(*this);

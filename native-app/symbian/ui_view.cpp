@@ -29,6 +29,7 @@ CUiView* CUiView::NewL(MUiModel& aModel, MUiThumbSource* aThumbSource, RFs& aFs)
 
 CUiView::CUiView(MUiModel& aModel, RFs& aFs) : iModel(aModel), iFs(aFs)
     {
+    iThumbFetch = ETrue;
     }
 
 void CUiView::ConstructL(MUiThumbSource* aThumbSource)
@@ -43,25 +44,31 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
           sd->DisplayMode(), iMode);
     EnableDragEvents();
     Window().SetPointerGrab(ETrue);
+    UiLog(_L("boot: view buffers"));
     iFontCanvas = CUiCanvas::NewL(TSize(4, 4), iMode);
     iFonts = CUiFonts::NewL(iFontCanvas->Device());
     CreateBuffersL();
+    UiLog(_L("boot: view thumbs"));
     iThumbs = CUiThumbs::NewL(iFs, *this, iMode);
     iThumbs->SetSource(aThumbSource);
     iTimer = CUiFrameTimer::NewL(*this, KFramePeriodUs);
     iIdle = CIdle::NewL(CActive::EPriorityIdle);
     iToastTimer = CPeriodic::NewL(CActive::EPriorityStandard);
+    UiLog(_L("boot: view pages"));
     iRoots[ETabHome] = CUiPage::NewL(*this, EPageHome);
     iRoots[ETabExplore] = CUiPage::NewL(*this, EPageExplore);
     iRoots[ETabLibrary] = CUiPage::NewL(*this, EPageLibrary);
     iPlayer = CUiPlayer::NewL(*this);
+    UiLog(_L("boot: view hook model"));
     iModel.SetObserver(this);
     iModel.SetHost(this);
     SetExtentToWholeScreen();
     ActivateL();
     iTopDirty = iBottomDirty = ETrue;
+    UiLog(_L("boot: view home page activated"));
     iRoots[ETabHome]->Activated();
     Redraw();
+    UiLog(_L("boot: view ready"));
     }
 
 void CUiView::CreateBuffersL()
@@ -234,6 +241,7 @@ void CUiView::ShowBenchL()
 // ------------------------------------------------------------------ actions
 void CUiView::DoAction(const TUiAction& a)
     {
+    HB_STAGE("action");
     // the model does menus, library / settings rows and chips itself
     if (a.iType != EActBack && a.iType != EActTab && iModel.UiAction(a.iType, a.iArg, a.iItem))
         {
@@ -456,7 +464,12 @@ TInt CUiView::ToastCb(TAny* aSelf)
 // ------------------------------------------------------------------ drawing helpers
 void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s)
     {
-    CFbsBitmap* b = aUrl.Length() ? iThumbs->Get(aUrl, s) : NULL;
+    CFbsBitmap* b = NULL;
+    if (aUrl.Length())
+        {
+        b = iThumbs->Get(aUrl, s, iThumbFetch);
+        if (!b && !iThumbFetch && !iThumbs->Failed(aUrl)) iThumbMissed = ETrue;
+        }
     if (b) { aP.Image(b, x, y); return; }
     TUint32 c = aColor ? aColor : KUiCard2;
     aP.RRect(x, y, x + s, y + s, U(4), c);
@@ -636,6 +649,12 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
     }
 
 // ------------------------------------------------------------------ frames
+void CUiView::KickIdle()
+    {
+    if (iTimer && iTimer->Running()) return;      // the frame end starts it
+    if (iIdle && !iIdle->IsActive()) iIdle->Start(TCallBack(IdleCb, this));
+    }
+
 void CUiView::Redraw()
     {
     iDirty = ETrue;
@@ -678,6 +697,7 @@ void CUiView::Render()
 
 void CUiView::Frame()
     {
+    HB_STAGE("frame");
     TInt64 now = UiNowUs();
     CUiScreen* s = Active();
     TBool anim = s->Animate(now);
@@ -687,8 +707,13 @@ void CUiView::Frame()
         {
         iDirty = EFalse;
         TInt64 t0 = UiNowUs();
+        if (!iFirstDrawn) UiLog(_L("boot: first draw"));
+        HB_STAGE("frame render");
         Render();
+        HB_STAGE("frame drawnow");
         DrawNow();
+        gHbFrames++;
+        if (!iFirstDrawn) { iFirstDrawn = ETrue; UiLog(_L("boot: first draw done")); }
         renderUs = UiNowUs() - t0;
         }
     if (busy) Stats(now, renderUs);
@@ -699,13 +724,18 @@ void CUiView::Frame()
         StatsFlush(now, ETrue);
         if (!iIdle->IsActive()) iIdle->Start(TCallBack(IdleCb, this));
         }
+    HB_STAGE("frame done");
     }
 
 TInt CUiView::IdleCb(TAny* aSelf)
     {
     CUiView* v = static_cast<CUiView*>(aSelf);
     if (v->iTimer->Running()) return 0;
-    return v->Active()->Idle() ? 1 : 0;
+    HB_STAGE("idle prerender");
+    gHbIdle++;
+    TInt more = v->Active()->Idle() ? 1 : 0;
+    HB_STAGE("idle done");
+    return more;
     }
 
 void CUiView::Stats(TInt64 aNow, TInt64 aRenderUs)
@@ -790,6 +820,7 @@ void CUiView::HandleResourceChange(TInt aType)
 
 void CUiView::HandlePointerEventL(const TPointerEvent& aEvent)
     {
+    HB_STAGE("pointer");
     TInt64 t = UiNowUs();
     TPoint pt = aEvent.iPosition;
     switch (aEvent.iType)
@@ -855,6 +886,7 @@ TKeyResponse CUiView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
 // ------------------------------------------------------------------ model / thumbs
 void CUiView::ModelChanged(TInt aWhat, TInt aFeed)
     {
+    HB_STAGE("model changed");
     for (TInt i = 0; i < ETabCount; i++) iRoots[i]->ModelChanged(aWhat, aFeed);
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->ModelChanged(aWhat, aFeed);
     iPlayer->ModelChanged(aWhat, aFeed);
@@ -871,6 +903,7 @@ void CUiView::ModelChanged(TInt aWhat, TInt aFeed)
 
 void CUiView::ThumbReady(const TDesC8& aUrl)
     {
+    HB_STAGE("thumb ready");
     for (TInt i = 0; i < ETabCount; i++) iRoots[i]->ThumbReady(aUrl);
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->ThumbReady(aUrl);
     iPlayer->ThumbReady(aUrl);

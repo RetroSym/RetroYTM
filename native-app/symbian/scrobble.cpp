@@ -12,6 +12,7 @@ enum { ETagNow = 1, ETagBatch = 2 };
 
 CScrobbler* CScrobbler::NewL(CNetHub& aHub, RFs& aFs, CSettings& aSettings, const TDesC& aDir, const TDesC8& aVersion)
 {
+    __ASSERT_COMPILE(sizeof(TListen) < 640);     // RArray<T> panics USER 129 otherwise
     CScrobbler* s = new (ELeave) CScrobbler(aHub, aFs, aSettings);
     CleanupStack::PushL(s);
     s->iVersion = tc::Str8(aVersion);
@@ -56,7 +57,7 @@ void CScrobbler::LoadL()
             TInt t[4], n = 0, a = 0;
             for (TInt i = 0; i <= line.Length() && n < 4; i++)
                 if (i == line.Length() || line[i] == '\t') { t[n++] = i; }
-            if (n < 4) continue;
+            if (n < 4 || t[3] >= line.Length()) continue;   // malformed: Mid() past the end would panic
             (void)a;
             TListen l;
             TLex8 lx(line.Left(t[0]));
@@ -140,6 +141,8 @@ void CScrobbler::AddListen(const TQItem& aItem, TInt aAt, TInt aDurMs)
     TListen l;
     l.iAt = aAt; l.iId.Copy(aItem.iId.Left(24)); l.iDurMs = aDurMs;
     l.iArtist.Copy(aItem.iArtist.Left(128)); l.iTitle.Copy(aItem.iTitle.Left(128));
+    for (TInt i = 0; i < l.iArtist.Length(); i++) if (l.iArtist[i] < 32) l.iArtist[i] = ' ';   // tab/newline split the file lines
+    for (TInt i = 0; i < l.iTitle.Length(); i++) if (l.iTitle[i] < 32) l.iTitle[i] = ' ';
     iQueue.Append(l);
     while (iQueue.Count() > KMaxQueue) iQueue.Remove(0);
     Save();

@@ -22,7 +22,7 @@
 class CVol : public CActive, public MRemConCoreApiTargetObserver
 {
 public:
-    CVol() : CActive(EPriorityStandard), iSel(NULL), iTarget(NULL), iSteps(0), iSeen(0) { CActiveScheduler::Add(this); }
+    CVol() : CActive(EPriorityStandard), iSel(NULL), iTarget(NULL), iSteps(0), iSeen(0), iQn(0) { CActiveScheduler::Add(this); }
     ~CVol()
     {
         // closing the RemCon session completes a response still pending;
@@ -36,15 +36,25 @@ public:
         iTarget = CRemConCoreApiTarget::NewL(*iSel, *this);
         iSel->OpenTargetL();
     }
+    // Every command must be answered, one response at a time: an unanswered
+    // command makes RemCon panic the client a few seconds later.
     void Reply(TRemConCoreApiOperationId aId)
     {
-        if (IsActive()) return;
+        if (iQn < KQ) iQ[iQn++] = aId;
+        if (!IsActive()) SendNext();
+    }
+    void SendNext()
+    {
+        if (iQn <= 0 || !iTarget) return;
+        TRemConCoreApiOperationId id = iQ[0];
+        for (TInt i = 1; i < iQn; i++) iQ[i - 1] = iQ[i];
+        iQn--;
         iStatus = KRequestPending;
-        if (aId == ERemConCoreApiVolumeUp) iTarget->VolumeUpResponse(iStatus, KErrNone);
+        if (id == ERemConCoreApiVolumeUp) iTarget->VolumeUpResponse(iStatus, KErrNone);
         else iTarget->VolumeDownResponse(iStatus, KErrNone);
         SetActive();
     }
-    void RunL() {}
+    void RunL() { SendNext(); }
     void DoCancel()
     {
         // after the session is gone a pending response is normally complete;
@@ -69,6 +79,9 @@ public:
     CRemConCoreApiTarget* iTarget;
     TInt iSteps;
     TInt iSeen;
+    enum { KQ = 32 };
+    TRemConCoreApiOperationId iQ[KQ];
+    TInt iQn;
 };
 
 static CVol* g_vol;

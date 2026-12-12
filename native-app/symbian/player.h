@@ -52,7 +52,7 @@ public:
 
     // ---- playback
     TInt PlayFile(const TDesC& aPath);                    // single local file; queue = just that file
-    void PlayQueueL(const RArray<TQItem>& aItems, TInt aIndex);
+    void PlayQueueL(const RQItemArray& aItems, TInt aIndex);
     void Jump(TInt aIndex);
     void Next();
     void Prev();                                          // restart if >4 s in
@@ -60,6 +60,7 @@ public:
     void Pause();
     void Resume();
     void Stop();                                          // closes audio, state Idle
+    void PrepareAt(TInt aMs);                             // after PlayQueueL: paused at aMs (resume at start)
     void Seek(TInt aMs);
     TInt PositionMs();
     TInt DurationMs();
@@ -74,22 +75,22 @@ public:
     const TQItem* Current() const { return iQ->Current(); }
     void AddNextL(const TQItem& aItem);
     void AddLastL(const TQItem& aItem);
-    void SetQueueTailL(const RArray<TQItem>& aItems);
-    TInt AppendItemsL(const RArray<TQItem>& aItems);      // autoplay; returns added
+    void SetQueueTailL(const RQItemArray& aItems);
+    TInt AppendItemsL(const RQItemArray& aItems);      // autoplay; returns added
     void RemoveAt(TInt aI);
     void MoveAt(TInt aI, TInt aDelta);
     void SetShuffleL(TBool aOn);
     TInt CycleRepeat();
     void SetRepeat(TInt aR);
     void SetAutoplay(TBool aOn) { iAutoplay = aOn; }
-    const RArray<TQItem>& History() const { return iHistory->Items(); }
+    const RQItemArray& History() const { return iHistory->Items(); }
 
     // ---- volume (steps 0..10, caller persists)
     void SetVolume(TInt aStep);
     void SetVolumeStep(TInt aDelta);                      // +1 / -1
     TInt Volume() const { return iVolStep; }
     CVolKeys& VolKeys() { return *iVol; }
-    TInt StartVolumeKeys() { return iVol->Start(); }
+    TInt StartVolumeKeys() { return iVol ? iVol->Start() : KErrNotSupported; }
 
     // ---- sleep timer
     void SetSleepMinutes(TInt aMin);                      // 0 = off
@@ -107,7 +108,7 @@ public:
     void RemoveDownload(const TDesC& aId);
     TInt RetryDownloads();
     TInt ExportSaved();                                   // move saved songs to the export dir
-    const RArray<TQItem>& Downloads() const { return iDownloads; }
+    const RQItemArray& Downloads() const { return iDownloads; }
     TInt ClearCache();
 
 private:
@@ -178,8 +179,8 @@ private:
     CDownload* iDl;      // current song
     CDownload* iPre;     // next song
     CDownload* iBg;      // song saved for offline
-    RArray<TQItem> iDlq;
-    RArray<TQItem> iDownloads;
+    RQItemArray iDlq;
+    RQItemArray iDownloads;
     RArray<TBuf<24> > iRefetched;
 };
 #endif

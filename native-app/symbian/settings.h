@@ -31,6 +31,10 @@ public:
     yt::Str iLbToken;                  // ListenBrainz user token
     yt::Str iVisitor, iClientVersion;  // cached session (see CYtSession)
     TInt iSessionAt;                   // unix seconds the session was fetched
+    TInt iStartOn;                     // 0 = Home, 1 = On this phone
+    TBool iLastOffline;                // the last session found no network: start on the phone's music
+    TBuf<24> iResumeId;                // last song (local id) and position, restored at start
+    TInt iResumeMs;
     const TDesC& Dir() const { return iDir; }
     void SetMusicDirsDefault();
     void AddMusicDirL(const TDesC& aDir);
@@ -49,7 +53,7 @@ public:
     static CLibrary* NewL(RFs& aFs, const TDesC& aDir);
     ~CLibrary();
     // likes (cache of the liked songs, newest first; the account copy is separate)
-    const RArray<TQItem>& Likes() const { return iLikes; }
+    const RQItemArray& Likes() const { return iLikes; }
     TBool IsLiked(const TDesC& aId) const;
     TBool AddLikeL(const TQItem& aItem);        // ETrue if added
     TBool RemoveLike(const TDesC& aId);         // ETrue if it was there
@@ -59,8 +63,8 @@ public:
     void AddSearchL(const TDesC& aQuery);
     void ClearSearches();
     // CPlayer's files (read-only snapshots)
-    void LoadHistoryL(RArray<TQItem>& aOut);
-    void LoadOfflineL(RArray<TQItem>& aOut);
+    void LoadHistoryL(RQItemArray& aOut);
+    void LoadOfflineL(RQItemArray& aOut);
 private:
     CLibrary(RFs& aFs) : iFs(aFs) {}
     void LoadL();
@@ -68,7 +72,7 @@ private:
     void SaveSearches();
     RFs& iFs;
     TFileName iDir;
-    RArray<TQItem> iLikes;
+    RQItemArray iLikes;
     RPointerArray<HBufC> iSearches;
 };
 #endif

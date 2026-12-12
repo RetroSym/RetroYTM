@@ -88,7 +88,7 @@ void CUiThumbs::Want(TThumbEntry& e, TInt aSize)
 
 CFbsBitmap* CUiThumbs::Get(const TDesC8& aUrl, TInt aSize, TBool aFetch)
     {
-    if (aUrl.Length() == 0 || aSize <= 0) return NULL;
+    if (aUrl.Length() == 0 || aSize <= 0 || iDisabled) return NULL;
     TInt i = Find(aUrl);
     if (i < 0)
         {
@@ -141,6 +141,37 @@ void CUiThumbs::FileFailed(const TDesC8& aUrl)
     iEntries[i].iNWant = 0;
     }
 
+void CUiThumbs::FileDropped(const TDesC8& aUrl)
+    {
+    TInt i = Find(aUrl);
+    if (i < 0) return;
+    if (iEntries[i].iState == EFetching) iEntries[i].iState = EIdle;
+    iEntries[i].iNWant = 0;
+    }
+
+TBool CUiThumbs::Failed(const TDesC8& aUrl) const
+    {
+    if (iDisabled) return ETrue;
+    TInt i = Find(aUrl);
+    return i >= 0 && iEntries[i].iState == EFailed;
+    }
+
+TInt CUiThumbs::PendingDecodes() const
+    {
+    TInt n = IsActive() ? 1 : 0;
+    for (TInt i = 0; i < iEntries.Count(); i++)
+        if (iEntries[i].iState == EHavePath && iEntries[i].iNWant > 0) n++;
+    return n;
+    }
+
+TInt CUiThumbs::Fetching() const
+    {
+    TInt n = 0;
+    for (TInt i = 0; i < iEntries.Count(); i++)
+        if (iEntries[i].iState == EFetching) n++;
+    return n;
+    }
+
 void CUiThumbs::SetPaused(TBool aPaused)
     {
     iPaused = aPaused;
@@ -174,6 +205,7 @@ void CUiThumbs::Kick()
 
 void CUiThumbs::StartDecodeL(TInt aIdx)
     {
+    HB_STAGE("thumb decode start");
     TThumbEntry& e = iEntries[aIdx];
     delete iDecUrl;
     iDecUrl = NULL;
@@ -201,6 +233,7 @@ void CUiThumbs::StartDecodeL(TInt aIdx)
 
 void CUiThumbs::RunL()
     {
+    HB_STAGE("thumb decode done");
     TInt status = iStatus.Int();
     TInt i = iDecUrl ? Find(*iDecUrl) : -1;
     if (status != KErrNone || i < 0)

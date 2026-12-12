@@ -33,10 +33,16 @@ class CYtmAppUi : public CAknAppUi
     {
 public:
     void ConstructL();
+    void ConstructPartsL();
     ~CYtmAppUi();
 private:
     void HandleCommandL(TInt aCommand);
     void HandleForegroundEventL(TBool aForeground);
+    static TInt HeartbeatCb(TAny* aSelf);
+    void Heartbeat();
+    CPeriodic* iHb;                 // 1 s: "hb:" log line + watchdog beat
+    TInt iHbN;
+    TBool iFg;
     CRealModel* iReal;              // the app (default)
     CUiFakeModel* iModel;           // UI test mode (flag file, see real_model.h)
     CUiStubThumbSource* iThumbSource;

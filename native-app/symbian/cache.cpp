@@ -1,6 +1,8 @@
 #include "cache.h"
 #include <utf.h>
 
+__ASSERT_COMPILE(sizeof(TCacheEntry) < 640);     // RArray<T> panics USER 129 otherwise
+
 CCache* CCache::NewL(RFs& aFs, const TDesC& aDir)
 {
     CCache* c = new (ELeave) CCache(aFs);

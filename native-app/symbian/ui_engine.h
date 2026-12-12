@@ -54,6 +54,10 @@ class MUiContent
 public:
     // paint content rows [aY0, aY1) in content coordinates (the gc origin is set)
     virtual void PaintContent(TUiPainter& aP, TInt aY0, TInt aY1) = 0;
+    // around each tile: may thumbnails be fetched for it (only near the view); TileEnd returns
+    // ETrue when thumbnails were left out (the tile is painted again once it comes near)
+    virtual void TileBegin(TBool /*aFetchThumbs*/) {}
+    virtual TBool TileEnd() { return EFalse; }
     };
 
 class CUiTiles : public CBase
@@ -72,7 +76,9 @@ public:
     TInt Rendered() const { return iRendered; }
     TInt TileH() const { return iTileH; }
 private:
-    struct TSlot { TInt iTile; TBool iValid; TUint32 iUse; CUiCanvas* iCanvas; };
+    struct TSlot { TInt iTile; TBool iValid; TBool iMissing; TUint32 iUse; CUiCanvas* iCanvas; };
+    void Window(TInt aScroll, TInt aViewH);
+    TBool Present(TInt aTile, TBool aNeedThumbs);
     CUiTiles(CUiFonts& aFonts, MUiContent& aContent) : iFonts(aFonts), iContent(aContent) {}
     TInt SlotFor(TInt aTile, TBool aRender);
     void RenderTile(TSlot& aSlot, TInt aTile);
@@ -84,6 +90,11 @@ private:
     TUint32 iBg;
     TUint32 iClock;
     TInt iRendered;
+    TInt iFetchFirst, iFetchLast;    // tiles whose thumbnails may be fetched (view + about a screen)
+    TInt iKeepFirst, iKeepLast;      // tiles worth keeping (never more than the slots)
+    TInt iLastScroll;
+    TInt iIdleRuns;                  // prerenders since the last change (runaway guard)
+    TBool iGaveUp;
     };
 
 // ------------------------------------------------------------------ strip
@@ -96,7 +107,8 @@ public:
 class CUiStrip : public CBase
     {
 public:
-    CUiStrip(TInt aId, TInt aContentW, TInt aH) : iId(aId), iW(aContentW), iH(aH), iDirty(ETrue) {}
+    CUiStrip(TInt aId, TInt aContentW, TInt aH) : iId(aId), iW(aContentW), iH(aH), iDirty(ETrue),
+        iCanvas(NULL), iMissing(EFalse), iFetchX0(0), iFetchX1(0) {}
     ~CUiStrip() { delete iCanvas; }
     // ensures the bitmap is painted; aViewW = screen width
     void Prepare(TDisplayMode aMode, CUiFonts& aFonts, MUiStripContent& aSrc, TInt aScreenW, TUint32 aBg);
@@ -108,6 +120,8 @@ public:
     TBool iDirty;
     TUiScroller iScroll;
     CUiCanvas* iCanvas;
+    TBool iMissing;          // cards outside [iFetchX0, iFetchX1) were painted without their thumbnails
+    TInt iFetchX0, iFetchX1;
     };
 
 // ------------------------------------------------------------------ actions

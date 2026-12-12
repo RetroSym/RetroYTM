@@ -66,6 +66,10 @@ public:
     CThumbs& Thumbs() { return *iThumbs; }
     CScrobbler& Scrobbler() { return *iScrobbler; }
     CNetHub& Hub() { return *iHub; }
+    // optional parts: NULL when they failed at startup (the app runs without them)
+    TBool HasLocal() const { return iLocal != NULL; }
+    TBool HasThumbs() const { return iThumbs != NULL; }
+    TBool HasScrobbler() const { return iScrobbler != NULL; }
     CYtSession& Session() { return *iSession; }
     const TDesC& DataDir() const { return iDataDir; }
     void SetThumbObserver(MThumbObserver* aObs) { iThumbObs = aObs; }
@@ -120,6 +124,7 @@ private:
     virtual void SessionReady(TInt aErr);
     virtual void ThumbReady(const TDesC8& aUrl);
     virtual void ThumbFailed(const TDesC8& aUrl);
+    virtual void ThumbDropped(const TDesC8& aUrl);
     virtual void LocalScanProgress(TInt aFound) {}
     virtual void LocalScanDone(TInt aErr) {}
     TJob* NewJob(TInt aKind);

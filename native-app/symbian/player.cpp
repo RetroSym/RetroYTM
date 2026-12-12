@@ -112,19 +112,26 @@ void CPlayer::ConstructL(const TDesC& aDataDir)
     iDataDir.Copy(aDataDir);
     if (iDataDir.Length() == 0 || iDataDir[iDataDir.Length() - 1] != '\\') iDataDir.Append('\\');
     iFs.MkDirAll(iDataDir);
+    LogLine("boot: player queue");
     iQ = CQueue::NewL();
     TFileName p(iDataDir);
     p.Append(_L("cache\\"));
+    LogLine("boot: player cache");
     iCache = CCache::NewL(iFs, p);
     p.Copy(iDataDir);
     p.Append(_L("history.txt"));
+    LogLine("boot: player history");
     iHistory = CHistory::NewL(iFs, p);
-    iVol = CVolKeys::NewL(*this);
+    LogLine("boot: player volkeys object");
+    TRAPD(e, iVol = CVolKeys::NewL(*this));
+    if (e != KErrNone) { LogF("boot: player volkeys failed %d", e); iVol = NULL; }
+    LogLine("boot: player timer");
     iTimer = CPeriodic::NewL(CActive::EPriorityStandard);
     p.Copy(iDataDir);
     p.Append(_L("downloads.txt"));
-    TRAPD(e, TItemFile::LoadL(iFs, p, iDownloads));
-    if (e != KErrNone) iDownloads.Reset();
+    LogLine("boot: player downloads list");
+    TRAP(e, TItemFile::LoadL(iFs, p, iDownloads));
+    if (e != KErrNone) { LogF("boot: player downloads list failed %d", e); iDownloads.Reset(); }
     for (TInt i = 0; i < iDownloads.Count(); i++)
         if (!IsSaved(iDownloads[i].iId)) iDlq.Append(iDownloads[i]);
 }
@@ -233,7 +240,7 @@ void CPlayer::SaveCacheL()
 }
 
 // ------------------------------------------------------------------ queue ops
-void CPlayer::PlayQueueL(const RArray<TQItem>& aItems, TInt aIndex)
+void CPlayer::PlayQueueL(const RQItemArray& aItems, TInt aIndex)
 {
     TInt idx = iQ->SetItemsL(aItems, aIndex);
     if (idx < 0) return;
@@ -251,7 +258,7 @@ TInt CPlayer::PlayFile(const TDesC& aPath)
     it.iId.Copy(_L("L:"));
     it.iId.Append(p.Name().Left(20));
     it.iTitle.Copy(p.Name().Left(it.iTitle.MaxLength()));
-    RArray<TQItem> a;
+    RQItemArray a;
     a.Append(it);
     TRAPD(e, PlayQueueL(a, 0));
     a.Close();
@@ -261,7 +268,7 @@ TInt CPlayer::PlayFile(const TDesC& aPath)
 void CPlayer::AddNextL(const TQItem& aItem)
 {
     if (iQ->Count() == 0) {
-        RArray<TQItem> a;
+        RQItemArray a;
         CleanupClosePushL(a);
         User::LeaveIfError(a.Append(aItem));
         PlayQueueL(a, 0);
@@ -280,13 +287,13 @@ void CPlayer::AddLastL(const TQItem& aItem)
     Changed();
 }
 
-void CPlayer::SetQueueTailL(const RArray<TQItem>& aItems)
+void CPlayer::SetQueueTailL(const RQItemArray& aItems)
 {
     iQ->SetTailL(aItems);
     Changed();
 }
 
-TInt CPlayer::AppendItemsL(const RArray<TQItem>& aItems)
+TInt CPlayer::AppendItemsL(const RQItemArray& aItems)
 {
     TInt n = iQ->AppendNewL(aItems);
     Changed();
@@ -387,6 +394,12 @@ void CPlayer::Stop()
     SetState(EPlayIdle);
 }
 
+void CPlayer::PrepareAt(TInt aMs)
+{
+    iPosMs = aMs > 0 ? aMs : 0;   // MapcInitComplete / Resume seek here
+    Pause();                      // loading -> paused: the open finishes paused
+}
+
 void CPlayer::Pause()
 {
     if (iState == EPlayPlaying) {
@@ -410,7 +423,7 @@ void CPlayer::Resume()
     if (iAudio && iAudioReady) {
         iAudio->SetPosition(TTimeIntervalMicroSeconds((TInt64)iPosMs * 1000));
         iAudio->Play();
-        iVol->Start();                 // re-register: the newest target gets the keys
+        if (iVol) iVol->Start();       // re-register: the newest target gets the keys
         SetState(EPlayPlaying);
     } else {
         SetState(EPlayLoading);
@@ -578,9 +591,7 @@ void CPlayer::MaybeOpen()
 
 void CPlayer::OpenAudio(const TDesC& aPath, TInt aSecsMs)
 {
-    CloseAudio();
-    delete iDead;
-    iDead = NULL;
+    CloseAudio();                    // iDead may be the player whose callback we are in: Tick()/CloseAudio() free it later
     iOpening = ETrue;
     iOpenedMs = aSecsMs;
     LogF("player open %d ms avail", aSecsMs);
@@ -624,9 +635,9 @@ void CPlayer::MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& aDu
         return;
     }
     iAudio->Play();
-    iVol->Start();                        // re-register the volume key target at every play
+    if (iVol) iVol->Start();              // re-register the volume key target at every play
     iFails = 0;
-    LogF("player playing dur %d ms, volume keys seen %d", iAudioDurMs, iVol->Seen());
+    LogF("player playing dur %d ms, volume keys seen %d", iAudioDurMs, iVol ? iVol->Seen() : -1);
     SetState(EPlayPlaying);
     Changed();
 }
@@ -667,7 +678,7 @@ void CPlayer::MapcPlayComplete(TInt aError)
     }
     const TQItem* c = iQ->Current();
     if (!c) return;
-    TInt more = AvailableMs() - iOpenedMs;
+    TInt more = IsLocal(*c) ? 0 : AvailableMs() - iOpenedMs;   // local files never grow
     TBool loading = CurDl() && iDl->iState != EDlDone && iDl->iState != EDlError;
     LogF("player play complete err %d pos %d more %d", aError, iPosMs, more);
     if (more > 1000 || loading) {
@@ -964,7 +975,7 @@ TDownloadState CPlayer::DownloadState(const TDesC& aId)
     return EDlsError;
 }
 
-static void SaveDownloads(RFs& aFs, const TDesC& aDir, const RArray<TQItem>& aItems)
+static void SaveDownloads(RFs& aFs, const TDesC& aDir, const RQItemArray& aItems)
 {
     TFileName p(aDir);
     p.Append(_L("downloads.txt"));
@@ -1064,7 +1075,7 @@ void CPlayer::Export(const TQItem& aItem)
     }
     if (name.Length() < 5) { name.Copy(aItem.iId); name.Append(_L(".aac")); }
     TFileName dest(iExportDir);
-    dest.Append(name.Left(KMaxFileName - dest.Length() - 20));
+    dest.Append(name.Left(Max(0, KMaxFileName - dest.Length() - 40)));
     TEntry te;
     if (iFs.Entry(dest, te) == KErrNone) {
         dest.SetLength(dest.Length() - 4);
@@ -1098,6 +1109,6 @@ void CPlayer::Export(const TQItem& aItem)
         return;
     }
     e->iFile.Copy(dest);
-    iCache->SaveL();
+    TRAP_IGNORE(iCache->SaveL());    // Export() is not an L function: no leave may escape into a callback
     iFs.Delete(src);
 }

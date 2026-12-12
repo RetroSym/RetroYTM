@@ -2,7 +2,7 @@
 #include <utf.h>
 #include <e32math.h>
 
-static void AppendL(RArray<TQItem>& a, const TQItem& it)
+static void AppendL(RQItemArray& a, const TQItem& it)
 {
     User::LeaveIfError(a.Append(it));
 }
@@ -35,7 +35,7 @@ TBool CQueue::HasId(const TDesC& aId) const
 }
 
 // Fisher-Yates over aA[aFrom..end)
-void CQueue::ShuffleRange(RArray<TQItem>& aA, TInt aFrom)
+void CQueue::ShuffleRange(RQItemArray& aA, TInt aFrom)
 {
     for (TInt i = aA.Count() - 1; i > aFrom; i--) {
         TInt j = aFrom + (TInt)(Math::Random() % (TUint32)(i - aFrom + 1));
@@ -47,9 +47,9 @@ void CQueue::ShuffleRange(RArray<TQItem>& aA, TInt aFrom)
     }
 }
 
-TInt CQueue::SetItemsL(const RArray<TQItem>& aItems, TInt aIndex)
+TInt CQueue::SetItemsL(const RQItemArray& aItems, TInt aIndex)
 {
-    RArray<TQItem> fresh;
+    RQItemArray fresh;
     CleanupClosePushL(fresh);
     TInt want = -1, n = 0;
     for (TInt i = 0; i < aItems.Count(); i++) {
@@ -90,7 +90,7 @@ void CQueue::AddLastL(const TQItem& aItem)
     if (iIndex < 0) iIndex = 0;
 }
 
-void CQueue::SetTailL(const RArray<TQItem>& aItems)
+void CQueue::SetTailL(const RQItemArray& aItems)
 {
     const TQItem* cur = Current();
     TInt keep = iIndex + 1;
@@ -102,7 +102,7 @@ void CQueue::SetTailL(const RArray<TQItem>& aItems)
     }
 }
 
-TInt CQueue::AppendNewL(const RArray<TQItem>& aItems)
+TInt CQueue::AppendNewL(const RQItemArray& aItems)
 {
     TInt n = 0;
     for (TInt i = 0; i < aItems.Count(); i++) {
@@ -149,7 +149,7 @@ void CQueue::SetShuffleL(TBool aOn)
     } else if (!aOn && iShuffle) {
         TBuf<24> curId;
         if (Current()) curId = Current()->iId;
-        RArray<TQItem> q;
+        RQItemArray q;
         CleanupClosePushL(q);
         for (TInt i = 0; i < iOrig.Count(); i++) AppendL(q, iOrig[i]);
         for (TInt i = 0; i < iItems.Count(); i++) {      // items added while shuffled
@@ -184,7 +184,7 @@ static void PutField(RBuf8& aOut, const TDesC& aField)
     CleanupStack::PopAndDestroy();
 }
 
-void TItemFile::SaveL(RFs& aFs, const TDesC& aPath, const RArray<TQItem>& aItems)
+void TItemFile::SaveL(RFs& aFs, const TDesC& aPath, const RQItemArray& aItems)
 {
     RBuf8 out;
     out.CreateL(4096);
@@ -231,7 +231,7 @@ static TInt NumFrom(const TDesC8& aS)
     return v;
 }
 
-void TItemFile::LoadL(RFs& aFs, const TDesC& aPath, RArray<TQItem>& aOut)
+void TItemFile::LoadL(RFs& aFs, const TDesC& aPath, RQItemArray& aOut)
 {
     aOut.Reset();
     RFile f;

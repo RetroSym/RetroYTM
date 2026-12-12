@@ -59,8 +59,12 @@ public:
 
     // ---- MUiThumbSource
     void FetchThumb(const TDesC8& aUrl);
+    TInt NetPending();                  // heartbeat
 
 private:
+    void WentOffline();
+    void SaveResume();
+    void RestoreResume();
     CRealModel(RFs& aFs);
     void ConstructL();
 
@@ -91,6 +95,7 @@ private:
     // MThumbObserver
     void ThumbReady(const TDesC8& aUrl);
     void ThumbFailed(const TDesC8& aUrl);
+    void ThumbDropped(const TDesC8& aUrl);
     // IExportTagger
     void FileName(const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum, TDes& aOut);
     HBufC8* Id3HeaderL(const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum);
@@ -151,6 +156,7 @@ private:
     CUiThumbs* iUiThumbs;
     TBool iFg;
     TBool iStarted;
+    TBool iOfflineSwitched;             // showed the phone's music once this session
 
     // feeds
     RPointerArray<CUiShelf> iShelves[EFeedCount];

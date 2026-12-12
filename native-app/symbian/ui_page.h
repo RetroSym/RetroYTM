@@ -85,6 +85,8 @@ public:
     const TDesC& Title() const;
     // MUiContent
     void PaintContent(TUiPainter& aP, TInt aY0, TInt aY1);
+    void TileBegin(TBool aFetchThumbs);
+    TBool TileEnd();
     // MUiStripContent
     void PaintStrip(TUiPainter& aP, TInt aId, TInt aW, TInt aH);
 private:
@@ -147,6 +149,9 @@ private:
     CUiStrip* iDragStrip;
     CUiStrip* iFlingStrip;
     TBool iStopped;                 // the touch stopped a fling
+    TBool iBarDrag;                 // dragging the scroll bar (fast scroll with a letter)
+    TBool BarHit(const TPoint& aPt) const;
+    void BarTo(TInt aY);
     TUiAction iPress;
     };
 #endif
