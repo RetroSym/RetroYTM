@@ -92,7 +92,7 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iHistory(NULL), iVol(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
-      iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
+      iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
       iDl(NULL), iPre(NULL), iBg(NULL)
 {
 }
@@ -538,11 +538,18 @@ void CPlayer::MediaKey(TInt aCmd)
     LogF("player media key %d (state %d)", aCmd, (TInt)iState);
     TBool playing = iState == EPlayPlaying || (iWantPlay && iState == EPlayLoading);
     switch (aCmd) {
-    case 1: if (!playing) Resume(); break;
-    case 2: case 3: if (playing) Pause(); break;
+    case 1: case 2: case 6: {
+        // Earbuds track the play state themselves and drift out of sync with us (they send "play"
+        // while we already play): any play/pause tap toggles. 0.5 s debounce against double sends.
+        TUint now = User::NTickCount();
+        if (iLastToggleTick && (TUint)(now - iLastToggleTick) < 500) return;
+        iLastToggleTick = now ? now : 1;
+        if (playing) Pause(); else Resume();
+        break;
+    }
+    case 3: if (playing) Pause(); break;
     case 4: Next(); break;
     case 5: Prev(); break;
-    case 6: if (playing) Pause(); else Resume(); break;
     default: break;
     }
 }
