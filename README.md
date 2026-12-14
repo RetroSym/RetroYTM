@@ -23,10 +23,23 @@ Both talk HTTPS straight to the music service with [RetroTLS](https://github.com
 
 ### Requirements (what to install)
 - A **Nokia 808 PureView** (Symbian Belle). Other phones are untested.
-- **Only `RetroYTM-Native-<version>.sis`.** No Python for S60 runtime and no other package is needed: it was installed and tested on a real 808 with that one file. (The SIS depends only on platform "S60 3rd Edition".) If an install ever complains about a missing component, install Open C (`pips.sis`) first and tell me.
+- **Only `RetroYTM-Native-<version>.sis`.** No Python for S60 runtime and no other package is needed: it was installed and tested on a real 808 with that one file. (The SIS depends only on platform "S60 3rd Edition".) The app uses the phone's C library (Open C). The 808 has it already; if an install on another phone complains about a missing component, install `pips.sis` (Open C) first: [download](https://github.com/manojanasuri16/RetroArchive-vault/releases/download/pys60-2.0.0-runtime/pips.sis), or see the [RetroArchive page](https://manojanasuri16.github.io/RetroArchive/sdks/pys60-2-runtime/).
 - It is **self-signed**: in the phone's App. manager settings allow installing all software, and install from the file manager (the 808 refuses silent installs from a PC).
 - A data connection for streaming (Wi-Fi or mobile data; the app picks one by itself). Phone music needs none.
 - Updating from an older native version works over the top. It is a separate app from the PyS60 RetroYTM; both can be installed.
+
+### Which phones
+Only the **Nokia 808 PureView** is tested. The rest is reasoning, not testing:
+
+| Phone group | Expected |
+|---|---|
+| Nokia 808 PureView | Works (tested) |
+| Symbian Belle / Anna touch phones with a 360x640 screen (700, 701, X7, C7, C6-01, N8, E6) | Probably fine. Slower processors, so scrolling may be less smooth; you may need `pips.sis` (Open C) |
+| S60 5th Edition touch phones (5800, N97, X6) | Maybe. Installs, but little RAM and an older OS: expect slowness or out-of-memory |
+| Other touch sizes (603 and E7 landscape, 500, 600) | Unlikely to look right: the layout is made for 360x640 portrait |
+| Non-touch S60 3rd Edition (N79, N82, E-series) | No. The package installs but the interface needs a touch screen |
+
+If you try it on another phone, please open an issue and say what happened.
 
 ### Install
 1. Download `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) (tag `native-v...`) and copy it to the phone.
