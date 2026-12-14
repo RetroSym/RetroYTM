@@ -16,6 +16,8 @@ class MVolKeyObserver
 {
 public:
     virtual void VolumeKey(TInt aDir) = 0;   // +1 up, -1 down; once per press/click (not release)
+    // headset buttons / earbud taps (AVRCP): 1 play, 2 pause, 3 stop, 4 next, 5 previous, 6 play/pause toggle
+    virtual void MediaKey(TInt /*aCmd*/) {}
 };
 
 class CVolKeys : public CActive, public MRemConCoreApiTargetObserver
@@ -37,7 +39,7 @@ private:
     void SendNext();
     void DoCancel();
     virtual void MrccatoCommand(TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct);
-    virtual void MrccatoPlay(TRemConCoreApiPlaybackSpeed, TRemConCoreApiButtonAction) {}
+    virtual void MrccatoPlay(TRemConCoreApiPlaybackSpeed, TRemConCoreApiButtonAction aAct);
     virtual void MrccatoTuneFunction(TBool, TUint, TUint, TUint, TRemConCoreApiButtonAction) {}
     virtual void MrccatoSelectDiskFunction(TUint, TRemConCoreApiButtonAction) {}
     virtual void MrccatoSelectAvInputFunction(TUint8, TRemConCoreApiButtonAction) {}
@@ -50,5 +52,6 @@ private:
     enum { KQ = 32 };
     TRemConCoreApiOperationId iQ[KQ];   // commands waiting for their response
     TInt iQn;
+    TBool iInCb;   // inside an observer callback: Start() must not delete the selector we are called from
 };
 #endif

@@ -5,7 +5,7 @@ static const TInt KStartMs = 20000;      // start playing once this much audio i
 static const TInt KRestartMs = 8000;     // restarting after the end of what we had
 static const TInt KMaxRetry = 2;
 static const TInt KMaxAttempt = 6;       // client chain retries via Resolve(aAttempt)
-static const TInt KTickUs = 250000;
+static const TInt KTickUs = 500000;
 static const TInt KTicksPerMin = 240;
 static const TInt KErrSkipTicks = 12;    // 3 s before a failed song is skipped
 
@@ -533,6 +533,20 @@ void CPlayer::VolumeKey(TInt aDir)
     SetVolume(iVolStep + aDir);
 }
 
+void CPlayer::MediaKey(TInt aCmd)
+{
+    LogF("player media key %d (state %d)", aCmd, (TInt)iState);
+    TBool playing = iState == EPlayPlaying || (iWantPlay && iState == EPlayLoading);
+    switch (aCmd) {
+    case 1: if (!playing) Resume(); break;
+    case 2: case 3: if (playing) Pause(); break;
+    case 4: Next(); break;
+    case 5: Prev(); break;
+    case 6: if (playing) Pause(); else Resume(); break;
+    default: break;
+    }
+}
+
 void CPlayer::SetSleepMinutes(TInt aMin)
 {
     iSleepMin = aMin > 0 ? aMin : 0;
@@ -759,7 +773,7 @@ void CPlayer::Tick()
             // stuck-playback watchdog: position frozen for 3 s while "playing" (seen on Bluetooth sinks)
             if (iPosMs != iStallPos) {
                 iStallPos = iPosMs; iStallTicks = 0; iStallStage = 0;
-            } else if (++iStallTicks >= 12 && iPosMs + 1500 < DurationMs()) {
+            } else if (++iStallTicks >= 6 && iPosMs + 1500 < DurationMs()) {
                 iStallTicks = 0;
                 if (iStallStage == 0) {
                     LogF("player stalled at %d ms: pause/play kick", iPosMs);

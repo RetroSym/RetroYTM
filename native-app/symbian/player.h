@@ -123,6 +123,7 @@ private:
     virtual void SegmentDone(TInt aTag, TInt aErr, const TDesC8& aAdts);
     // volume keys
     virtual void VolumeKey(TInt aDir);
+    virtual void MediaKey(TInt aCmd);
 
     static TInt TickCb(TAny* aPtr);
     void Tick();
