@@ -1,19 +1,60 @@
 # RetroYTM
 
-A music client for the Nokia 808 PureView (Symbian Belle, 360x640 touch),
-written for Python for S60 2.0. Search, home and explore feeds, albums,
-playlists, artists, moods and genres, song radio, a play queue with shuffle,
-repeat and autoplay, synced lyrics, related songs, a sleep timer, offline
-downloads, ListenBrainz scrobbling, optional sign-in (likes, playlists and
-library of the account), and a local library (likes, history, own playlists). It talks HTTPS straight to the
-music service with RetroTLS (BearSSL in a native module), with no relay or
-PC in between. Inspired by the desktop client ytm-rs.
+A music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch) in two versions that live in this repo:
 
-Version 0.5.0. Sign-in is optional: without it the library lives on the phone.
+| Version | What it is | Install |
+|---|---|---|
+| **RetroYTM (native)**, `native-app/` | The main app: a fast C++ app, no Python, no relay. Current release **0.2.14**. | `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) tagged `native-v...` |
+| RetroYTM (PyS60), `pys60/` | The older Python for S60 app (0.7.x), kept as a fallback. | `RetroYTM.sis` from the releases tagged `v...`; needs the Python for S60 runtime |
+
+Both talk HTTPS straight to the music service with [RetroTLS](https://github.com/manojanasuri16/retrotls-s60) (BearSSL), with no relay or PC in between. Inspired by the desktop client ytm-rs.
+
+## RetroYTM (native)
+
+### What it does
+- Plays **all the music on the phone** (memory card folders) offline, with tags and embedded album covers. The *On this phone* page has sections: Shuffle all, All songs, Artists, Albums, Folders and Recently added.
+- Streams from the music service: search with suggestions, Home and Explore feeds, moods, albums, playlists, artists, song radio, synced lyrics (LRCLIB), related songs.
+- Queue, shuffle, repeat, seek, likes, mini and full player, sleep timer, keeps playing in the background and with the screen locked.
+- **Offline downloads** to a folder you choose (for example `F:\YTM`), as `Artist - Title.aac` with tags. Downloads of songs you already played are copied at once.
+- Hardware volume keys and **Bluetooth earbud taps** (play/pause, next, previous) control the player.
+- Offline mode: with no network it starts on your phone music and resumes the last song and position.
+- Optional sign-in with a cookie file (see below) for the account's liked music, playlists, albums and artists.
+
+### Requirements (what to install)
+- A **Nokia 808 PureView** (Symbian Belle). Other phones are untested.
+- **Only `RetroYTM-Native-<version>.sis`.** No Python for S60 runtime and no other package is needed: it was installed and tested on a real 808 with that one file. (The SIS depends only on platform "S60 3rd Edition".) If an install ever complains about a missing component, install Open C (`pips.sis`) first and tell me.
+- It is **self-signed**: in the phone's App. manager settings allow installing all software, and install from the file manager (the 808 refuses silent installs from a PC).
+- A data connection for streaming (Wi-Fi or mobile data; the app picks one by itself). Phone music needs none.
+- Updating from an older native version works over the top. It is a separate app from the PyS60 RetroYTM; both can be installed.
+
+### Install
+1. Download `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) (tag `native-v...`) and copy it to the phone.
+2. Open it in the file manager and accept the self-signed warning.
+3. Start **RetroYTM** from the menu. Pick your music folders in Library > Settings if yours are not `E:\Music` or `F:\Music`.
+
+### Sign-in (optional)
+Copy a `cookie.txt` (Netscape format, or the `Cookie:` header) of music.youtube.com to `E:\Data\RetroYTM\cookie.txt`, then Library > Sign in with a cookie. The cookie is a full sign-in for your account: keep the file private and never share it.
+
+### Status
+Tested by hand on a real Nokia 808 (2026-12-13 to 2026-12-14): local and streamed playback, next track, seek, background playback, volume keys, earbud taps, downloads to a folder, local covers, On this phone sections, offline start, search, lyrics. Account sign-in works (Liked music loads); its sort order is being improved. Not tested: flight mode end to end, sleep timer.
+
+### Known limits
+- With Wi-Fi on, Bluetooth earbuds can have short audio gaps. This is the phone's Wi-Fi and Bluetooth radios clashing, not the app; turn Wi-Fi off while listening to music on the phone.
+- Unofficial hobby client: it can stop working when the music service changes.
+- Nokia 808 only (360x640 touch).
+
+### Build (native)
+`native-app/build.sh` builds `dist/RetroYTMn.sis` with the owner's toolchain ([symbian-s60v3-toolchain](https://github.com/manojanasuri16/symbian-s60v3-toolchain)), S60 3.2 SDK, gcce. The portable parsers are published on their own as [ytm-core-cpp](https://github.com/manojanasuri16/ytm-core-cpp) (373 host tests). UID `0xE7A3D505`. See `native-app/ARCH.md`.
 
 **Unofficial.** RetroYTM is a hobby client for personal use. It is not made,
 endorsed or supported by the music service or its owner, uses none of their
 logos or artwork, and can stop working whenever the service changes.
+
+
+
+# RetroYTM (PyS60, older version)
+
+Written for Python for S60 2.0 (the original version, now a fallback; the native app is the main one).
 
 ## Requirements
 
@@ -164,3 +205,5 @@ UserEnvironment.
 MIT (own code, see `LICENSE`). RetroTLS / BearSSL: MIT.
 No logo, name or artwork of the music service is used; the app icon is
 original.
+
+Built with the help of AI coding tools.
