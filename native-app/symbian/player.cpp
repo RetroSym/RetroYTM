@@ -1028,6 +1028,7 @@ TInt CPlayer::Download(const TQItem& aItem)
     if (IsDownload(aItem.iId) || IsLocal(aItem)) return 0;
     if (iDownloads.Insert(aItem, 0) != KErrNone) return 0;
     if (!IsSaved(aItem.iId)) iDlq.Append(aItem);
+    else Export(aItem);    // already cached from streaming: no download will finish, so copy it now
     SaveDownloads(iFs, iDataDir, iDownloads);
     TRAP_IGNORE(SaveCacheL());
     Pump();
