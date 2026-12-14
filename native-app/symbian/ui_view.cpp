@@ -10,6 +10,7 @@
 #include "ui_view.h"
 #include "ui_page.h"
 #include "ui_player.h"
+#include "ui_eq.h"
 #include "ui_text.h"
 #include "ui_log.h"
 #include "app.hrh"
@@ -62,6 +63,7 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     iRoots[ETabExplore] = CUiPage::NewL(*this, EPageExplore);
     iRoots[ETabLibrary] = CUiPage::NewL(*this, EPageLibrary);
     iPlayer = CUiPlayer::NewL(*this);
+    iEq = CUiEq::NewL(*this, *iPlayer);
     UiLog(_L("boot: view hook model"));
     iModel.SetObserver(this);
     iModel.SetHost(this);
@@ -110,6 +112,7 @@ CUiView::~CUiView()
     delete iTimer;
     delete iIdle;
     delete iToastTimer;
+    delete iEq;
     delete iPlayer;
     iStack.ResetAndDestroy();
     for (TInt i = 0; i < ETabCount; i++) delete iRoots[i];
@@ -133,6 +136,7 @@ CUiPage* CUiView::TopPage()
 
 CUiScreen* CUiView::Active()
     {
+    if (iEqMode != EEqClosed) return iEq;
     if (iPlayerOpen) return iPlayer;
     return TopPage();
     }
@@ -163,6 +167,7 @@ void CUiView::PushL(CUiPage* aPage)
     CleanupStack::PushL(aPage);
     iStack.AppendL(aPage);
     CleanupStack::Pop(aPage);
+    CloseEqQuiet();
     if (iPlayerOpen) { iPlayer->Deactivated(); iPlayerOpen = EFalse; }
     CUiPage* under = iStack.Count() > 1 ? iStack[iStack.Count() - 2] : iRoots[iTab];
     under->Deactivated();
@@ -172,6 +177,11 @@ void CUiView::PushL(CUiPage* aPage)
 
 void CUiView::Back()
     {
+    if (iEqMode != EEqClosed)
+        {
+        OpenEq(iEqMode == EEqFull && iEqFromSheet ? EEqSheet : EEqClosed);
+        return;
+        }
     if (iPlayerOpen)
         {
         if (iPlayer->Tab() != ENowPlayer) iPlayer->SetTab(ENowPlayer);
@@ -217,11 +227,45 @@ void CUiView::OpenPlayer(TBool aOpen)
         }
     else
         {
+        CloseEqQuiet();
         iPlayer->Deactivated();
         iPlayerOpen = EFalse;
         TopPage()->Activated();
         }
     ChromeChanged();
+    }
+
+// the equaliser opens over the player (the sheet) or as its own screen (full)
+void CUiView::OpenEq(TInt aMode)
+    {
+    if (aMode == iEqMode) return;
+    if (aMode != EEqClosed)
+        {
+        TUiEq e;
+        if (!iModel.Eq(e)) return;               // this model has no equaliser
+        iEqFromSheet = aMode == EEqFull && iEqMode == EEqSheet;
+        if (iEqMode == EEqClosed)
+            {
+            if (!iPlayerOpen) TopPage()->Deactivated();
+            iEq->Activated();
+            }
+        iEqMode = aMode;
+        iEq->SetMode(aMode);
+        }
+    else
+        {
+        CloseEqQuiet();
+        if (!iPlayerOpen) TopPage()->Activated();
+        }
+    ChromeChanged();
+    }
+
+void CUiView::CloseEqQuiet()
+    {
+    if (iEqMode == EEqClosed) return;
+    iEq->Deactivated();
+    iEqMode = EEqClosed;
+    iEqFromSheet = EFalse;
     }
 
 void CUiView::Exit()
@@ -327,6 +371,7 @@ void CUiView::DoAction(const TUiAction& a)
     case EActJump: iModel.Command(ECmdJump, NULL, a.iArg); break;
     case EActQMenu: iModel.Command(ECmdQueueMenu, NULL, a.iArg); break;
     case EActPlayerMenu: iModel.Command(ECmdPlayerMenu, iModel.Current(), 0); break;
+    case EActEq: OpenEq(a.iArg); break;
     case EActLib:
         if (a.iArg == ELibSettings) { TRAP_IGNORE(PushL(CUiPage::NewL(*this, EPageSettings))); }
         else if (a.iArg == ELibBench) { TRAP_IGNORE(ShowBenchL()); }
@@ -961,6 +1006,7 @@ void CUiView::Relayout()
         if (iRoots[i]) iRoots[i]->SizeChanged();
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->SizeChanged();
     if (iPlayer) iPlayer->SizeChanged();
+    if (iEq) iEq->SizeChanged();
     iFingerDown = EFalse;
     iChromeTouch = EFalse;
     iChromeAct.iType = EActNone;
@@ -1045,6 +1091,7 @@ void CUiView::ModelChanged(TInt aWhat, TInt aFeed)
     for (TInt i = 0; i < ETabCount; i++) iRoots[i]->ModelChanged(aWhat, aFeed);
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->ModelChanged(aWhat, aFeed);
     iPlayer->ModelChanged(aWhat, aFeed);
+    iEq->ModelChanged(aWhat, aFeed);
     if (aWhat & (EChgPlayer | EChgPosition)) iBottomDirty = ETrue;
     if (aWhat & EChgPlayer) iTopDirty = ETrue;
     if (aWhat & EChgPosition)

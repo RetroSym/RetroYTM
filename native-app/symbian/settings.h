@@ -37,6 +37,7 @@ public:
     TInt iResumeMs;
     TInt iSortLiked;                   // track list sort (CUiPage TSort): liked music / other lists
     TInt iSortOther;
+    TBuf8<128> iEq;                    // equaliser and sound effects (core/eq.h EqFormat text)
     TInt iRotation;                    // screen rotation: -1 device default, 0 auto, 1 portrait, 2 landscape
     const TDesC& Dir() const { return iDir; }
     void SetMusicDirsDefault();

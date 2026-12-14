@@ -1,6 +1,7 @@
 // ui_player: see ui_player.h. Geometry from pys60/ui.py draw_player / draw_now_tab.
 #include <e32keys.h>
 #include "ui_player.h"
+#include "ui_eq.h"
 #include "ui_view.h"
 #include "ui_log.h"
 
@@ -351,6 +352,7 @@ void CUiPlayer::RenderStaticL()
         {
         p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
+        EqButton(p);
         // 280 on 360x640; smaller on a short portrait screen (480x640) so the controls fit
         TInt a = Max(iView.U(120), Min(iView.U(280), h - iView.U(302)));
         TInt ax = (w - a) / 2, ay = iView.U(58);
@@ -402,6 +404,7 @@ void CUiPlayer::RenderStaticL()
         {
         p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
+        EqButton(p);
         TInt a = iView.U(48);
         if (it) iView.Art(p, it, iView.U(24), iView.U(56), a);
         TUint32 bgc = Grad(iView.U(80));
@@ -440,6 +443,7 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
     TInt w = iView.W();
     p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
     p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
+    TBool eq = EqButton(p);
     // art square on the left with the portrait player's soft shadow
     TInt a = iArtA, ax = iArtX, ay = iArtY;
     for (TInt k = 6; k > 0; k--)
@@ -466,7 +470,7 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
         }
     // title and artist, top right (the menu button is at the far right)
     TInt rx = iSeekX1;
-    TInt tw = w - iView.U(56) - rx;
+    TInt tw = w - iView.U(eq ? 104 : 56) - rx;
     p.TextFit(rx, iView.U(14), title, KUiFg, iView.U(18), tw, ETrue);
     p.TextFit(rx, iView.U(38), artist, UiBlend(Grad(iView.U(44)), KUiFg, 750), iView.U(13), tw);
     // tab strip over the list
@@ -567,6 +571,28 @@ void CUiPlayer::Draw(TUiPainter& aP, const TRect& /*aArea*/)
     DrawSeek(aP);
     }
 
+// the equaliser button left of the menu button (when the model has an equaliser);
+// accent coloured while the sound effects are on
+TBool CUiPlayer::EqButton(TUiPainter& aP)
+    {
+    TUiEq e;
+    if (!iView.Model().Eq(e)) return EFalse;
+    UiEqIcon(aP, iView.W() - iView.U(80), iView.U(28), iView.U(20), e.iOn ? KUiAcc : KUiFg);
+    return ETrue;
+    }
+
+TBool CUiPlayer::HitEq(const TPoint& aPt, TUiAction& a)
+    {
+    TInt w = iView.W();
+    if (aPt.iY >= iView.U(56) || aPt.iX < w - iView.U(104) || aPt.iX >= w - iView.U(60)) return EFalse;
+    TUiEq e;
+    if (!iView.Model().Eq(e)) return EFalse;
+    a.iType = EActEq;
+    a.iArg = EEqSheet;
+    a.iBox = TRect(w - iView.U(104), 0, w - iView.U(60), iView.U(56));
+    return ETrue;
+    }
+
 // ------------------------------------------------------------------ input
 TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
     {
@@ -583,6 +609,7 @@ TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
             { a.iType = EActNowTab; a.iArg = i + 1; a.iBox = TRect(w * i / 3, ty, w * (i + 1) / 3, h); return ETrue; }
     BOX(EActNowClose, 0, 0, iView.U(60), iView.U(56));
     BOX(EActPlayerMenu, w - iView.U(60), 0, w, iView.U(56));
+    if (HitEq(aPt, a)) return ETrue;
     TInt sy = iSeekY;
     if (x >= iView.U(14) && x < w - iView.U(14) && y >= sy - iView.U(20) && y < sy + iView.U(20))
         { a.iType = EActSeek; return ETrue; }
@@ -648,6 +675,7 @@ TBool CUiPlayer::HitLand(const TPoint& aPt, TUiAction& a)
         { a.iType = EActNowClose; a.iBox = TRect(0, 0, iView.U(60), iView.U(56)); return ETrue; }
     if (x >= w - iView.U(60) && y < iView.U(56))
         { a.iType = EActPlayerMenu; a.iBox = TRect(w - iView.U(60), 0, w, iView.U(56)); return ETrue; }
+    if (HitEq(aPt, a)) return ETrue;
     TInt lw = w - iListX;
     if (y >= iView.U(56) && y < iTopH && x >= iListX && lw > 0)
         {
@@ -807,6 +835,7 @@ void CUiPlayer::Deactivated()
 
 void CUiPlayer::ModelChanged(TInt aWhat, TInt aFeed)
     {
+    if (aWhat & EChgEq) iStaticDirty = ETrue;      // the equaliser button shows on / off
     if (aWhat & EChgPlayer)
         {
         iStaticDirty = ETrue;

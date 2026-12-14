@@ -14,6 +14,7 @@
 #include "cache.h"
 #include "player_io.h"
 #include "volkeys.h"
+#include "soundfx.h"
 
 enum TPlayerState { EPlayIdle = 0, EPlayLoading, EPlayPlaying, EPlayPaused, EPlayError };
 enum TDownloadState { EDlsNone = 0, EDlsQueued, EDlsLoading, EDlsDone, EDlsPartial, EDlsError };
@@ -90,6 +91,8 @@ public:
     void SetVolumeStep(TInt aDelta);                      // +1 / -1
     TInt Volume() const { return iVolStep; }
     CVolKeys& VolKeys() { return *iVol; }
+    // ---- sound effects (equaliser, bass boost, stereo widening, loudness)
+    CSoundFx& SoundFx() { return *iFx; }
     TInt StartVolumeKeys() { return iVol ? iVol->Start() : KErrNotSupported; }
 
     // ---- sleep timer
@@ -166,6 +169,7 @@ private:
     CCache* iCache;
     CHistory* iHistory;
     CVolKeys* iVol;
+    CSoundFx* iFx;
     CPeriodic* iTimer;
     CMdaAudioPlayerUtility* iAudio;
     CMdaAudioPlayerUtility* iDead;   // closed in a callback, deleted later

@@ -16,6 +16,7 @@
 #include "ui_log.h"
 #include "auth.h"
 #include "app.h"
+#include "eq.h"
 
 // list page keys (MUiHost::HostListL)
 enum TListKey
@@ -91,6 +92,15 @@ void CRealModel::ConstructL()
     LogLine("boot: model callbacks");
     iDefer = new (ELeave) CAsyncCallBack(TCallBack(DeferCb, this), CActive::EPriorityStandard);
     iThumbCb = new (ELeave) CAsyncCallBack(TCallBack(ThumbCb, this), CActive::EPriorityLow);
+    iEqHas = -1;
+    for (TInt i = 0; i < yt::EqPresetCount(); i++)
+        {
+        TPtrC8 n((const TUint8*)yt::EqPresetName(i));
+        HBufC* b = HBufC::NewLC(n.Length());
+        b->Des().Copy(n);
+        iEqNames.AppendL(b);
+        CleanupStack::Pop(b);
+        }
     }
 
 CRealModel::~CRealModel()
@@ -107,6 +117,7 @@ CRealModel::~CRealModel()
     iChipParams.ResetAndDestroy();
     iChipNames.ResetAndDestroy();
     iSuggest.ResetAndDestroy();
+    iEqNames.ResetAndDestroy();
     delete iQuery;
     delete iDetailId;
     delete iCurrent;
@@ -125,6 +136,12 @@ void CRealModel::StartL()
     iPlayer->SetRepeat(st.iRepeat);
     if (st.iShuffle) TRAP_IGNORE(iPlayer->SetShuffleL(ETrue));
     iPlayer->SetAutoplay(st.iAutoplay);
+    {
+    yt::EqConfig eq;
+    yt::EqDefaults(eq);
+    if (st.iEq.Length()) yt::EqParse((const char*)st.iEq.Ptr(), st.iEq.Length(), eq);
+    iPlayer->SoundFx().SetConfig(eq);
+    }
     iPlayer->SetTagger(this);
     iPlayer->SetExportDir(st.iDownloadDir);
     if (st.iDownloadDir.Length()) LogF("boot: exported %d pending downloads", iPlayer->ExportSaved());
@@ -457,6 +474,7 @@ TInt CRealModel::Strings(TInt aWhich, const RPointerArray<HBufC>*& aOut)
     case EStrRecent: aOut = &iSvc->Library().Searches(); return -1;
     case EStrSuggest: aOut = &iSuggest; return -1;
     case EStrChips: aOut = &iChipNames; return iChip;
+    case EStrEqPresets: aOut = &iEqNames; return iPlayer->SoundFx().Config().preset;
     default: aOut = NULL; return -1;
         }
     }
@@ -887,7 +905,93 @@ void CRealModel::PlayerStateChanged(TPlayerState aState)
     {
     if (aState == EPlayPaused) SaveResume();
     ScrobbleTick();
-    Notify(EChgPlayer);
+    TInt chg = EChgPlayer;
+    TInt has = iPlayer->SoundFx().Has();
+    if (has != iEqHas) { iEqHas = has; chg |= EChgEq; }   // the first song showed what the phone offers
+    Notify(chg);
+    }
+
+// ---- equaliser
+TBool CRealModel::Eq(TUiEq& aOut)
+    {
+    CSoundFx& fx = iPlayer->SoundFx();
+    const yt::EqConfig& c = fx.Config();
+    aOut.iOn = c.on;
+    aOut.iPreset = c.preset;
+    TInt lv[yt::kEqBands];
+    yt::EqLevels(c, lv);
+    for (TInt i = 0; i < KUiEqBands; i++) { aOut.iLevel[i] = lv[i]; aOut.iHz[i] = yt::kEqHz[i]; }
+    // the sliders go to +-12 dB, or less when the phone's own limits are narrower
+    aOut.iMinMb = -1200;
+    aOut.iMaxMb = 1200;
+    if (fx.MaxMb() > fx.MinMb())
+        {
+        if (fx.MinMb() > aOut.iMinMb) aOut.iMinMb = fx.MinMb();
+        if (fx.MaxMb() < aOut.iMaxMb) aOut.iMaxMb = fx.MaxMb();
+        }
+    aOut.iBass = c.bass;
+    aOut.iWide = c.wide;
+    aOut.iLoud = c.loud;
+    aOut.iHas = fx.Has();
+    aOut.iPhoneBands = fx.PhoneBands();
+    return ETrue;
+    }
+
+void CRealModel::SetEq(TInt aWhat, TInt aArg, TInt aValue)
+    {
+    CSoundFx& fx = iPlayer->SoundFx();
+    yt::EqConfig c = fx.Config();
+    TBool save = ETrue;
+    switch (aWhat)
+        {
+    case EEqSetOn: c.on = aValue != 0; break;
+    case EEqSetPreset:
+        if (aValue < 0 || aValue >= yt::EqPresetCount()) return;
+        c.preset = aValue;
+        c.on = true;                    // picking a sound means wanting it
+        break;
+    case EEqSetBand:
+        {
+        if (aArg < 0 || aArg >= KUiEqBands) return;
+        TUiEq u;
+        Eq(u);
+        yt::EqSetBand(c, aArg, aValue, u.iMinMb, u.iMaxMb);
+        c.on = true;
+        save = EFalse;                  // live while the finger moves; EEqCommit saves
+        break;
+        }
+    case EEqSetBass: c.bass = aValue != 0; if (c.bass) c.on = true; break;
+    case EEqSetWide:                    // aArg 1: the finger is still on the slider (EEqCommit saves)
+        c.wide = aValue < 0 ? 0 : (aValue > 100 ? 100 : aValue);
+        if (c.wide) c.on = true;
+        save = aArg == 0;
+        break;
+    case EEqSetLoud: c.loud = aValue != 0; if (c.loud) c.on = true; break;
+    case EEqSetReset:
+        {
+        TBool on = c.on;
+        yt::EqDefaults(c);
+        c.on = on;
+        break;
+        }
+    case EEqCommit: SaveEq(); return;
+    default: return;
+        }
+    fx.SetConfig(c);
+    if (save) SaveEq();
+    Notify(EChgEq);
+    }
+
+void CRealModel::SaveEq()
+    {
+    char buf[128];
+    TInt n = yt::EqFormat(iPlayer->SoundFx().Config(), buf, sizeof(buf));
+    if (n <= 0) return;
+    CSettings& st = iSvc->Settings();
+    TPtrC8 txt((const TUint8*)buf, n);
+    if (st.iEq == txt) return;
+    st.iEq = txt.Left(st.iEq.MaxLength());
+    st.Save();
     }
 
 void CRealModel::PlayerPosition(TInt aPosMs, TInt /*aDurMs*/, TInt /*aAvailMs*/)

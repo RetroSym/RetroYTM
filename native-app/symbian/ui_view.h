@@ -12,6 +12,7 @@
 
 class CUiPage;
 class CUiPlayer;
+class CUiEq;
 class CIdle;
 
 enum TUiTab { ETabHome = 0, ETabExplore, ETabLibrary, ETabCount };
@@ -93,6 +94,8 @@ private:
     TInt SelPillX();
     void SetTab(TInt aTab);
     void OpenPlayer(TBool aOpen);
+    void OpenEq(TInt aMode);         // TUiEqMode
+    void CloseEqQuiet();             // the equaliser goes away with the player
     void QueryL();
     void Stats(TInt64 aNow, TInt64 aRenderUs);
     void StatsFlush(TInt64 aNow, TBool aFinal);
@@ -125,6 +128,9 @@ private:
     RPointerArray<CUiPage> iStack;
     CUiPlayer* iPlayer;
     TBool iPlayerOpen;
+    CUiEq* iEq;
+    TInt iEqMode;               // TUiEqMode
+    TBool iEqFromSheet;         // Back from the full screen returns to the sheet
     TInt iTab;
 
     // chrome touch

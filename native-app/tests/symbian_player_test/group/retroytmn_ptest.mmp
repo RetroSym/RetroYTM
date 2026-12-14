@@ -14,9 +14,13 @@ SOURCE          player.cpp
 SOURCE          queue.cpp
 SOURCE          cache.cpp
 SOURCE          volkeys.cpp
+SOURCE          soundfx.cpp
+SOURCE          eq.cpp
 
 USERINCLUDE     ..\src
 SYSTEMINCLUDE   \epoc32\include
 
 LIBRARY         euser.lib efsrv.lib mediaclientaudio.lib charconv.lib
 LIBRARY         remconcoreapi.lib remconinterfacebase.lib
+LIBRARY         audioequalizereffect.lib bassboosteffect.lib stereowideningeffect.lib
+LIBRARY         loudnesseffect.lib effectbase.lib estlib.lib libm.lib
