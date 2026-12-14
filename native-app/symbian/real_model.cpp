@@ -1268,6 +1268,12 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
 // ------------------------------------------------------------------ dialogs
 TInt CRealModel::Choose(const TDesC& aTitle, const MDesCArray& aOptions)
     {
+    // the app's own dark sheet first; the phone's list pop-up when it can't show one
+    if (iHost)
+        {
+        TInt k = iHost->HostChoose(aTitle, aOptions);
+        if (k != KErrNotSupported) return k;
+        }
     TInt idx = -1;
     TInt ok = 0;
     TRAPD(err,

@@ -6,6 +6,7 @@
 #ifndef UI_MODEL_H
 #define UI_MODEL_H
 #include <e32base.h>
+#include <bamdesca.h>
 
 enum TUiKind { EKindSong = 0, EKindVideo, EKindAlbum, EKindPlaylist, EKindArtist, EKindMood };
 
@@ -207,6 +208,9 @@ public:
     virtual void HostExit() = 0;
     virtual TInt HostPageType() = 0;         // TUiPageType of the page on top
     virtual TInt HostPageKey() = 0;          // key of a list page from HostListL, else 0
+    // a menu (dark bottom sheet): the option picked, -1 when dismissed,
+    // KErrNotSupported when it can't be shown (the model then uses a dialog)
+    virtual TInt HostChoose(const TDesC& aTitle, const MDesCArray& aOptions) = 0;
     };
 
 // Where thumbnails come from: the UI asks for a URL, the source later calls

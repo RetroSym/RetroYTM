@@ -383,11 +383,11 @@ void CUiPlayer::RenderStaticL()
         p.Icon(EIcPrev, cx - iView.U(74), cy, iView.U(28), KUiFg);
         p.Icon(EIcNext, cx + iView.U(74), cy, iView.U(28), KUiFg);
         TUint32 off = UiBlend(bgc, KUiFg, 550);
-        p.Icon(EIcShuffle, iView.U(46), cy, iView.U(22), m.Shuffle() ? KUiFg : off);
-        if (m.Shuffle()) p.Circle(iView.U(46), cy + iView.U(17), iView.U(2), KUiFg);
+        p.Icon(EIcShuffle, iView.U(46), cy, iView.U(22), m.Shuffle() ? KUiAcc : off);
+        if (m.Shuffle()) p.Circle(iView.U(46), cy + iView.U(17), iView.U(2), KUiAcc);
         TInt rep = m.Repeat();
-        p.Icon(rep == EUiRepeatOne ? EIcRepeat1 : EIcRepeat, w - iView.U(46), cy, iView.U(22), rep != EUiRepeatOff ? KUiFg : off);
-        if (rep != EUiRepeatOff) p.Circle(w - iView.U(46), cy + iView.U(17), iView.U(2), KUiFg);
+        p.Icon(rep == EUiRepeatOne ? EIcRepeat1 : EIcRepeat, w - iView.U(46), cy, iView.U(22), rep != EUiRepeatOff ? KUiAcc : off);
+        if (rep != EUiRepeatOff) p.Circle(w - iView.U(46), cy + iView.U(17), iView.U(2), KUiAcc);
         // volume
         TInt vy = cy + iView.U(62);
         if (vy + iView.U(14) < h - iView.U(52))
@@ -421,18 +421,22 @@ void CUiPlayer::RenderStaticL()
             p.TextCentre(cx, h - iView.U(52) - iView.U(16), KSrc, UiBlend(Grad(h - iView.U(60)), KUiFg, 600), iView.U(11));
             }
         }
-    // tabs UP NEXT / LYRICS / RELATED
+    // tabs Up next / Lyrics / Related: a segmented pill, the open one lit
     TInt ty = h - iView.U(52);
+    TUint32 tbg = Grad(ty + iView.U(26));
+    TInt sx1 = iView.U(16), sx2 = w - iView.U(16), sy1 = ty + iView.U(8), sy2 = ty + iView.U(44);
+    p.RRect(sx1, sy1, sx2, sy2, (sy2 - sy1) / 2, UiBlend(tbg, 0x000000, 300));
     for (TInt i = 0; i < 3; i++)
         {
-        _LIT(KQ, "UP NEXT"); _LIT(KL, "LYRICS"); _LIT(KR, "RELATED");
+        _LIT(KQ, "Up next"); _LIT(KL, "Lyrics"); _LIT(KR, "Related");
         const TDesC& label = i == 0 ? KQ() : (i == 1 ? KL() : KR());
-        TInt x1 = w * i / 3, x2 = w * (i + 1) / 3;
+        TInt x1 = sx1 + (sx2 - sx1) * i / 3, x2 = sx1 + (sx2 - sx1) * (i + 1) / 3;
         TBool on = iTab == i + 1;
-        TUint32 c = on ? KUiFg : UiBlend(Grad(ty + iView.U(26)), KUiFg, 750);
+        if (on) p.RRect(x1 + iView.U(3), sy1 + iView.U(3), x2 - iView.U(3), sy2 - iView.U(3), (sy2 - sy1) / 2 - iView.U(3),
+                        UiBlend(tbg, KUiFg, 160));
+        TUint32 c = on ? KUiFg : UiBlend(tbg, KUiFg, 750);
         TInt lw = p.Width(label, iView.U(13), ETrue);
-        p.Text((x1 + x2 - lw) / 2, ty + iView.U(18), label, c, iView.U(13), ETrue);
-        if (on) p.Rect((x1 + x2 - lw) / 2, ty + iView.U(40), (x1 + x2 + lw) / 2, ty + iView.U(42), KUiFg);
+        p.Text((x1 + x2 - lw) / 2, sy1 + (sy2 - sy1 - iView.U(16)) / 2, label, c, iView.U(13), ETrue);
         }
     }
 
@@ -495,14 +499,14 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
     TInt span = iSeekX2 - iSeekX1;
     TInt sx[6];
     for (TInt k = 0; k < 6; k++) sx[k] = iSeekX1 + span * (2 * k + 1) / 12;
-    p.Icon(EIcShuffle, sx[0], cy, iView.U(22), m.Shuffle() ? KUiFg : off);
-    if (m.Shuffle()) p.Circle(sx[0], cy + iView.U(17), iView.U(2), KUiFg);
+    p.Icon(EIcShuffle, sx[0], cy, iView.U(22), m.Shuffle() ? KUiAcc : off);
+    if (m.Shuffle()) p.Circle(sx[0], cy + iView.U(17), iView.U(2), KUiAcc);
     p.Icon(EIcPrev, sx[1], cy, iView.U(24), KUiFg);
     iView.PlayButton(p, sx[2], cy, iView.U(44), ETrue, KUiFg, 0x111111);
     p.Icon(EIcNext, sx[3], cy, iView.U(24), KUiFg);
     TInt rep = m.Repeat();
-    p.Icon(rep == EUiRepeatOne ? EIcRepeat1 : EIcRepeat, sx[4], cy, iView.U(22), rep != EUiRepeatOff ? KUiFg : off);
-    if (rep != EUiRepeatOff) p.Circle(sx[4], cy + iView.U(17), iView.U(2), KUiFg);
+    p.Icon(rep == EUiRepeatOne ? EIcRepeat1 : EIcRepeat, sx[4], cy, iView.U(22), rep != EUiRepeatOff ? KUiAcc : off);
+    if (rep != EUiRepeatOff) p.Circle(sx[4], cy + iView.U(17), iView.U(2), KUiAcc);
     TBool liked = it && m.Liked(*it);
     p.Icon(liked ? EIcThumbUpOn : EIcThumbUp, sx[5], cy, iView.U(22), KUiFg);
     }

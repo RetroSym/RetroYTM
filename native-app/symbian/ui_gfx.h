@@ -9,20 +9,25 @@
 #include <bitdev.h>
 #include <bitstd.h>
 
-// ---- theme (0xRRGGBB), same values as pys60/ui.py
-const TUint32 KUiBg    = 0x030303;
-const TUint32 KUiBar   = 0x030303;
-const TUint32 KUiChip  = 0x272727;
-const TUint32 KUiMini  = 0x212121;
-const TUint32 KUiCard  = 0x1C1C1C;
-const TUint32 KUiCard2 = 0x2C2C2C;
-const TUint32 KUiLine  = 0x222222;
-const TUint32 KUiFg    = 0xFFFFFF;
-const TUint32 KUiSub   = 0xAAAAAA;
-const TUint32 KUiDim   = 0x717171;
-const TUint32 KUiAcc   = 0xF0A030;
-const TUint32 KUiErr   = 0xFF7A7A;
-const TUint32 KUiTint  = 0x4A3A30;
+// ---- theme (0xRRGGBB). 0.3 "polished" look: one accent (amber), softer greys,
+// rounder shapes. Everything that is "on" or chosen uses KUiAcc.
+const TUint32 KUiBg      = 0x0A0A0A;
+const TUint32 KUiBar     = 0x0A0A0A;
+const TUint32 KUiChip    = 0x1C1C1C;   // chips, pills, tiles
+const TUint32 KUiChipLine= 0x2A2A2A;   // 1 px edge of a chip that is off
+const TUint32 KUiMini    = 0x1E1E1E;   // mini player card when the song has no colour
+const TUint32 KUiCard    = 0x171717;
+const TUint32 KUiCard2   = 0x262626;
+const TUint32 KUiLine    = 0x1C1C1C;
+const TUint32 KUiFg      = 0xF5F5F5;
+const TUint32 KUiSub     = 0xA8A8A8;
+const TUint32 KUiDim     = 0x8C8C8C;
+const TUint32 KUiAcc     = 0xF0A030;
+const TUint32 KUiAccInk  = 0x1A1000;   // text and icons on an amber fill
+const TUint32 KUiAccTint = 0x3A2A10;   // amber-tinted fill (Liked tile, chosen rows)
+const TUint32 KUiSheet   = 0x1A1A1A;   // bottom sheets (menus)
+const TUint32 KUiErr     = 0xFF7A7A;
+const TUint32 KUiTint    = 0x4A3A30;
 
 inline TRgb UiRgb(TUint32 c) { return TRgb((c >> 16) & 255, (c >> 8) & 255, c & 255); }
 TUint32 UiBlend(TUint32 c1, TUint32 c2, TInt aPermille);   // c1*(1-a)+c2*a, a in 1/1000
@@ -33,7 +38,7 @@ enum TUiIcon
     EIcNone = 0, EIcPlay, EIcPause, EIcNext, EIcPrev, EIcSearch, EIcBack, EIcDown,
     EIcGear, EIcPerson, EIcMore, EIcHomeO, EIcExploreO, EIcLibraryO, EIcHeart, EIcHeartOn,
     EIcQueue, EIcShuffle, EIcPlus, EIcMinus, EIcRepeat, EIcRepeat1, EIcThumbUp, EIcThumbUpOn,
-    EIcThumbDown, EIcClose, EIcLogo, EIcNote, EIcLibrary, EIcDl
+    EIcThumbDown, EIcClose, EIcLogo, EIcNote, EIcLibrary, EIcDl, EIcRadio, EIcClock
     };
 
 // Fonts by (pixel size, bold), fetched once from a bitmap device.

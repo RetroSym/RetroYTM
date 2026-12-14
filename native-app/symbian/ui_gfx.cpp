@@ -477,6 +477,19 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         IconLines(c, 2, cx, cy, h, aCol, Max(1, s / 9), 1);
         break;
         }
+    case EIcRadio:
+        // a dot inside two rings (a broadcast)
+        Circle(cx, cy, Max(2, h * 22 / 100), aCol);
+        Ring(cx, cy, h * 56 / 100, aCol, w12);
+        Ring(cx, cy, h * 92 / 100, aCol, w12);
+        break;
+    case EIcClock:
+        {
+        Ring(cx, cy, h * 85 / 100, aCol, w11);
+        static const TInt a[] = {0, -520, 0, 0, 380, 220};
+        IconLines(a, 3, cx, cy, h, aCol, w11, 1);
+        break;
+        }
     default:
         break;
         }
