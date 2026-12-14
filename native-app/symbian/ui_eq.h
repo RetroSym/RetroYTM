@@ -72,6 +72,7 @@ private:
     CUiCanvas* iBlack;
     CUiCanvas* iDimMask;
     TBool iUnderDirty;
+    TBool iUnderOn;             // the switch as last painted into iUnderCv
 
     // layout (screen pixels)
     TRect iPanel;               // the sheet, or the whole screen

@@ -113,7 +113,14 @@ void CUiEq::SizeChanged()
 
 void CUiEq::ModelChanged(TInt aWhat, TInt /*aFeed*/)
     {
-    if (aWhat & (EChgPlayer | EChgEq)) iUnderDirty = ETrue;
+    // the player under the sheet changes with the song; of the equaliser it only shows the
+    // button's colour, so a slider moving does not paint the whole player again
+    if (aWhat & EChgPlayer) iUnderDirty = ETrue;
+    if (aWhat & EChgEq)
+        {
+        TUiEq e;
+        if (iView.Model().Eq(e) && e.iOn != iUnderOn) { iUnderOn = e.iOn; iUnderDirty = ETrue; }
+        }
     }
 
 void CUiEq::AllocUnderL()

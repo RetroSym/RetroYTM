@@ -3,6 +3,10 @@
 // from the S60 Audio Effects API. They run in the phone's audio path, so they cost the app
 // nothing. Attach() after each CMdaAudioPlayerUtility has opened, Detach() before it closes.
 // An effect the phone does not offer is simply left out (Has() tells which ones exist).
+// The effect objects are made only once the sound effects are switched on, so with them off
+// the player runs exactly as it did before. Every call into the phone's audio server is
+// synchronous, so changes made while a finger drags a slider are sent at most every
+// KFxLiveMs, at idle priority, and only what changed is sent.
 #ifndef YT_SOUNDFX_H
 #define YT_SOUNDFX_H
 #include <e32base.h>
@@ -23,7 +27,9 @@ public:
     ~CSoundFx();
     void Attach(CMdaAudioPlayerUtility& aPlayer);
     void Detach();
-    void SetConfig(const yt::EqConfig& aCfg);       // applies at once when attached
+    // aLive: the finger is still moving; send it soon (coalesced) instead of now
+    void SetConfig(const yt::EqConfig& aCfg, TBool aLive = EFalse);
+    void Flush();                                    // send a pending live change now
     const yt::EqConfig& Config() const { return iCfg; }
     TInt Has() const { return iHas; }                // TFxHas bits, -1 = not known yet (no song opened)
     TInt PhoneBands() const { return iBands; }       // 0 = not known yet
@@ -32,8 +38,18 @@ public:
     TInt CentreHz(TInt aBand) const { return aBand >= 0 && aBand < iBands ? iHz[aBand] : 0; }
 private:
     CSoundFx() : iHas(-1), iWideLvl(-1) {}
+    void ConstructL();
+    void Create();                                   // make the effect objects on iPlayer
+    void DropFx();                                   // delete them, keep iPlayer
+    void ApplyNow();
     void Apply();
     void ApplyEq();
+    static TInt LiveCb(TAny* aSelf);
+    CMdaAudioPlayerUtility* iPlayer;                 // attached player (not owned)
+    CPeriodic* iLive;
+    TBool iMade;                                     // Create() ran for this player
+    TInt iSent[yt::kEqMaxPhoneBands];                // band levels last sent
+    TBool iSentOk;
     yt::EqConfig iCfg;
     CAudioEqualizer* iEq;
     CBassBoost* iBass;

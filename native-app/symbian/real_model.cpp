@@ -974,10 +974,10 @@ void CRealModel::SetEq(TInt aWhat, TInt aArg, TInt aValue)
         c.on = on;
         break;
         }
-    case EEqCommit: SaveEq(); return;
+    case EEqCommit: fx.Flush(); SaveEq(); return;
     default: return;
         }
-    fx.SetConfig(c);
+    fx.SetConfig(c, !save);             // while the finger moves: sent a few times a second
     if (save) SaveEq();
     Notify(EChgEq);
     }

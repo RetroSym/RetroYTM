@@ -165,10 +165,11 @@ void CSettings::SaveL()
     PUTN("sort_liked", iSortLiked); PUTN("sort_other", iSortOther); PUTN("rotation", iRotation);
     #undef PUTN
     yt::Str u = tc::ToUtf8(iDownloadDir);
-    out.ReAllocL(out.Length() + u.size() + iLbToken.size() + iVisitor.size() + iClientVersion.size() + 128);
+    // room for every line up to the resume id (ReAllocL can also shrink the buffer, so one call)
+    out.ReAllocL(out.Length() + u.size() + iLbToken.size() + iVisitor.size() + iClientVersion.size()
+                 + iEq.Length() + 160);
     AddLine(out, "download_dir", tc::Ptr8(u));
     AddLine(out, "lb_token", tc::Ptr8(iLbToken));
-    out.ReAllocL(out.Length() + iEq.Length() + 16);
     AddLine(out, "eq", iEq);
     AddLine(out, "visitor", tc::Ptr8(iVisitor));
     AddLine(out, "client_version", tc::Ptr8(iClientVersion));
