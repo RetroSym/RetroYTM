@@ -33,8 +33,9 @@ struct Item {
 struct Shelf {
     Str title, strap, cont;   // cont: continuation token or ""
     bool list;                        // true: vertical song list; false: horizontal row of tiles
+    bool contNew;                     // cont came from a continuationItemRenderer (BrowseMoreRequest form)
     Vec<Item> items;
-    Shelf() : list(false) {}
+    Shelf() : list(false), contNew(false) {}
 };
 
 struct Home {
@@ -107,6 +108,8 @@ Request BrowseRequest(const Session& s, const Str& browseId, const Str& params =
 Request HomeRequest(const Session& s);
 Request ExploreRequest(const Session& s);
 Request HomeMoreRequest(const Session& s, const Str& token);
+// next page of a playlist's songs (Shelf::cont / contNew of a browse page)
+Request BrowseMoreRequest(const Session& s, const Str& token, bool isNew);
 Request NextRequest(const Session& s, const Str& videoId, const Str& playlistId);
 Request SuggestRequest(const Session& s, const Str& text);
 Request PlayerRequest(const Session& s, const Client& c, const Str& videoId);
@@ -138,6 +141,7 @@ bool ParseSuggest(const Str& body, Vec<Str>& out);
 bool ParseNext(const Str& body, Vec<Item>& items);
 bool ParseNextFull(const Str& body, NextInfo& out);
 bool ParseBrowse(const Str& body, Page& out);
+bool ParseBrowseMore(const Str& body, Vec<Item>& items, Str& cont, bool& isNew);
 bool ParsePlayer(const Str& body, PlayerInfo& out);
 bool ParseLyrics(const Str& body, Lyrics& out);       // false: none / invalid
 bool ParseAccount(const Str& body, Account& out);     // false: not signed in

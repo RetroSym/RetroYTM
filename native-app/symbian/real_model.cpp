@@ -19,7 +19,7 @@
 // list page keys (MUiHost::HostListL)
 enum TListKey
     {
-    EKeyLiked = 1, EKeyHistory, EKeyLocal, EKeyDownloads, EKeyCached,
+    EKeyLiked = KListKeyLiked, EKeyHistory, EKeyLocal, EKeyDownloads, EKeyCached,
     EKeyYtPlaylists, EKeyYtAlbums, EKeyYtArtists, EKeyYtSongs,
     EKeyLocalHub, EKeyLocalSel
     };
@@ -393,6 +393,8 @@ void CRealModel::Request(TInt aFeed, const CUiItem* aItem, const TDesC& aQuery, 
         if (!id) return;
         delete iDetailId;
         iDetailId = id;
+        iDetailCont = yt::Str();
+        if (iDetailMoreReq) { iSvc->Cancel(iDetailMoreReq); iDetailMoreReq = 0; }
         Busy(EFeedDetail, iSvc->Browse(*aItem->iId, aItem->iParams ? *aItem->iParams : KNullDesC8()));
         break;
         }
@@ -419,15 +421,29 @@ void CRealModel::Request(TInt aFeed, const CUiItem* aItem, const TDesC& aQuery, 
 
 TBool CRealModel::CanMore(TInt aFeed)
     {
+    if (aFeed == EFeedDetail) return !iDetailMoreReq && !iDetailCont.empty() && iState[EFeedDetail] == ELoadOk;
     if (iMoreReq) return EFalse;
     if (aFeed == EFeedHome) return !iHomeCont.empty();
     if (aFeed == EFeedSearch) return !iSearchCont.empty();
     return EFalse;
     }
 
+TBool CRealModel::MoreBusy(TInt aFeed)
+    {
+    if (aFeed == EFeedDetail) return iDetailMoreReq != 0;
+    return iMoreReq != 0;
+    }
+
 void CRealModel::More(TInt aFeed)
     {
     if (!CanMore(aFeed)) return;
+    if (aFeed == EFeedDetail)
+        {
+        TInt r = iSvc->BrowseMore(iDetailCont, iDetailContNew);
+        if (r > 0) iDetailMoreReq = r;
+        else iDetailCont = yt::Str();
+        return;
+        }
     TInt r = aFeed == EFeedHome ? iSvc->HomeMore(iHomeCont) : iSvc->SearchMore(iSearchCont);
     if (r > 0) { iMoreReq = r; Notify(EChgFeed, aFeed); }
     }
@@ -552,10 +568,52 @@ void CRealModel::PageReady(TInt aReq, TReqKind aKind, const yt::Page& aPage)
     CleanupStack::PushL(TCleanupItem(ResetShelves, &sh));
     // album tracks come without their own art: use the album's
     TRAPD(err, ShelvesL(aPage.shelves, sh, aPage.thumb.empty() ? NULL : &aPage.thumb));
+    if (feed == EFeedDetail)
+        {
+        // the song list's next page (long playlists, Liked music)
+        iDetailCont = yt::Str();
+        iDetailContNew = EFalse;
+        for (size_t i = 0; i < aPage.shelves.size(); i++)
+            if (aPage.shelves[i].list && !aPage.shelves[i].cont.empty())
+                {
+                iDetailCont = aPage.shelves[i].cont;
+                iDetailContNew = aPage.shelves[i].contNew;
+                break;
+                }
+        LogF("detail page: %d shelves, more %d (new form %d)", (TInt)aPage.shelves.size(), iDetailCont.empty() ? 0 : 1, iDetailContNew);
+        }
     if (err == KErrNone && (sh.Count() || feed == EFeedRelated)) SetFeed(feed, sh, ELoadOk);
     CleanupStack::PopAndDestroy();
     if (iState[feed] != ELoadOk)
         SetFeedError(feed, err != KErrNone ? _L("Could not load: out of memory") : _L("Nothing to show here."), KNullDesC);
+    }
+
+void CRealModel::PageMoreReady(TInt aReq, const yt::Vec<yt::Item>& aItems, const yt::Str& aCont, TBool aNew)
+    {
+    if (aReq != iDetailMoreReq) return;
+    iDetailMoreReq = 0;
+    iDetailCont = aCont;
+    iDetailContNew = aNew;
+    // the songs go to the page's biggest list shelf (the playlist's songs)
+    CUiShelf* sh = NULL;
+    RPointerArray<CUiShelf>& all = iShelves[EFeedDetail];
+    for (TInt i = 0; i < all.Count(); i++)
+        if (all[i]->iStyle == EShelfList && (!sh || all[i]->iItems.Count() > sh->iItems.Count())) sh = all[i];
+    TInt added = 0;
+    if (sh)
+        for (size_t i = 0; i < aItems.size(); i++)
+            {
+            CUiItem* it = NULL;
+            TRAPD(err, it = ItemL(aItems[i]));
+            if (err != KErrNone) break;
+            if (!it) continue;
+            if (sh->iItems.Append(it) != KErrNone) { delete it; iDetailCont = yt::Str(); break; }
+            added++;
+            }
+    else iDetailCont = yt::Str();
+    if (added == 0) iDetailCont = yt::Str();     // never loop on empty pages
+    LogF("detail more: +%d songs, %d in all, more %d", added, sh ? sh->iItems.Count() : 0, iDetailCont.empty() ? 0 : 1);
+    Notify(EChgFeed, EFeedDetail);
     }
 
 void CRealModel::QueueReady(TInt aReq, const yt::Vec<yt::Item>& aItems)
@@ -681,7 +739,12 @@ void CRealModel::ActionDone(TInt /*aReq*/, TReqKind aKind, TBool aOk, const yt::
         if (!aOk) Toast(_L("Not saved on the account"));
         }
     else if (aKind == EReqPlaylistAdd)
-        Toast(aOk ? _L("Added to the playlist") : _L("Not added to the playlist"));
+        {
+        TBuf<48> t;
+        if (aOk && iAddCount > 1) t.Format(_L("Added %d songs to the playlist"), iAddCount);
+        else t.Copy(aOk ? _L("Added to the playlist") : _L("Not added to the playlist"));
+        Toast(t);
+        }
     else if (aKind == EReqPlaylistCreate)
         {
         iHavePlaylists = EFalse;
@@ -705,7 +768,14 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
             return;
             }
     TBuf<128> t;
-    if (aReq == iMoreReq)
+    if (aReq == iDetailMoreReq)
+        {
+        iDetailMoreReq = 0;
+        iDetailCont = yt::Str();          // show what came; no retry loop
+        Notify(EChgFeed, EFeedDetail);
+        t.Copy(_L("Could not load more: "));
+        }
+    else if (aReq == iMoreReq)
         {
         iMoreReq = 0;
         Notify(EChgFeed, aKind == EReqSearchMore ? EFeedSearch : EFeedHome);
@@ -1053,6 +1123,8 @@ TInt CRealModel::Setting(TInt aKey)
         case ESetRomanize: return st.iRomanize;
         case ESetAutoplay: return st.iAutoplay;
         case ESetHighQuality: return st.iHighQuality;
+        case ESetSortLiked: return st.iSortLiked;
+        case ESetSortOther: return st.iSortOther;
         default: return 0;
         }
     }
@@ -1075,6 +1147,11 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
     case ESetHighQuality:
         st.iHighQuality = aValue != 0;
         break;
+    case ESetSortLiked:
+    case ESetSortOther:
+        if (aKey == ESetSortLiked) st.iSortLiked = aValue; else st.iSortOther = aValue;
+        st.Save();
+        return;                          // nothing else shows it
     default:
         return;
         }
@@ -1119,6 +1196,102 @@ void CRealModel::DlLabel(const CUiItem& aItem, TDes& aOut)
     if (!iPlayer->IsDownload(id)) { aOut.Copy(_L("Download")); return; }
     TDownloadState s = iPlayer->DownloadState(id);
     aOut.Copy(s == EDlsQueued || s == EDlsLoading ? _L("Cancel download") : _L("Remove download"));
+    }
+
+TInt CRealModel::DownloadMark(const CUiItem& aItem)
+    {
+    if (!aItem.IsTrack() || aItem.iId->Length() == 0 || aItem.iId->Length() > 24) return 0;
+    TBuf<24> id;
+    tc::ToUtf16(*aItem.iId, id);
+    if (!iPlayer->IsDownload(id)) return 0;
+    return iPlayer->DownloadState(id) == EDlsDone ? 2 : 1;
+    }
+
+void CRealModel::Bulk(TInt aOp, const RPointerArray<CUiItem>& aItems)
+    {
+    TRAPD(err, BulkL(aOp, aItems));
+    if (err != KErrNone) { LogF("bulk %d: %d", aOp, err); Toast(_L("Something went wrong")); }
+    }
+
+void CRealModel::BulkL(TInt aOp, const RPointerArray<CUiItem>& aItems)
+    {
+    TInt n = 0, skipped = 0;
+    TBuf<160> t;
+    switch (aOp)
+        {
+    case EBulkDownload:
+        {
+        for (TInt i = 0; i < aItems.Count(); i++)
+            {
+            if (!aItems[i]->IsTrack()) continue;
+            TQItem q;
+            ToQ(*aItems[i], q);
+            // files on the phone and songs already saved / queued stay as they are
+            if (q.iPath.Length() || yt::IsLocalId(tc::Str8(*aItems[i]->iId)) || iPlayer->IsDownload(q.iId)) { skipped++; continue; }
+            iPlayer->Download(q);
+            n++;
+            }
+        CSettings& st = iSvc->Settings();
+        if (n == 0) t.Copy(skipped ? _L("Already on the phone") : _L("Nothing to download"));
+        else
+            {
+            TBuf<100> where;
+            if (st.iDownloadDir.Length()) { where.Copy(_L("to ")); where.Append(st.iDownloadDir.Left(90)); }
+            else where.Copy(_L("to app storage"));
+            if (n == 1) t.Format(_L("Downloading 1 song %S"), &where);
+            else t.Format(_L("Downloading %d songs %S"), n, &where);
+            }
+        LogF("bulk download: %d started, %d skipped", n, skipped);
+        Toast(t);
+        if (iHost && iHost->HostPageKey() == EKeyDownloads) TRAP_IGNORE(OpenListL(EKeyDownloads, ETrue));
+        Notify(EChgLibrary);
+        break;
+        }
+    case EBulkQueue:
+        {
+        for (TInt i = 0; i < aItems.Count(); i++)
+            {
+            if (!aItems[i]->IsTrack()) continue;
+            TQItem q;
+            ToQ(*aItems[i], q);
+            iPlayer->AddLastL(q);
+            n++;
+            }
+        if (n == 1) t.Copy(_L("Added 1 song to the queue"));
+        else t.Format(_L("Added %d songs to the queue"), n);
+        Toast(t);
+        SyncPlayer(EFalse);
+        Notify(EChgQueue);
+        break;
+        }
+    case EBulkPlaylist:
+        {
+        if (!iSvc->SignedIn()) { Toast(_L("Sign in (Settings) to add to your playlists")); return; }
+        TInt len = 0;
+        for (TInt i = 0; i < aItems.Count(); i++)
+            if (aItems[i]->IsTrack() && !yt::IsLocalId(tc::Str8(*aItems[i]->iId))) len += aItems[i]->iId->Length() + 1;
+        if (len == 0) { Toast(_L("Files on the phone cannot go to a playlist")); return; }
+        HBufC8* ids = HBufC8::NewL(len);
+        TPtr8 p = ids->Des();
+        for (TInt i = 0; i < aItems.Count(); i++)
+            {
+            if (!aItems[i]->IsTrack() || yt::IsLocalId(tc::Str8(*aItems[i]->iId))) continue;
+            if (p.Length()) p.Append(',');
+            p.Append(*aItems[i]->iId);
+            n++;
+            }
+        delete iAddVid;
+        iAddVid = ids;
+        iAddCount = n;
+        if (iHavePlaylists) { ChoosePlaylistL(); return; }
+        Toast(_L("Loading your playlists"));
+        iLibChoose = ETrue;
+        iLibReq = Max(0, iSvc->Library(ELibPlaylists));
+        break;
+        }
+    default:
+        break;
+        }
     }
 
 void CRealModel::ToggleDownload(const CUiItem& aItem)
@@ -1347,6 +1520,7 @@ void CRealModel::AddToPlaylistL(const CUiItem& aItem)
     HBufC8* vid = aItem.iId->AllocL();
     delete iAddVid;
     iAddVid = vid;
+    iAddCount = 1;
     if (iHavePlaylists) { ChoosePlaylistL(); return; }
     Toast(_L("Loading your playlists"));
     iLibChoose = ETrue;

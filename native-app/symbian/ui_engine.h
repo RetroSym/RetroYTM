@@ -131,7 +131,11 @@ enum TUiActType
     EActToggle, EActNext, EActPrev, EActNowOpen, EActNowClose, EActNowTab, EActSeek, EActLike,
     EActDislike, EActShuffle, EActRepeat, EActVol, EActJump, EActQMenu, EActLib, EActChip,
     EActFilter, EActShelfMore, EActPlayAll, EActRetry, EActRecent, EActSetting, EActPlayerMenu,
-    EActMore, EActNop
+    EActMore, EActNop,
+    EActSort,          // track list sort chip (arg = TUiSort)
+    EActSelect,        // arg 0: select mode on/off, 1: select all / none
+    EActSelRow,        // select mode: toggle a row (arg = index in the page's own list)
+    EActBulk           // arg = TUiBulk on the selected songs, KBulkAll: download every song
     };
 
 class TUiAction

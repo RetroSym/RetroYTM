@@ -21,7 +21,7 @@ enum TReqKind
 {
     EReqHome = 1, EReqHomeMore, EReqExplore, EReqSearch, EReqSearchMore, EReqSuggest, EReqBrowse,
     EReqRelated, EReqNext, EReqLyrics, EReqLibrary, EReqAccount, EReqRate, EReqPlaylistAdd,
-    EReqPlaylistCreate, EReqSession
+    EReqPlaylistCreate, EReqSession, EReqBrowseMore
 };
 
 enum TLibraryKind { ELibPlaylists = 0, ELibAlbums, ELibArtists, ELibSongs };
@@ -38,6 +38,8 @@ public:
     virtual void SuggestReady(TInt /*aReq*/, const yt::Vec<yt::Str>& /*aTexts*/) {}
     // album / artist / playlist (EReqBrowse) or the related tab of a song (EReqRelated)
     virtual void PageReady(TInt /*aReq*/, TReqKind /*aKind*/, const yt::Page& /*aPage*/) {}
+    // next songs of a playlist page (BrowseMore); aCont / aNew: the page after it
+    virtual void PageMoreReady(TInt /*aReq*/, const yt::Vec<yt::Item>& /*aItems*/, const yt::Str& /*aCont*/, TBool /*aNew*/) {}
     // queue for a song (radio / related songs) or for an album/playlist id (EReqNext)
     virtual void QueueReady(TInt /*aReq*/, const yt::Vec<yt::Item>& /*aItems*/) {}
     // aFound false: no lyrics anywhere (not an error)
@@ -83,6 +85,7 @@ public:
     TInt SearchMore(const yt::Str& aCont);
     TInt Suggest(const TDesC& aText);
     TInt Browse(const TDesC8& aBrowseId, const TDesC8& aParams = KNullDesC8);   // album/artist/playlist/mood
+    TInt BrowseMore(const yt::Str& aCont, TBool aNew);                       // playlist songs page 2.. (PageMoreReady)
     TInt Related(const TDesC8& aVideoId);                          // PageReady(EReqRelated)
     TInt Next(const TDesC8& aVideoId, const TDesC8& aPlaylistId = KNullDesC8);  // QueueReady: radio of a song, or a playlist's queue
     TInt Lyrics(const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum, TInt aSecs);   // exact then search

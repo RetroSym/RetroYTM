@@ -56,6 +56,9 @@ public:
     TInt Strings(TInt aWhich, const RPointerArray<HBufC>*& aOut);
     TBool CanMore(TInt aFeed);
     void More(TInt aFeed);
+    TBool MoreBusy(TInt aFeed);
+    TInt DownloadMark(const CUiItem& aItem);
+    void Bulk(TInt aOp, const RPointerArray<CUiItem>& aItems);
 
     // ---- MUiThumbSource
     void FetchThumb(const TDesC8& aUrl);
@@ -75,6 +78,7 @@ private:
     void SearchReady(TInt aReq, const yt::Vec<yt::Item>& aItems, const yt::Str& aCont, TBool aMore);
     void SuggestReady(TInt aReq, const yt::Vec<yt::Str>& aTexts);
     void PageReady(TInt aReq, TReqKind aKind, const yt::Page& aPage);
+    void PageMoreReady(TInt aReq, const yt::Vec<yt::Item>& aItems, const yt::Str& aCont, TBool aNew);
     void QueueReady(TInt aReq, const yt::Vec<yt::Item>& aItems);
     void LyricsReady(TInt aReq, TBool aFound, const yt::Lyrics& aLyrics);
     void LibraryReady(TInt aReq, TLibraryKind aKind, const yt::Vec<yt::Shelf>& aShelves, const yt::Str& aCont);
@@ -129,6 +133,7 @@ private:
     void PlayerMenuL();
     void AppMenuL();
     void AddToPlaylistL(const CUiItem& aItem);
+    void BulkL(TInt aOp, const RPointerArray<CUiItem>& aItems);
     void ChoosePlaylistL();
     void ToggleDownload(const CUiItem& aItem);
     void DlLabel(const CUiItem& aItem, TDes& aOut);
@@ -179,6 +184,9 @@ private:
     TInt iSuggestReq;
     RPointerArray<HBufC> iSuggest;
     HBufC8* iDetailId;
+    yt::Str iDetailCont;            // next page of the detail page's song list ("" none)
+    TBool iDetailContNew;
+    TInt iDetailMoreReq;
     TBuf<24> iRelatedFor;
 
     // player mirror
@@ -204,7 +212,8 @@ private:
     TBool iScanLoud;
     yt::Vec<yt::Item> iYtPlaylists;
     TBool iHavePlaylists;
-    HBufC8* iAddVid;                // song waiting for the playlist chooser
+    HBufC8* iAddVid;                // song(s) waiting for the playlist chooser (ids joined with ',')
+    TInt iAddCount;
     CAsyncCallBack* iDefer;
 
     // thumbnails for the UI

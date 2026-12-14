@@ -84,7 +84,10 @@ enum TUiCommand
     ECmdShuffle, ECmdRepeat, ECmdVolume, ECmdItemMenu, ECmdQueueMenu, ECmdPlayerMenu
     };
 
-enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetCount };
+enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetCount };
+
+// MUiModel::Bulk operations (multi-select on track lists)
+enum TUiBulk { EBulkDownload = 1, EBulkQueue, EBulkPlaylist };
 
 // what changed (MUiModelObserver::ModelChanged bit flags)
 enum TUiChange
@@ -145,6 +148,12 @@ public:
     // a next page for the feed exists / load it (EChgFeed follows)
     virtual TBool CanMore(TInt /*aFeed*/) { return EFalse; }
     virtual void More(TInt /*aFeed*/) {}
+    // a next page for the feed is being loaded now
+    virtual TBool MoreBusy(TInt /*aFeed*/) { return EFalse; }
+    // 0 = not a download, 1 = download queued / loading, 2 = saved on the phone
+    virtual TInt DownloadMark(const CUiItem& /*aItem*/) { return 0; }
+    // an operation on many songs (TUiBulk); the model toasts the outcome
+    virtual void Bulk(TInt /*aOp*/, const RPointerArray<CUiItem>& /*aItems*/) {}
     };
 
 enum TUiStrings { EStrRecent = 0, EStrSuggest, EStrChips };

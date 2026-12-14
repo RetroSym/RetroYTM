@@ -15,6 +15,8 @@
 #include "app.hrh"
 
 const TInt KFramePeriodUs = 16667;     // 60 Hz
+_LIT(KSelAll, "Select all");
+_LIT(KSelNone, "Select none");
 const TInt KStatPeriodUs = 2000000;    // frame stats every 2 s while animating
 
 // ------------------------------------------------------------------ life
@@ -157,6 +159,7 @@ void CUiView::Back()
         else OpenPlayer(EFalse);
         return;
         }
+    if (TopPage()->LeaveSelect()) return;      // Back first leaves select mode
     if (iStack.Count())
         {
         CUiPage* p = iStack[iStack.Count() - 1];
@@ -324,6 +327,10 @@ void CUiView::DoAction(const TUiAction& a)
                 }
             TopPage()->Rebuild();
             }
+        break;
+    case EActSelect:
+    case EActBulk:
+        if (!iPlayerOpen) TopPage()->HandleAction(a);   // the select mode top bar
         break;
     case EActShelfMore:
         {
@@ -527,6 +534,20 @@ void CUiView::RenderTop()
     TInt w = W(), hh = U(56);
     p.Rect(0, 0, w, hh, KUiBg);
     CUiPage* pg = TopPage();
+    if (pg->Selecting())
+        {
+        // select mode: X, "3 selected", Select all / none
+        p.Icon(EIcClose, U(28), hh / 2, U(20), KUiFg);
+        TBuf<32> t;
+        t.Format(_L("%d selected"), pg->SelCount());
+        TInt px1 = SelPillX();
+        p.TextFit(U(56), hh / 2 - U(11), t, KUiFg, U(18), px1 - U(64), ETrue);
+        const TDesC& lab = pg->AllSelected() ? KSelNone() : KSelAll();
+        p.RRect(px1, U(11), w - U(12), hh - U(11), U(17), 0x5A5A5A);
+        p.RRect(px1 + 1, U(11) + 1, w - U(12) - 1, hh - U(11) - 1, U(17) - 1, KUiBg);
+        p.TextCentre((px1 + w - U(12)) / 2, hh / 2 - U(8), lab, KUiFg, U(13));
+        return;
+        }
     TInt x = U(16);
     if (iStack.Count())
         {
@@ -616,11 +637,25 @@ void CUiView::RenderBottom()
         }
     }
 
+// left edge of the Select all / none pill (select mode top bar)
+TInt CUiView::SelPillX()
+    {
+    CUiPage* pg = TopPage();
+    const TDesC& lab = pg->AllSelected() ? KSelNone() : KSelAll();
+    return W() - U(12) - (iFonts->Font(U(13), EFalse)->TextWidthInPixels(lab) + U(28));
+    }
+
 TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
     {
     a = TUiAction();
     TInt w = W(), hh = U(56);
     TInt x = aPt.iX, y = aPt.iY;
+    if (y < hh && TopPage()->Selecting())
+        {
+        if (x < U(56)) { a.iType = EActBack; a.iBox = TRect(0, 0, U(56), hh); }
+        else if (x >= SelPillX() - U(6)) { a.iType = EActSelect; a.iArg = 1; a.iBox = TRect(SelPillX(), U(11), w - U(12), hh - U(11)); }
+        return ETrue;
+        }
     if (y < hh)
         {
         CUiPage* pg = TopPage();
@@ -701,6 +736,7 @@ void CUiView::Render()
         p.Fit(*iToast, s13, W() - U(48), EFalse, t);
         TInt tw = p.Width(t, s13);
         TInt y = H() - U(160);
+        if (!iPlayerOpen && TopPage()->Selecting()) y -= U(64);    // above the select bar
         p.RRect((W() - tw) / 2 - U(14), y, (W() + tw) / 2 + U(14), y + U(34), U(17), 0x3A3A3A);
         p.Text((W() - tw) / 2, y + U(9), t, KUiFg, s13);
         }

@@ -242,6 +242,14 @@ TInt CService::Browse(const TDesC8& aId, const TDesC8& aParams)
     return Submit(j);
 }
 
+TInt CService::BrowseMore(const yt::Str& aCont, TBool aNew)
+{
+    NEWJOB(EReqBrowseMore);
+    j->iA = aCont;
+    j->iN = aNew ? 1 : 0;
+    return Submit(j);
+}
+
 TInt CService::Related(const TDesC8& aVideoId)
 {
     NEWJOB(EReqRelated);
@@ -366,6 +374,7 @@ void CService::SendJob(TJob* j)
     case EReqSearchMore: SendPart(j, yt::SearchMoreRequest(s, j->iA), 0); break;
     case EReqSuggest: SendPart(j, yt::SuggestRequest(s, j->iA), 0); break;
     case EReqBrowse: SendPart(j, yt::BrowseRequest(s, j->iA, j->iB), 0); break;
+    case EReqBrowseMore: SendPart(j, yt::BrowseMoreRequest(s, j->iA, j->iN != 0), 0); break;
     case EReqRelated:
         if (j->iStage == 0) SendPart(j, yt::NextRequest(s, j->iA, ""), 0);
         else SendPart(j, yt::BrowseRequest(s, j->iC), 0);
@@ -474,6 +483,16 @@ void CService::Deliver(TJob* j, TInt aPart, const yt::Str& aBody)
         Drop(j);
         if (!ok) { iObs.ServiceError(req, EReqBrowse, _L("Unreadable answer")); return; }
         iObs.PageReady(req, EReqBrowse, pg);
+        return; }
+    case EReqBrowseMore: {
+        yt::Vec<yt::Item> items;
+        yt::Str cont;
+        bool isNew = false;
+        TBool ok = yt::ParseBrowseMore(aBody, items, cont, isNew);
+        Drop(j);
+        if (!ok) { iObs.ServiceError(req, EReqBrowseMore, _L("Unreadable answer")); return; }
+        TBool nw = isNew;
+        iObs.PageMoreReady(req, items, cont, nw);
         return; }
     case EReqRelated: {
         if (j->iStage == 0) {

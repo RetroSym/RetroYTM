@@ -141,7 +141,7 @@
     "stEndpoint.playlistId),thumbnailOverlay.musicItemThumbnailOverlayRenderer.content.musicPla" \
     "yButtonRenderer.playNavigationEndpoint(watchEndpoint(videoId,playlistId),watchPlaylistEndp" \
     "oint.playlistId)),musicNavigationButtonRenderer(buttonText.runs.text,solid.leftStripeColor" \
-    ",clickCommand.browseEndpoint(browseId,params)))),musicPlaylistShelfRenderer(contents.music" \
+    ",clickCommand.browseEndpoint(browseId,params)))),musicPlaylistShelfRenderer(contents(music" \
     "ResponsiveListItemRenderer(flexColumns.musicResponsiveListItemFlexColumnRenderer.text.runs" \
     "(text,navigationEndpoint(browseEndpoint(browseId,browseEndpointContextSupportedConfigs.bro" \
     "wseEndpointContextMusicConfig.pageType),watchEndpoint(videoId,playlistId),watchPlaylistEnd" \
@@ -150,51 +150,78 @@
     "navigationEndpoint(browseEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEnd" \
     "pointContextMusicConfig.pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint." \
     "playlistId),overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.play" \
-    "NavigationEndpoint(watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId))))," \
-    "twoColumnBrowseResultsRenderer(tabs.tabRenderer.content.sectionListRenderer.contents.music" \
-    "ResponsiveHeaderRenderer(title.runs.text,straplineTextOne.runs.text,subtitle.runs.text,sec" \
-    "ondSubtitle.runs.text,thumbnail.musicThumbnailRenderer.thumbnail.thumbnails(url,width),but" \
-    "tons.musicPlayButtonRenderer.playNavigationEndpoint(watchEndpoint(videoId,playlistId),watc" \
-    "hPlaylistEndpoint.playlistId)),secondaryContents.sectionListRenderer.contents(musicShelfRe" \
-    "nderer(title.runs.text,contents.musicResponsiveListItemRenderer(flexColumns.musicResponsiv" \
-    "eListItemFlexColumnRenderer.text.runs(text,navigationEndpoint(browseEndpoint(browseId,brow" \
-    "seEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint" \
-    "(videoId,playlistId),watchPlaylistEndpoint.playlistId)),fixedColumns.musicResponsiveListIt" \
-    "emFixedColumnRenderer.text.runs.text,playlistItemData.videoId,thumbnail.musicThumbnailRend" \
-    "erer.thumbnail.thumbnails(url,width),navigationEndpoint(browseEndpoint(browseId,browseEndp" \
-    "ointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(video" \
-    "Id,playlistId),watchPlaylistEndpoint.playlistId),overlay.musicItemThumbnailOverlayRenderer" \
-    ".content.musicPlayButtonRenderer.playNavigationEndpoint(watchEndpoint(videoId,playlistId)," \
-    "watchPlaylistEndpoint.playlistId)),continuations.nextContinuationData.continuation),musicP" \
-    "laylistShelfRenderer(contents.musicResponsiveListItemRenderer(flexColumns.musicResponsiveL" \
-    "istItemFlexColumnRenderer.text.runs(text,navigationEndpoint(browseEndpoint(browseId,browse" \
-    "EndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(v" \
-    "ideoId,playlistId),watchPlaylistEndpoint.playlistId)),fixedColumns.musicResponsiveListItem" \
-    "FixedColumnRenderer.text.runs.text,playlistItemData.videoId,thumbnail.musicThumbnailRender" \
-    "er.thumbnail.thumbnails(url,width),navigationEndpoint(browseEndpoint(browseId,browseEndpoi" \
-    "ntContextSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(videoId" \
-    ",playlistId),watchPlaylistEndpoint.playlistId),overlay.musicItemThumbnailOverlayRenderer.c" \
-    "ontent.musicPlayButtonRenderer.playNavigationEndpoint(watchEndpoint(videoId,playlistId),wa" \
-    "tchPlaylistEndpoint.playlistId)),continuations.nextContinuationData.continuation))),sectio" \
-    "nListRenderer.contents(musicCarouselShelfRenderer(header.musicCarouselShelfBasicHeaderRend" \
-    "erer(title.runs.text,strapline.runs.text),contents(musicTwoRowItemRenderer(title.runs(text" \
+    "NavigationEndpoint(watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),co" \
+    "ntinuationItemRenderer.continuationEndpoint.continuationCommand.token),continuations.nextC" \
+    "ontinuationData.continuation)),twoColumnBrowseResultsRenderer(tabs.tabRenderer.content.sec" \
+    "tionListRenderer.contents.musicResponsiveHeaderRenderer(title.runs.text,straplineTextOne.r" \
+    "uns.text,subtitle.runs.text,secondSubtitle.runs.text,thumbnail.musicThumbnailRenderer.thum" \
+    "bnail.thumbnails(url,width),buttons.musicPlayButtonRenderer.playNavigationEndpoint(watchEn" \
+    "dpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),secondaryContents.sectionLis" \
+    "tRenderer.contents(musicShelfRenderer(title.runs.text,contents.musicResponsiveListItemRend" \
+    "erer(flexColumns.musicResponsiveListItemFlexColumnRenderer.text.runs(text,navigationEndpoi" \
+    "nt(browseEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEndpointContextMusi" \
+    "cConfig.pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),fix" \
+    "edColumns.musicResponsiveListItemFixedColumnRenderer.text.runs.text,playlistItemData.video" \
+    "Id,thumbnail.musicThumbnailRenderer.thumbnail.thumbnails(url,width),navigationEndpoint(bro" \
+    "wseEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfi" \
+    "g.pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId),overlay.mu" \
+    "sicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint(wat" \
+    "chEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),continuations.nextContin" \
+    "uationData.continuation),musicPlaylistShelfRenderer(contents(musicResponsiveListItemRender" \
+    "er(flexColumns.musicResponsiveListItemFlexColumnRenderer.text.runs(text,navigationEndpoint" \
+    "(browseEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEndpointContextMusicC" \
+    "onfig.pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),fixed" \
+    "Columns.musicResponsiveListItemFixedColumnRenderer.text.runs.text,playlistItemData.videoId" \
+    ",thumbnail.musicThumbnailRenderer.thumbnail.thumbnails(url,width),navigationEndpoint(brows" \
+    "eEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig." \
+    "pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId),overlay.musi" \
+    "cItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint(watch" \
+    "Endpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),continuationItemRenderer.c" \
+    "ontinuationEndpoint.continuationCommand.token),continuations.nextContinuationData.continua" \
+    "tion))),sectionListRenderer.contents(musicCarouselShelfRenderer(header.musicCarouselShelfB" \
+    "asicHeaderRenderer(title.runs.text,strapline.runs.text),contents(musicTwoRowItemRenderer(t" \
+    "itle.runs(text,navigationEndpoint(browseEndpoint(browseId,browseEndpointContextSupportedCo" \
+    "nfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(videoId,playlistId),watchPl" \
+    "aylistEndpoint.playlistId)),subtitle.runs.text,thumbnailRenderer.musicThumbnailRenderer.th" \
+    "umbnail.thumbnails(url,width),navigationEndpoint(browseEndpoint(browseId,browseEndpointCon" \
+    "textSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(videoId,play" \
+    "listId),watchPlaylistEndpoint.playlistId),thumbnailOverlay.musicItemThumbnailOverlayRender" \
+    "er.content.musicPlayButtonRenderer.playNavigationEndpoint(watchEndpoint(videoId,playlistId" \
+    "),watchPlaylistEndpoint.playlistId)),musicResponsiveListItemRenderer(flexColumns.musicResp" \
+    "onsiveListItemFlexColumnRenderer.text.runs(text,navigationEndpoint(browseEndpoint(browseId" \
+    ",browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEnd" \
+    "point(videoId,playlistId),watchPlaylistEndpoint.playlistId)),fixedColumns.musicResponsiveL" \
+    "istItemFixedColumnRenderer.text.runs.text,playlistItemData.videoId,thumbnail.musicThumbnai" \
+    "lRenderer.thumbnail.thumbnails(url,width),navigationEndpoint(browseEndpoint(browseId,brows" \
+    "eEndpointContextSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(" \
+    "videoId,playlistId),watchPlaylistEndpoint.playlistId),overlay.musicItemThumbnailOverlayRen" \
+    "derer.content.musicPlayButtonRenderer.playNavigationEndpoint(watchEndpoint(videoId,playlis" \
+    "tId),watchPlaylistEndpoint.playlistId))))))"
+
+// playlist continuation pages (old ctoken and new continuationItemRenderer forms); native only
+#define YT_BROWSE_MORE \
+    "continuationContents.musicPlaylistShelfContinuation(contents(musicResponsiveListItemRender" \
+    "er(flexColumns.musicResponsiveListItemFlexColumnRenderer.text.runs(text,navigationEndpoint" \
+    "(browseEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEndpointContextMusicC" \
+    "onfig.pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),fixed" \
+    "Columns.musicResponsiveListItemFixedColumnRenderer.text.runs.text,playlistItemData.videoId" \
+    ",thumbnail.musicThumbnailRenderer.thumbnail.thumbnails(url,width),navigationEndpoint(brows" \
+    "eEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEndpointContextMusicConfig." \
+    "pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId),overlay.musi" \
+    "cItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavigationEndpoint(watch" \
+    "Endpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),continuationItemRenderer.c" \
+    "ontinuationEndpoint.continuationCommand.token),continuations.nextContinuationData.continua" \
+    "tion),onResponseReceivedActions.appendContinuationItemsAction.continuationItems(musicRespo" \
+    "nsiveListItemRenderer(flexColumns.musicResponsiveListItemFlexColumnRenderer.text.runs(text" \
     ",navigationEndpoint(browseEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEn" \
     "dpointContextMusicConfig.pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint" \
-    ".playlistId)),subtitle.runs.text,thumbnailRenderer.musicThumbnailRenderer.thumbnail.thumbn" \
-    "ails(url,width),navigationEndpoint(browseEndpoint(browseId,browseEndpointContextSupportedC" \
-    "onfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(videoId,playlistId),watchP" \
-    "laylistEndpoint.playlistId),thumbnailOverlay.musicItemThumbnailOverlayRenderer.content.mus" \
-    "icPlayButtonRenderer.playNavigationEndpoint(watchEndpoint(videoId,playlistId),watchPlaylis" \
-    "tEndpoint.playlistId)),musicResponsiveListItemRenderer(flexColumns.musicResponsiveListItem" \
-    "FlexColumnRenderer.text.runs(text,navigationEndpoint(browseEndpoint(browseId,browseEndpoin" \
-    "tContextSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(videoId," \
-    "playlistId),watchPlaylistEndpoint.playlistId)),fixedColumns.musicResponsiveListItemFixedCo" \
-    "lumnRenderer.text.runs.text,playlistItemData.videoId,thumbnail.musicThumbnailRenderer.thum" \
-    "bnail.thumbnails(url,width),navigationEndpoint(browseEndpoint(browseId,browseEndpointConte" \
-    "xtSupportedConfigs.browseEndpointContextMusicConfig.pageType),watchEndpoint(videoId,playli" \
-    "stId),watchPlaylistEndpoint.playlistId),overlay.musicItemThumbnailOverlayRenderer.content." \
-    "musicPlayButtonRenderer.playNavigationEndpoint(watchEndpoint(videoId,playlistId),watchPlay" \
-    "listEndpoint.playlistId))))))"
+    ".playlistId)),fixedColumns.musicResponsiveListItemFixedColumnRenderer.text.runs.text,playl" \
+    "istItemData.videoId,thumbnail.musicThumbnailRenderer.thumbnail.thumbnails(url,width),navig" \
+    "ationEndpoint(browseEndpoint(browseId,browseEndpointContextSupportedConfigs.browseEndpoint" \
+    "ContextMusicConfig.pageType),watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playl" \
+    "istId),overlay.musicItemThumbnailOverlayRenderer.content.musicPlayButtonRenderer.playNavig" \
+    "ationEndpoint(watchEndpoint(videoId,playlistId),watchPlaylistEndpoint.playlistId)),continu" \
+    "ationItemRenderer.continuationEndpoint.continuationCommand.token)"
 
 #define YT_NEXT \
     "contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRe" \

@@ -39,6 +39,39 @@ int main() {
     }
     CHECK(!ParseSearch("not json", items, cont));
 
+    // --- playlist continuation pages (both answer forms) + multi-id playlist add
+    {
+        Str rli = "{\"musicResponsiveListItemRenderer\":{\"flexColumns\":["
+            "{\"musicResponsiveListItemFlexColumnRenderer\":{\"text\":{\"runs\":[{\"text\":\"S2\","
+            "\"navigationEndpoint\":{\"watchEndpoint\":{\"videoId\":\"v2\"}}}]}}}],"
+            "\"playlistItemData\":{\"videoId\":\"v2\"}}}";
+        Str ci = "{\"continuationItemRenderer\":{\"continuationEndpoint\":{\"continuationCommand\":{\"token\":\"NEWTOK\"}}}}";
+        Vec<Item> mi; Str mc; bool nw = true;
+        CHECK(ParseBrowseMore("{\"continuationContents\":{\"musicPlaylistShelfContinuation\":{\"contents\":[" + rli +
+                              "],\"continuations\":[{\"nextContinuationData\":{\"continuation\":\"OLDTOK\"}}]}}}", mi, mc, nw));
+        CHECK(mi.size() == 1); CHECK_EQ(mc, "OLDTOK"); CHECK(!nw);
+        CHECK(ParseBrowseMore("{\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"continuationItems\":[" +
+                              rli + "," + ci + "]}}]}", mi, mc, nw));
+        CHECK(mi.size() == 1); CHECK_EQ(mc, "NEWTOK"); CHECK(nw);
+        CHECK(ParseBrowseMore("{\"onResponseReceivedActions\":[{\"appendContinuationItemsAction\":{\"continuationItems\":[" +
+                              rli + "]}}]}", mi, mc, nw));
+        CHECK(mi.size() == 1); CHECK_EQ(mc, ""); CHECK(!nw);
+        Page pg;
+        CHECK(ParseBrowse("{\"contents\":{\"twoColumnBrowseResultsRenderer\":{\"secondaryContents\":{\"sectionListRenderer\":"
+                          "{\"contents\":[{\"musicPlaylistShelfRenderer\":{\"contents\":[" + rli + "," + ci + "]}}]}}}}}", pg));
+        CHECK(pg.shelves.size() == 1);
+        if (pg.shelves.size() == 1) { CHECK(pg.shelves[0].items.size() == 1); CHECK_EQ(pg.shelves[0].cont, "NEWTOK"); CHECK(pg.shelves[0].contNew); }
+        Session ss;
+        Request rq = BrowseMoreRequest(ss, "NEWTOK", true);
+        CHECK(rq.body.find("\"continuation\":\"NEWTOK\"") != Str::npos);
+        rq = BrowseMoreRequest(ss, "OLDTOK", false);
+        CHECK(rq.url.find("ctoken=OLDTOK") != Str::npos);
+        rq = PlaylistAddRequest(ss, "VLPL1", "a1,b2");
+        CHECK(rq.body.find("\"addedVideoId\":\"a1\"},{\"action\":\"ACTION_ADD_VIDEO\",\"addedVideoId\":\"b2\"") != Str::npos);
+        rq = PlaylistCreateRequest(ss, "T", "a1,b2");
+        CHECK(rq.body.find("\"videoIds\":[\"a1\",\"b2\"]") != Str::npos);
+    }
+
     // --- player parse
     PlayerInfo p;
     CHECK(ParsePlayer("{\"playabilityStatus\":{\"status\":\"OK\"},\"streamingData\":{\"adaptiveFormats\":["

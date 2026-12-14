@@ -1,4 +1,4 @@
-# RetroYTM native 0.2.2: phone test list
+# RetroYTM native 0.2.15: phone test list
 
 Install `dist/RetroYTMn.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
@@ -13,6 +13,28 @@ Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: 
 - [ ] Settings > Start on: Home / On this phone.
 - [ ] Local songs: long list fast scroll (drag the right-edge bar, a letter shows), next song on its own,
       screen off / locked keeps playing, volume rocker. Exit and restart: last song is there, paused, same position.
+
+## 0.2.15: sort chips and multi-select on track lists
+Pages: Library > Liked music (account), album / playlist pages, Liked songs, History, Downloads, Kept on the phone,
+On this phone > All songs / an artist / an album / a folder / recent. Not on lists of albums / playlists.
+- [ ] Card header (green tint, art or heart, title, "N songs", Play + Shuffle) on list pages; detail pages keep the big art.
+- [ ] Sort chips under the header: Recently liked (Default on non-like lists) / Oldest / Title / Artist / Album / Time.
+      One tap sorts, the active chip is green; swipe the row sideways for the rest. Play / Shuffle / tapping a song
+      follow the shown order. The choice is kept after a restart (one for likes, one for other lists).
+- [ ] Liked music: "Loading your likes... N" while it pages through the account, then the list. Log:
+      `detail page: ... more 1`, `detail more: +N songs ...`, `liked order: N items first=<title> last=<title>`.
+      Recently liked must start with your newest likes (e.g. Skyfall), Oldest with the old ones (Kabhi Aar Kabhi Paar).
+      Long playlists show "Load more" at the end (Title/Artist/... sorts on Liked music too, until all are loaded).
+- [ ] Title / Artist / Album / Time on ~2000 local songs: log `sort N: M songs in X ms` (want < 300 ms).
+- [ ] Long press a song (~0.6 s, no lift needed) or tap Select: select mode. Top bar: X, "N selected", Select all /
+      Select none. Rows get circles; tapping a row toggles it (no playback). Scrolling still works. Back key / X leave.
+- [ ] Floating bar above the mini player: "+ Queue" adds the selected songs to the queue, "+ Playlist" opens the
+      playlist chooser and adds them all in one go (new playlist: made with all of them), "Download N" starts the
+      downloads: toast "Downloading N songs to <folder>" (or "to app storage"); local files and songs already
+      downloaded are skipped. Select mode ends after an action.
+- [ ] Download all (pill under the chips): same for every song of the list in the shown order.
+- [ ] Downloaded songs show a small green download mark before the artist line (grey while queued / loading).
+- [ ] Scrolling a long list in select mode stays smooth (frame stats in the log as before).
 
 ## Start / feeds
 - [ ] Starts on Home (no scroll test). Home loads (skeleton rows, then shelves), thumbnails fill in.

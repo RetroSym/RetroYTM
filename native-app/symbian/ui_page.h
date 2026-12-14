@@ -22,11 +22,16 @@ enum TUiLibKey
     };
 const TInt KSetBench = 100;
 const TInt KSetExit = 101;
+const TInt KListKeyLiked = 1;      // list page key of the phone's Liked songs (real_model EKeyLiked)
+const TInt KBulkAll = 100;         // EActBulk arg: download the whole list
+
+// track list sort chips
+enum TUiSort { ESortRecent = 0, ESortOldest, ESortTitle, ESortArtist, ESortAlbum, ESortTime, ESortCount };
 
 enum TUiBlockKind
     {
     EBTitle = 0, EBStrap, EBText, EBError, EBItem, EBRow, EBChips, EBRecent, EBMore, EBSkel,
-    EBLib, EBMoods, EBHeader, EBListHead, EBGap
+    EBLib, EBMoods, EBHeader, EBListHead, EBGap, EBActions
     };
 
 class TUiBlock
@@ -43,8 +48,8 @@ public:
     const TDesC* iText;
     const TDesC* iText2;
     TInt iIcon;
-    TInt iAct;                              // lib / setting rows: action type
-    TInt iArg;
+    TInt iAct;                              // lib / setting rows: action type; songs: 1 = selectable row
+    TInt iArg;                              // selectable rows: index in the source list (selection)
     CUiStrip* iStrip;                       // rows, chips (owned by the page)
     };
 
@@ -68,6 +73,11 @@ public:
     void Rebuild();
     // actions a page handles itself (chips, retry, play all); EFalse = view's
     TBool HandleAction(const TUiAction& aAct);
+    // multi-select on track lists (the view draws the top bar from these)
+    TBool Selecting() const { return iSelect; }
+    TInt SelCount() const { return iSelN; }
+    TBool AllSelected() const { return iSelect && iSelN > 0 && iSelN >= iSorted.Count(); }
+    TBool LeaveSelect();                     // ETrue when it was in select mode
 
     // CUiScreen
     void Draw(TUiPainter& aP, const TRect& aArea);
@@ -108,7 +118,24 @@ private:
     void ModelRowsL();
     void StringRowsL(TInt aWhich, TInt aMax);
     void DrawBlock(TUiPainter& aP, const TUiBlock& aB);
-    void DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh);
+    void DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt aSel = -1);
+    // sort + select
+    TBool LikedPage() const;
+    const TDesC& SortName(TInt i) const;
+    TBool SortBlocksL(const RPointerArray<CUiItem>& aSrc);   // EFalse: rows wait (loading all likes)
+    void PrepareSortL(const RPointerArray<CUiItem>& aSrc);
+    void SortL(const RPointerArray<CUiItem>& aSrc);
+    void SongRowsL();
+    void ActPill(TInt aI, TInt& aX1, TInt& aX2);
+    const TDesC& ActName(TInt aI) const;
+    TRect SelBar() const;
+    void SelZones(TInt& aQ2, TInt& aP2, TInt& aD1);
+    void DrawSelBar(TUiPainter& aP);
+    void SetSelect(TBool aOn);
+    void ToggleRow(TInt aSrc);
+    void SelectAll(TBool aOn);
+    void BulkAction(TInt aOp);
+    void DrawCardHead(TUiPainter& aP, const TUiBlock& aB);
     void DrawRoundBtn(TUiPainter& aP, TInt cx, TInt cy, TInt aSize, TInt aIcon, TBool aFilled);
     TInt BlockAt(TInt aContentY) const;
     TBool HitTest(const TPoint& aPt, TUiAction& aAct);
@@ -132,6 +159,23 @@ private:
     RPointerArray<CUiStrip> iStrips;
     RPointerArray<HBufC> iTexts;
     RArray<TInt> iChipX;            // chip edges (strip coordinates)
+    // sort + multi-select (track lists)
+    TBool iSortable;                // this build shows the sort chips (songs list)
+    TBool iSortChips;               // the chips strip is the sort row
+    TBool iSortLoaded;
+    TInt iSort;                     // TUiSort
+    TBool iYtLiked;                 // Liked music (VLLM): the account sends the oldest likes first
+    RPointerArray<CUiItem> iSorted; // the songs in view order: pointers into iOwn / a model shelf (NOT owned)
+    RArray<TInt> iOrder;            // iSorted[k] = source[iOrder[k]]
+    const RPointerArray<CUiItem>* iSortSrc;   // what iOrder was made from (compared only)
+    const CUiItem* iSortFirst;
+    const CUiItem* iSortLast;       // source[iSortSrcN - 1] then (a grown list keeps its start)
+    TInt iSortSrcN;
+    TInt iSortDone;                 // iSort of iOrder (-1 none)
+    TInt iLoggedN;                  // liked order logged for this many songs
+    TBool iSelect;
+    RArray<TInt> iSel;              // per source index: 1 = selected
+    TInt iSelN;
     TInt iTotal;
     TBool iBuilt;
     TBool iActive;

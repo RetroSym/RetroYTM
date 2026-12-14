@@ -7,6 +7,10 @@
 const TInt KTileH = 256;
 const TInt KTileSlots = 18;       // 18 x 256 px = 4608 px of content kept painted
 const TInt KMaxRowItems = 20;
+const TInt KMaxLikes = 2000;      // Liked music: load at most this many before a time sort
+const TUint32 KUiGreen = 0x3DDC97;
+const TUint32 KUiCardTint = 0x1F3D33;
+const TUint32 KUiSelTint = 0x173326;
 
 _LIT(KSep, " \x2022 ");
 
@@ -54,13 +58,14 @@ CUiPage* CUiPage::NewL(CUiView& aView, TInt aType, const CUiItem* aItem, const T
     }
 
 CUiPage::CUiPage(CUiView& aView, TInt aType)
-    : CUiScreen(aView), iType(aType), iFeed(-1)
+    : CUiScreen(aView), iType(aType), iFeed(-1), iSortDone(-1), iLoggedN(-1)
     {
     }
 
 void CUiPage::ConstructL(const CUiItem* aItem, const TDesC* aTitle)
     {
     if (aItem) iItem = aItem->CloneL();
+    iYtLiked = iItem && *iItem->iId == _L8("VLLM");
     if (aTitle) iTitle = aTitle->AllocL();
     else if (iItem) iTitle = iItem->iTitle->AllocL();
     iTiles = CUiTiles::NewL(iView.W(), KTileH, KTileSlots, iView.Mode(), iView.Fonts(), *this);
@@ -81,6 +86,9 @@ CUiPage::~CUiPage()
     iStrips.Close();
     iTexts.Close();
     iChipX.Close();
+    iSorted.Close();                 // pointers only: the items belong to iOwn / the model
+    iOrder.Close();
+    iSel.Close();
     iOwn.ResetAndDestroy();
     delete iTiles;
     delete iItem;
@@ -93,6 +101,7 @@ CUiPage::~CUiPage()
 void CUiPage::ResetItems()
     {
     ClearBlocks();
+    iSortSrc = NULL;                 // new items: order and selection are made again
     iOwn.ResetAndDestroy();
     }
 
@@ -152,6 +161,9 @@ void CUiPage::ClearBlocks()
     iStrips.ResetAndDestroy();
     iTexts.ResetAndDestroy();
     iChipX.Reset();
+    iSorted.Reset();                 // may point into shelves the model is replacing
+    iSortable = EFalse;
+    iSortChips = EFalse;
     iDragStrip = NULL;
     iFlingStrip = NULL;
     iPress.iType = EActNone;
@@ -242,6 +254,7 @@ void CUiPage::RowL(const CUiShelf* aShelf)
 
 TInt CUiPage::ChipCount() const
     {
+    if (iSortChips) return ESortCount;
     if (!iHomeChips) return KFilters;
     const RPointerArray<HBufC>* s = NULL;
     iView.Model().Strings(EStrChips, s);
@@ -250,6 +263,7 @@ TInt CUiPage::ChipCount() const
 
 const TDesC& CUiPage::ChipName(TInt i) const
     {
+    if (iSortChips) return SortName(i);
     if (!iHomeChips) return FilterName(i);
     const RPointerArray<HBufC>* s = NULL;
     iView.Model().Strings(EStrChips, s);
@@ -259,6 +273,7 @@ const TDesC& CUiPage::ChipName(TInt i) const
 
 TInt CUiPage::ChipOn() const
     {
+    if (iSortChips) return iSort;
     if (!iHomeChips) return iFilter;
     const RPointerArray<HBufC>* s = NULL;
     return iView.Model().Strings(EStrChips, s);
@@ -303,18 +318,19 @@ void CUiPage::ModelRowsL()
 
 void CUiPage::ChipsL()
     {
-    CFont* f = iView.Fonts().Font(iView.U(13), EFalse);
+    // sort pills are measured bold (the chosen one is drawn bold)
+    CFont* f = iView.Fonts().Font(iView.U(13), iSortChips);
     TInt x = iView.U(16);
     iChipX.AppendL(x);
     TInt n = ChipCount();
     for (TInt i = 0; i < n; i++)
         {
-        x += f->TextWidthInPixels(ChipName(i)) + iView.U(24);
+        x += f->TextWidthInPixels(ChipName(i)) + iView.U(iSortChips ? 28 : 24);
         iChipX.AppendL(x);            // end of chip i; next starts 8 px later
         x += iView.U(8);
         }
     TInt w = x - iView.U(8) + iView.U(16);
-    TInt h = iView.U(50);
+    TInt h = iView.U(iSortChips ? 46 : 50);
     CUiStrip* s = new (ELeave) CUiStrip(iBlocks.Count(), w, h);
     CleanupStack::PushL(s);
     iStrips.AppendL(s);
@@ -352,6 +368,9 @@ void CUiPage::FeedBlocksL(TInt aFeed, TBool aDetail)
     StatusBlocksL(state, aFeed);
     if (state != ELoadOk || !shelves) return;
     TBool first = ETrue;
+    // album / playlist pages: the first song list gets the sort chips and select mode
+    TBool sortable = aDetail && iType == EPageDetail && iItem &&
+                     (iItem->iKind == EKindAlbum || iItem->iKind == EKindPlaylist);
     for (TInt s = 0; s < shelves->Count(); s++)
         {
         const CUiShelf* sh = (*shelves)[s];
@@ -376,7 +395,17 @@ void CUiPage::FeedBlocksL(TInt aFeed, TBool aDetail)
             if (!items[k]->IsTrack()) { songsOnly = EFalse; break; }
         if (sh->iStyle == EShelfList || (songsOnly && sh->iStyle != EShelfRow))
             {
-            if (aDetail)
+            if (aDetail && sortable && songsOnly)
+                {
+                sortable = EFalse;             // one sorted list per page
+                if (sh->iTitle->Length() && !first) AddL(EBTitle, iView.U(46)).iText = sh->iTitle;
+                if (SortBlocksL(items))
+                    {
+                    PrepareSortL(items);
+                    SongRowsL();
+                    }
+                }
+            else if (aDetail)
                 {
                 if (sh->iTitle->Length() && !first) AddL(EBTitle, iView.U(46)).iText = sh->iTitle;
                 for (TInt k = 0; k < n; k++)
@@ -491,16 +520,35 @@ void CUiPage::BuildL()
         break;
         }
     case EPageDetail:
+        {
         AddL(EBHeader, iView.U(236));
         FeedBlocksL(EFeedDetail, ETrue);
+        // long playlists come in pages
+        MUiModel& m = iView.Model();
+        const RPointerArray<CUiShelf>* sh = NULL;
+        TBool waiting = iYtLiked && (iSort == ESortRecent || iSort == ESortOldest) && iSortLoaded;
+        if (m.Feed(EFeedDetail, sh) == ELoadOk && !waiting && (m.CanMore(EFeedDetail) || m.MoreBusy(EFeedDetail)))
+            AddL(EBMore, iView.U(64));
         break;
+        }
     case EPageList:
         {
-        TUiBlock& h = AddL(EBListHead, iView.U(72));
+        TBool songs = iOwn.Count() > 0 && iOwn[0]->IsTrack();
+        TUiBlock& h = AddL(EBListHead, iView.U(songs ? 116 : 72));
+        h.iArg = songs ? 1 : 0;             // 1: the card header
         h.iText = iTitle;
         if (iSub) h.iText2 = iSub;
         else if (iOwn.Count() == 0 || iOwn[0]->IsTrack()) { Songs(iOwn.Count(), b); h.iText2 = TextL(b); }
         if (iOwn.Count() == 0) AddL(EBText, iView.U(60)).iText = iEmpty ? iEmpty : TextL(_L("Nothing here yet."));
+        if (songs)
+            {
+            if (SortBlocksL(iOwn))
+                {
+                PrepareSortL(iOwn);
+                SongRowsL();
+                }
+            break;
+            }
         for (TInt k = 0; k < iOwn.Count(); k++)
             {
             TUiBlock& r = AddL(EBItem, iView.U(60));
@@ -513,8 +561,318 @@ void CUiPage::BuildL()
         }
     }
 
+// ------------------------------------------------------------------ sort + select (track lists)
+TBool CUiPage::LikedPage() const
+    {
+    return iYtLiked || (iType == EPageList && iKey == KListKeyLiked);
+    }
+
+const TDesC& CUiPage::SortName(TInt i) const
+    {
+    _LIT(KRecent, "Recently liked"); _LIT(KDefault, "Default"); _LIT(KOldest, "Oldest");
+    _LIT(KTitle, "Title"); _LIT(KArtist, "Artist"); _LIT(KAlbum, "Album"); _LIT(KTime, "Time");
+    switch (i)
+        {
+        case ESortRecent: return LikedPage() ? KRecent() : KDefault();
+        case ESortOldest: return KOldest;
+        case ESortTitle: return KTitle;
+        case ESortArtist: return KArtist;
+        case ESortAlbum: return KAlbum;
+        default: return KTime;
+        }
+    }
+
+const TDesC& CUiPage::ActName(TInt aI) const
+    {
+    _LIT(KSelect, "Select"); _LIT(KDone, "Done"); _LIT(KDlAll, "Download all");
+    if (aI == 0) return iSelect ? KDone() : KSelect();
+    return KDlAll;
+    }
+
+// the outline pills under the sort chips (Select, Download all)
+void CUiPage::ActPill(TInt aI, TInt& aX1, TInt& aX2)
+    {
+    CFont* f = iView.Fonts().Font(iView.U(13), EFalse);
+    TInt x = iView.U(16);
+    for (TInt j = 0; j <= aI; j++)
+        {
+        TInt pw = f->TextWidthInPixels(ActName(j)) + iView.U(28);
+        if (j == aI) { aX1 = x; aX2 = x + pw; return; }
+        x += pw + iView.U(8);
+        }
+    }
+
+// sort chips + action pills; EFalse when the rows must wait (Liked music still loading)
+TBool CUiPage::SortBlocksL(const RPointerArray<CUiItem>& aSrc)
+    {
+    if (!iSortLoaded)
+        {
+        iSort = iView.Model().Setting(LikedPage() ? ESetSortLiked : ESetSortOther);
+        if (iSort < 0 || iSort >= ESortCount) iSort = ESortRecent;
+        iSortLoaded = ETrue;
+        }
+    iSortable = ETrue;
+    iSortChips = ETrue;
+    ChipsL();
+    AddL(EBActions, iView.U(46));
+    if (!iYtLiked) return ETrue;
+    // the account sends Liked music oldest first, in pages: a time order needs all of it
+    MUiModel& m = iView.Model();
+    TInt n = aSrc.Count();
+    TBool more = n < KMaxLikes && (m.CanMore(EFeedDetail) || m.MoreBusy(EFeedDetail));
+    if (more && (iSort == ESortRecent || iSort == ESortOldest))
+        {
+        if (m.CanMore(EFeedDetail)) m.More(EFeedDetail);
+        TBuf<48> t;
+        t.Format(_L("Loading your likes... %d"), n);
+        AddL(EBText, iView.U(60)).iText = TextL(t);
+        return EFalse;
+        }
+    if (!more && n != iLoggedN && n > 0)
+        {
+        iLoggedN = n;
+        TPtrC f = aSrc[0]->iTitle->Left(40), l = aSrc[n - 1]->iTitle->Left(40);
+        UiLog(_L("liked order: %d items first=%S last=%S"), n, &f, &l);
+        }
+    return ETrue;
+    }
+
+static const TDesC& ArtistOf(const CUiItem* aIt)
+    {
+    return aIt->iArtist->Length() ? *aIt->iArtist : *aIt->iSub;
+    }
+
+static TInt SortCmp(TInt aSort, const CUiItem* a, const CUiItem* b)
+    {
+    switch (aSort)
+        {
+        case ESortTitle: return a->iTitle->CompareF(*b->iTitle);
+        case ESortArtist: return ArtistOf(a).CompareF(ArtistOf(b));
+        case ESortAlbum:
+            {
+            // songs without an album go last
+            TBool ea = a->iAlbum->Length() == 0, eb = b->iAlbum->Length() == 0;
+            if (ea != eb) return ea ? 1 : -1;
+            return a->iAlbum->CompareF(*b->iAlbum);
+            }
+        default: return a->iDurSecs - b->iDurSecs;
+        }
+    }
+
+// iOrder for iSort: a stable merge sort (insertion sort on runs of 8, then merges)
+void CUiPage::SortL(const RPointerArray<CUiItem>& aSrc)
+    {
+    TInt n = aSrc.Count();
+    iOrder.Reset();
+    iOrder.ReserveL(n);
+    TBool reverse = (iSort == ESortRecent && iYtLiked) || (iSort == ESortOldest && !iYtLiked);
+    for (TInt k = 0; k < n; k++) iOrder.AppendL(reverse ? n - 1 - k : k);
+    if (iSort == ESortRecent || iSort == ESortOldest || n < 2) return;
+    TInt64 t0 = UiNowUs();
+    TInt* a = &iOrder[0];
+    TInt* tmp = (TInt*)User::AllocL(n * sizeof(TInt));
+    const TInt KRun = 8;
+    for (TInt r = 0; r < n; r += KRun)
+        {
+        TInt e = Min(n, r + KRun);
+        for (TInt i = r + 1; i < e; i++)
+            {
+            TInt v = a[i], j = i;
+            while (j > r && SortCmp(iSort, aSrc[a[j - 1]], aSrc[v]) > 0) { a[j] = a[j - 1]; j--; }
+            a[j] = v;
+            }
+        }
+    TInt* src = a;
+    TInt* dst = tmp;
+    for (TInt w = KRun; w < n; w *= 2)
+        {
+        for (TInt lo = 0; lo < n; lo += 2 * w)
+            {
+            TInt mid = Min(n, lo + w), hi = Min(n, lo + 2 * w);
+            TInt i = lo, j = mid, k = lo;
+            // already in order: copy (early exit for sorted input)
+            if (mid < hi && SortCmp(iSort, aSrc[src[mid - 1]], aSrc[src[mid]]) <= 0)
+                {
+                Mem::Copy(dst + lo, src + lo, (hi - lo) * sizeof(TInt));
+                continue;
+                }
+            while (i < mid && j < hi)
+                dst[k++] = SortCmp(iSort, aSrc[src[j]], aSrc[src[i]]) < 0 ? src[j++] : src[i++];
+            while (i < mid) dst[k++] = src[i++];
+            while (j < hi) dst[k++] = src[j++];
+            }
+        TInt* t = src; src = dst; dst = t;
+        }
+    if (src != a) Mem::Copy(a, src, n * sizeof(TInt));
+    User::Free(tmp);
+    UiLog(_L("sort %d: %d songs in %d ms"), iSort, n, (TInt)((UiNowUs() - t0) / 1000));
+    }
+
+// iSorted (view order) from aSrc; the order is made again only when something changed
+void CUiPage::PrepareSortL(const RPointerArray<CUiItem>& aSrc)
+    {
+    TInt n = aSrc.Count();
+    const CUiItem* first = n ? aSrc[0] : NULL;
+    // same list, maybe grown at the end (Liked music pages): selection and order stay
+    TBool same = &aSrc == iSortSrc && first == iSortFirst && n >= iSortSrcN &&
+                 (iSortSrcN == 0 || aSrc[iSortSrcN - 1] == iSortLast);
+    if (!same)
+        {
+        iSel.Reset();
+        iSelN = 0;
+        iSortDone = -1;
+        }
+    while (iSel.Count() < n) iSel.AppendL(0);
+    if (iSortDone != iSort || n != iSortSrcN || iOrder.Count() != n)
+        {
+        iSortSrc = NULL;              // a leave in SortL leaves no half-made order behind
+        SortL(aSrc);
+        }
+    iSortSrc = &aSrc;
+    iSortFirst = first;
+    iSortLast = n ? aSrc[n - 1] : NULL;
+    iSortSrcN = n;
+    iSortDone = iSort;
+    iSorted.Reset();
+    iSorted.ReserveL(n);
+    for (TInt k = 0; k < n; k++) iSorted.AppendL(aSrc[iOrder[k]]);   // the same pointers (not owned)
+    }
+
+void CUiPage::SongRowsL()
+    {
+    for (TInt k = 0; k < iSorted.Count(); k++)
+        {
+        TUiBlock& r = AddL(EBItem, iView.U(60));
+        r.iItem = iSorted[k]; r.iList = &iSorted; r.iIndex = k;
+        r.iAct = 1;                   // selectable
+        r.iArg = iOrder[k];           // selection index (source order)
+        }
+    }
+
+TRect CUiPage::SelBar() const
+    {
+    TInt w = iView.W();
+    TInt y2 = iArea.iBr.iY - iView.U(10);
+    return TRect(iView.U(12), y2 - iView.U(54), w - iView.U(12), y2);
+    }
+
+// tap zones of the select bar: [x1, aQ2) queue, [aQ2, aP2) playlist, [aD1, x2) download
+void CUiPage::SelZones(TInt& aQ2, TInt& aP2, TInt& aD1)
+    {
+    TRect r = SelBar();
+    TBuf<24> dl;
+    dl.Format(_L("Download %d"), iSelN);
+    TInt qw = iView.Fonts().Font(iView.U(14), ETrue)->TextWidthInPixels(_L("+ Queue"));
+    TInt dw = iView.Fonts().Font(iView.U(14), ETrue)->TextWidthInPixels(dl) + iView.U(32);
+    aQ2 = r.iTl.iX + iView.U(20) + qw + iView.U(11);
+    aD1 = r.iBr.iX - iView.U(7) - dw;
+    aP2 = aD1;
+    }
+
+void CUiPage::DrawSelBar(TUiPainter& aP)
+    {
+    TRect r = SelBar();
+    TInt rad = iView.U(27);
+    aP.RRect(r.iTl.iX, r.iTl.iY, r.iBr.iX, r.iBr.iY, rad, 0x3A3A3A);
+    aP.RRect(r.iTl.iX + 1, r.iTl.iY + 1, r.iBr.iX - 1, r.iBr.iY - 1, rad - 1, 0x232323);
+    TInt q2, p2, d1;
+    SelZones(q2, p2, d1);
+    TInt ty = r.iTl.iY + (r.Height() - iView.U(16)) / 2;
+    aP.Text(r.iTl.iX + iView.U(20), ty, _L("+ Queue"), KUiFg, iView.U(14), ETrue);
+    aP.TextFit(q2 + iView.U(11), ty, _L("+ Playlist"), KUiFg, iView.U(14), Max(0, d1 - q2 - iView.U(16)), ETrue);
+    TBuf<24> dl;
+    dl.Format(_L("Download %d"), iSelN);
+    TInt py1 = r.iTl.iY + iView.U(7), py2 = r.iBr.iY - iView.U(7);
+    aP.RRect(d1, py1, r.iBr.iX - iView.U(7), py2, (py2 - py1) / 2, iSelN ? KUiGreen : 0x2E5A4A);
+    aP.TextCentre((d1 + r.iBr.iX - iView.U(7)) / 2, ty, dl, 0x0A0A0A, iView.U(14), ETrue);
+    }
+
+void CUiPage::SetSelect(TBool aOn)
+    {
+    if (aOn == iSelect) return;
+    iSelect = aOn;
+    for (TInt i = 0; i < iSel.Count(); i++) iSel[i] = 0;
+    iSelN = 0;
+    iTiles->InvalidateAll();        // rows get / lose their check circles
+    UpdateMax();
+    iView.ChromeChanged();          // the top bar shows the count
+    }
+
+TBool CUiPage::LeaveSelect()
+    {
+    if (!iSelect) return EFalse;
+    SetSelect(EFalse);
+    return ETrue;
+    }
+
+void CUiPage::ToggleRow(TInt aSrc)
+    {
+    if (aSrc < 0 || aSrc >= iSel.Count()) return;
+    iSel[aSrc] = iSel[aSrc] ? 0 : 1;
+    iSelN += iSel[aSrc] ? 1 : -1;
+    for (TInt i = 0; i < iBlocks.Count(); i++)
+        {
+        const TUiBlock& b = iBlocks[i];
+        if (b.iKind == EBItem && b.iAct == 1 && b.iArg == aSrc) { iTiles->Invalidate(b.iY, b.iY + b.iH); break; }
+        }
+    iView.ChromeChanged();
+    }
+
+void CUiPage::SelectAll(TBool aOn)
+    {
+    iSelN = 0;
+    for (TInt i = 0; i < iSel.Count(); i++) { iSel[i] = aOn ? 1 : 0; if (aOn) iSelN++; }
+    iTiles->InvalidateAll();
+    iView.ChromeChanged();
+    }
+
+void CUiPage::BulkAction(TInt aOp)
+    {
+    CUiView& view = iView;
+    if (aOp == KBulkAll)
+        {
+        if (iSorted.Count()) view.Model().Bulk(EBulkDownload, iSorted);
+        return;
+        }
+    RPointerArray<CUiItem> picked;       // pointers only (not owned)
+    TInt err = KErrNone;
+    for (TInt k = 0; k < iSorted.Count() && err == KErrNone; k++)
+        if (iOrder[k] < iSel.Count() && iSel[iOrder[k]]) err = picked.Append(iSorted[k]);
+    if (err != KErrNone) { picked.Close(); view.Toast(_L("Out of memory")); return; }
+    if (picked.Count() == 0) { picked.Close(); view.Toast(_L("Tap songs to select them first")); return; }
+    SetSelect(EFalse);
+    view.Model().Bulk(aOp, picked);      // may show a dialog or replace this list's items
+    picked.Close();
+    }
+
+// list page header: a tinted card with the art, title, count and play / shuffle
+void CUiPage::DrawCardHead(TUiPainter& aP, const TUiBlock& aB)
+    {
+    TInt w = iView.W(), y = aB.iY;
+    aP.RRect(iView.U(12), y + iView.U(4), w - iView.U(12), y + iView.U(112), iView.U(18), KUiCardTint);
+    TInt a = iView.U(74), ax = iView.U(24), ay = y + iView.U(21);
+    if (LikedPage())
+        {
+        aP.RRect(ax, ay, ax + a, ay + a, iView.U(12), 0x2E6B55);
+        aP.Icon(EIcHeartOn, ax + a / 2, ay + a / 2, iView.U(34), KUiFg);
+        }
+    else if (iSorted.Count())
+        iView.Art(aP, iSorted[0], ax, ay, a);
+    else
+        iView.Art(aP, NULL, ax, ay, a);
+    TInt tx = ax + a + iView.U(14);
+    if (aB.iText) aP.TextFit(tx, y + iView.U(18), *aB.iText, KUiFg, iView.U(20), w - tx - iView.U(24), ETrue);
+    if (aB.iText2) aP.TextFit(tx, y + iView.U(46), *aB.iText2, 0xB5CFC5, iView.U(13), w - tx - iView.U(24));
+    if (Tracks())
+        {
+        DrawRoundBtn(aP, w - iView.U(48), y + iView.U(80), iView.U(44), EIcPlay, ETrue);
+        DrawRoundBtn(aP, w - iView.U(100), y + iView.U(80), iView.U(36), EIcShuffle, EFalse);
+        }
+    }
+
 const RPointerArray<CUiItem>* CUiPage::Tracks() const
     {
+    if (iSortable) return iSorted.Count() ? &iSorted : NULL;
     if (iType == EPageList) return (iOwn.Count() && !iOwn[0]->IsTrack()) ? NULL : &iOwn;
     for (TInt i = 0; i < iBlocks.Count(); i++)
         if (iBlocks[i].iKind == EBItem && iBlocks[i].iList && iBlocks[i].iItem->IsTrack())
@@ -529,7 +887,8 @@ TInt CUiPage::ViewH() const
 
 void CUiPage::UpdateMax()
     {
-    iScroll.SetMax(iTotal + iView.U(12) - ViewH());
+    // select mode: room for the floating action bar under the last row
+    iScroll.SetMax(iTotal + iView.U(iSelect ? 88 : 12) - ViewH());
     }
 
 // ------------------------------------------------------------------ painting
@@ -571,16 +930,43 @@ void CUiPage::DrawRoundBtn(TUiPainter& aP, TInt cx, TInt cy, TInt aSize, TInt aI
         }
     }
 
-void CUiPage::DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh)
+void CUiPage::DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt aSel)
     {
     TInt w = iView.W();
     const CUiItem* cur = iView.Model().Current();
     TBool playing = cur && *cur->iId == *aIt.iId && aIt.iId->Length() > 0;
     TInt a = iView.U(48);
-    iView.Art(aP, &aIt, iView.U(16), y + (bh - a) / 2, a, aIt.iKind != EKindArtist);
-    TInt tx = iView.U(16) + a + iView.U(12);
-    TInt tw = w - tx - iView.U(44);
+    TInt x0 = iView.U(16);
+    if (aSel >= 0)
+        {
+        // select mode: a check circle on the left, chosen rows tinted green fading to the background
+        if (aSel)
+            for (TInt k = 0; k < 6; k++)
+                aP.Rect(w * k / 6, y, w * (k + 1) / 6, y + bh, UiBlend(KUiSelTint, KUiBg, k * 170));
+        TInt cx = iView.U(28), cy = y + bh / 2, r = iView.U(11);
+        if (aSel)
+            {
+            aP.Circle(cx, cy, r, KUiGreen);
+            TPoint tick[3] = { TPoint(cx - r * 45 / 100, cy + r / 20), TPoint(cx - r / 10, cy + r * 40 / 100),
+                               TPoint(cx + r * 48 / 100, cy - r * 35 / 100) };
+            aP.Lines(tick, 3, 0x0A1F16, Max(2, iView.U(3)));
+            }
+        else
+            aP.Ring(cx, cy, r, 0x555555, Max(2, iView.U(2)));
+        x0 = iView.U(50);
+        }
+    iView.Art(aP, &aIt, x0, y + (bh - a) / 2, a, aIt.iKind != EKindArtist);
+    TInt tx = x0 + a + iView.U(12);
+    TInt tw = w - tx - iView.U(aSel >= 0 ? 16 : 44);
     aP.TextFit(tx, y + (bh - iView.U(36)) / 2, *aIt.iTitle, playing ? KUiAcc : KUiFg, iView.U(15), tw);
+    // saved for offline (download done: green; still loading: grey)
+    TInt dm = iSortable && aIt.IsTrack() ? iView.Model().DownloadMark(aIt) : 0;
+    if (dm)
+        {
+        aP.Icon(EIcDl, tx + iView.U(6), y + (bh - iView.U(36)) / 2 + iView.U(29), iView.U(13), dm == 2 ? KUiGreen : KUiSub);
+        tx += iView.U(16);
+        tw -= iView.U(16);
+        }
     TBuf<200> sub;
     if (aIt.iSub->Length()) sub.Copy(aIt.iSub->Left(120));
     else if (aIt.iArtist->Length()) sub.Copy(aIt.iArtist->Left(120));
@@ -593,7 +979,7 @@ void CUiPage::DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh)
         sub.Append(d);
         }
     aP.TextFit(tx, y + (bh - iView.U(36)) / 2 + iView.U(21), sub, KUiSub, iView.U(12), tw);
-    aP.Icon(EIcMore, w - iView.U(24), y + bh / 2, iView.U(18), KUiSub);
+    if (aSel < 0) aP.Icon(EIcMore, w - iView.U(24), y + bh / 2, iView.U(18), KUiSub);
     }
 
 void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
@@ -637,7 +1023,19 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
         break;
         }
     case EBItem:
-        DrawItem(aP, *aB.iItem, y, bh);
+        DrawItem(aP, *aB.iItem, y, bh, iSelect && aB.iAct == 1 && aB.iArg < iSel.Count() ? iSel[aB.iArg] : -1);
+        break;
+    case EBActions:
+        for (TInt i = 0; i < 2; i++)
+            {
+            TInt x1, x2;
+            ActPill(i, x1, x2);
+            TInt py1 = y + iView.U(6), py2 = y + iView.U(38);
+            TBool on = i == 0 && iSelect;
+            aP.RRect(x1, py1, x2, py2, iView.U(16), on ? KUiGreen : 0x3A3A3A);
+            if (!on) aP.RRect(x1 + 1, py1 + 1, x2 - 1, py2 - 1, iView.U(16) - 1, KUiBg);
+            aP.TextCentre((x1 + x2) / 2, py1 + (py2 - py1 - iView.U(15)) / 2, ActName(i), on ? 0x0A0A0A : KUiFg, iView.U(13), on);
+            }
         break;
     case EBRecent:
         aP.Icon(aB.iIcon, iView.U(32), y + bh / 2, iView.U(18), KUiSub);
@@ -646,6 +1044,12 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
     case EBMore:
         {
         _LIT(KMore, "Load more");
+        _LIT(KBusy, "Loading...");
+        if (iFeed >= 0 && iView.Model().MoreBusy(iFeed))
+            {
+            aP.TextCentre(w / 2, y + iView.U(23), KBusy, KUiSub, iView.U(14));
+            break;
+            }
         TInt mw = aP.Width(KMore, iView.U(14)) + iView.U(40);
         TInt bx = (w - mw) / 2;
         aP.RRect(bx, y + iView.U(14), bx + mw, y + iView.U(50), iView.U(18), KUiChip);
@@ -702,6 +1106,7 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
         }
     case EBListHead:
         {
+        if (aB.iArg) { DrawCardHead(aP, aB); break; }
         if (aB.iText) aP.TextFit(iView.U(16), y + iView.U(6), *aB.iText, KUiFg, iView.U(22), w - iView.U(140), ETrue);
         if (aB.iText2) aP.TextFit(iView.U(16), y + iView.U(38), *aB.iText2, KUiSub, iView.U(13), w - iView.U(140));
         if (iType == EPageList && Tracks())
@@ -728,6 +1133,12 @@ void CUiPage::PaintStrip(TUiPainter& aP, TInt aId, TInt aW, TInt aH)
             TInt x1 = i == 0 ? iChipX[0] : iChipX[i] + iView.U(8);
             TInt x2 = iChipX[i + 1];
             TBool on = i == sel;
+            if (iSortChips)
+                {
+                aP.RRect(x1, iView.U(7), x2, aH - iView.U(7), iView.U(16), on ? KUiGreen : 0x202020);
+                aP.TextCentre((x1 + x2) / 2, (aH - iView.U(13)) / 2 - iView.U(1), ChipName(i), on ? 0x0A0A0A : 0xE6E6E6, iView.U(13), on);
+                continue;
+                }
             aP.RRect(x1, iView.U(8), x2, aH - iView.U(8), iView.U(8), on ? KUiFg : KUiChip);
             aP.Text(x1 + iView.U(12), (aH - iView.U(13)) / 2 - iView.U(1), ChipName(i), on ? 0x000000 : KUiFg, iView.U(13));
             }
@@ -788,6 +1199,7 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
         b.iStrip->Prepare(iView.Mode(), iView.Fonts(), *this, iView.W(), KUiBg);
         b.iStrip->Blit(gc, aArea.iTl.iX, aArea.iTl.iY + b.iY - scroll, iView.W());
         }
+    if (iSelect) DrawSelBar(aP);
     if (iDown && iDrag == 0 && !iStopped && iPress.iType != EActNone)
         iView.Veil(gc, iPress.iBox);
     // scroll bar
@@ -837,6 +1249,20 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
     {
     aAct = TUiAction();
     if (!iArea.Contains(aPt)) return EFalse;
+    if (iSelect)
+        {
+        TRect bar = SelBar();
+        if (bar.Contains(aPt))
+            {
+            TInt q2, p2, d1;
+            SelZones(q2, p2, d1);
+            aAct.iType = EActBulk;
+            if (aPt.iX < q2) { aAct.iArg = EBulkQueue; aAct.iBox = TRect(bar.iTl.iX, bar.iTl.iY, q2, bar.iBr.iY); }
+            else if (aPt.iX < p2) { aAct.iArg = EBulkPlaylist; aAct.iBox = TRect(q2, bar.iTl.iY, p2, bar.iBr.iY); }
+            else { aAct.iArg = EBulkDownload; aAct.iBox = TRect(d1, bar.iTl.iY, bar.iBr.iX, bar.iBr.iY); }
+            return ETrue;
+            }
+        }
     TInt cy = aPt.iY - iArea.iTl.iY + iScroll.Pos();
     TInt i = BlockAt(cy);
     if (i < 0) return EFalse;
@@ -855,6 +1281,11 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
         aAct.iType = EActRetry;
         return ETrue;
     case EBItem:
+        if (iSelect && b.iAct == 1)
+            {
+            aAct.iType = EActSelRow; aAct.iArg = b.iArg;
+            return ETrue;
+            }
         if (x >= w - iView.U(44))
             { aAct.iType = EActItemMenu; aAct.iBox.iTl.iX = w - iView.U(44); }
         else
@@ -884,7 +1315,7 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
             TInt x1 = k == 0 ? iChipX[0] : iChipX[k] + iView.U(8);
             if (sx >= x1 && sx < iChipX[k + 1])
                 {
-                aAct.iType = iHomeChips ? EActChip : EActFilter; aAct.iArg = k;
+                aAct.iType = iSortChips ? EActSort : (iHomeChips ? EActChip : EActFilter); aAct.iArg = k;
                 TInt ox = b.iStrip->iScroll.Pos();
                 aAct.iBox = TRect(x1 - ox, top + iView.U(8), iChipX[k + 1] - ox, top + b.iH - iView.U(8));
                 return ETrue;
@@ -913,8 +1344,36 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
         aAct.iBox = TRect(bx, top + iView.U(4), bx + cw, top + b.iH - iView.U(4));
         return ETrue;
         }
-    case EBHeader:
+    case EBActions:
+        for (TInt k = 0; k < 2; k++)
+            {
+            TInt x1, x2;
+            ActPill(k, x1, x2);
+            if (x >= x1 - iView.U(4) && x < x2 + iView.U(4))
+                {
+                aAct.iType = k == 0 ? EActSelect : EActBulk;
+                aAct.iArg = k == 0 ? 0 : KBulkAll;
+                aAct.iBox = TRect(x1, top + iView.U(6), x2, top + iView.U(38));
+                return ETrue;
+                }
+            }
+        return EFalse;
     case EBListHead:
+        if (b.iArg)
+            {
+            // the card header: play at (w - 48, 80), shuffle at (w - 100, 80)
+            if (!Tracks()) return EFalse;
+            TInt cy0 = top + iView.U(80);
+            if (aPt.iY < cy0 - iView.U(26) || aPt.iY >= cy0 + iView.U(26)) return EFalse;
+            TInt px = w - iView.U(48), sx = w - iView.U(100);
+            if (x >= px - iView.U(26))
+                { aAct.iType = EActPlayAll; aAct.iArg = 0; aAct.iBox = TRect(px - iView.U(26), cy0 - iView.U(26), px + iView.U(26), cy0 + iView.U(26)); return ETrue; }
+            if (x >= sx - iView.U(24) && x < sx + iView.U(24))
+                { aAct.iType = EActPlayAll; aAct.iArg = 1; aAct.iBox = TRect(sx - iView.U(24), cy0 - iView.U(24), sx + iView.U(24), cy0 + iView.U(24)); return ETrue; }
+            return EFalse;
+            }
+        // fall through: the plain header
+    case EBHeader:
         {
         TInt cy0 = b.iKind == EBHeader ? top + iView.U(188) : top + iView.U(30);
         TInt px = b.iKind == EBHeader ? w - iView.U(42) : w - iView.U(46);
@@ -1041,6 +1500,16 @@ void CUiPage::PointerUp(const TPoint& aPt, TInt64 aT)
 
 TBool CUiPage::Animate(TInt64 aNow)
     {
+    // long press on a song of a track list: select mode with that song chosen (no wait for the lift)
+    if (iDown && iDrag == 0 && !iStopped && !iBarDrag && !iSelect && iSortable && iPress.iType == EActOpen &&
+        iPress.iList == &iSorted && iPress.iArg >= 0 && iPress.iArg < iOrder.Count() && aNow - iDownT > 600000)
+        {
+        TInt src = iOrder[iPress.iArg];
+        iPress.iType = EActNone;            // the lift does nothing now
+        SetSelect(ETrue);
+        ToggleRow(src);
+        return ETrue;
+        }
     TBool more = iScroll.Step(aNow);
     if (iFlingStrip)
         {
@@ -1099,7 +1568,31 @@ TBool CUiPage::HandleAction(const TUiAction& aAct)
         return ETrue;
         }
     case EActMore:
-        if (iFeed >= 0) iView.Model().More(iFeed);
+        if (iFeed >= 0) { iView.Model().More(iFeed); Rebuild(); }
+        return ETrue;
+    case EActSort:
+        if (aAct.iArg != iSort && aAct.iArg >= 0 && aAct.iArg < ESortCount)
+            {
+            iSort = aAct.iArg;
+            iView.Model().SetSetting(LikedPage() ? ESetSortLiked : ESetSortOther, iSort);
+            Rebuild();
+            // back to the first song (keep the view on the chips when they were scrolled past)
+            TInt top = 0;
+            for (TInt i = 0; i < iBlocks.Count(); i++)
+                if (iBlocks[i].iKind == EBChips) { top = iBlocks[i].iY; break; }
+            if (iScroll.Pos() > top) iScroll.SetPos(top);
+            iView.Redraw();
+            }
+        return ETrue;
+    case EActSelect:
+        if (aAct.iArg == 1) SelectAll(!AllSelected());
+        else SetSelect(!iSelect);
+        return ETrue;
+    case EActSelRow:
+        ToggleRow(aAct.iArg);
+        return ETrue;
+    case EActBulk:
+        BulkAction(aAct.iArg);            // may replace this list's items: the last thing done here
         return ETrue;
     case EActRetry:
         if (iFeed >= 0)
@@ -1143,6 +1636,8 @@ void CUiPage::ModelChanged(TInt aWhat, TInt aFeed)
         }
     if ((aWhat & EChgLibrary) && (iType == EPageSettings || iType == EPageLibrary) && iActive)
         Rebuild();
+    else if ((aWhat & EChgLibrary) && iSortable && iBuilt)
+        iTiles->InvalidateAll();          // download marks
     }
 
 void CUiPage::ThumbReady(const TDesC8& aUrl)

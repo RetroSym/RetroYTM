@@ -35,6 +35,8 @@ public:
     TBool iLastOffline;                // the last session found no network: start on the phone's music
     TBuf<24> iResumeId;                // last song (local id) and position, restored at start
     TInt iResumeMs;
+    TInt iSortLiked;                   // track list sort (CUiPage TSort): liked music / other lists
+    TInt iSortOther;
     const TDesC& Dir() const { return iDir; }
     void SetMusicDirsDefault();
     void AddMusicDirL(const TDesC& aDir);

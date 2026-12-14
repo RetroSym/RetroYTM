@@ -85,6 +85,7 @@ private:
     void RenderTop();
     void RenderBottom();
     TBool ChromeHit(const TPoint& aPt, TUiAction& aAct);
+    TInt SelPillX();
     void SetTab(TInt aTab);
     void OpenPlayer(TBool aOpen);
     void QueryL();

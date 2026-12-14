@@ -274,6 +274,11 @@ Request BrowseRequest(const Session& s, const Str& id, const Str& params) {
     return MusicRequest(s, "browse", inner, feed ? YT_FEED : YT_BROWSE);
 }
 
+Request BrowseMoreRequest(const Session& s, const Str& token, bool isNew) {
+    if (isNew) return MusicRequest(s, "browse", "\"continuation\":" + Q(token), YT_BROWSE_MORE);
+    return ContinuationRequest(s, "browse", token, YT_BROWSE_MORE);
+}
+
 Request HomeRequest(const Session& s) { return BrowseRequest(s, "FEmusic_home", ""); }
 Request ExploreRequest(const Session& s) { return BrowseRequest(s, "FEmusic_explore", ""); }
 Request HomeMoreRequest(const Session& s, const Str& token) {
@@ -453,15 +458,38 @@ Request RateRequest(const Session& s, const Str& vid, const Str& rating) {
     const char* ep = rating == "like" ? "like/like" : rating == "dislike" ? "like/dislike" : "like/removelike";
     return MusicRequest(s, ep, "\"target\":{\"videoId\":" + Q(vid) + "}", "");
 }
+// vid may hold several ids joined with ',' (video ids never contain one)
+static Vec<Str> SplitIds(const Str& vid) {
+    Vec<Str> out;
+    size_t a = 0;
+    while (a <= vid.size()) {
+        size_t b = vid.find(",", a);
+        if (b == Str::npos) b = vid.size();
+        if (b > a) out.push_back(vid.substr(a, b - a));
+        a = b + 1;
+    }
+    return out;
+}
+
 Request PlaylistAddRequest(const Session& s, const Str& plid, const Str& vid) {
     Str p = StartsWith(plid, "VL") ? plid.substr(2) : plid;
+    Vec<Str> ids = SplitIds(vid);
+    Str acts;
+    for (size_t i = 0; i < ids.size(); i++) {
+        if (i) acts += ",";
+        acts += "{\"action\":\"ACTION_ADD_VIDEO\",\"addedVideoId\":" + Q(ids[i]) + "}";
+    }
     return MusicRequest(s, "browse/edit_playlist",
-                        "\"playlistId\":" + Q(p) + ",\"actions\":[{\"action\":\"ACTION_ADD_VIDEO\","
-                        "\"addedVideoId\":" + Q(vid) + "}]", "");
+                        "\"playlistId\":" + Q(p) + ",\"actions\":[" + acts + "]", "");
 }
 Request PlaylistCreateRequest(const Session& s, const Str& title, const Str& vid) {
     Str inner = "\"title\":" + Q(title) + ",\"description\":\"\",\"privacyStatus\":\"PRIVATE\"";
-    if (!vid.empty()) inner += ",\"videoIds\":[" + Q(vid) + "]";
+    Vec<Str> ids = SplitIds(vid);
+    if (!ids.empty()) {
+        inner += ",\"videoIds\":[";
+        for (size_t i = 0; i < ids.size(); i++) { if (i) inner += ","; inner += Q(ids[i]); }
+        inner += "]";
+    }
     return MusicRequest(s, "playlist/create", inner, "");
 }
 
@@ -671,6 +699,13 @@ static Str ContOf(const Json& holder) {
     return holder.path("continuations.0.nextContinuationData.continuation").str();
 }
 
+// newer answers end a list with a continuationItemRenderer instead
+static Str NewContOf(const Json& contents) {
+    size_t n = contents.size();
+    if (n == 0) return "";
+    return contents.at(n - 1).path("continuationItemRenderer.continuationEndpoint.continuationCommand.token").str();
+}
+
 // One shelf-ish renderer (key + body) -> shelf; false when it has no items.
 static bool ShelfOf(const char* key, const Json& r, Shelf& sh) {
     Str k = key;
@@ -689,6 +724,10 @@ static bool ShelfOf(const char* key, const Json& r, Shelf& sh) {
         ItemsOf(r.get("contents"), sh.items);
         sh.list = true;
         sh.cont = ContOf(r);
+        if (sh.cont.empty()) {
+            sh.cont = NewContOf(r.get("contents"));
+            sh.contNew = !sh.cont.empty();
+        }
     } else {   // gridRenderer
         ItemsOf(r.get("items"), sh.items);
         sh.title = RunsText(r.path("header.gridHeaderRenderer.title"));
@@ -829,6 +868,29 @@ bool ParseNextFull(const Str& body, NextInfo& out) {
         const Str& bid = tabs.at(t).path("tabRenderer.endpoint.browseEndpoint.browseId").str();
         if (StartsWith(bid, "MPTR")) out.related = bid;
         else if (StartsWith(bid, "MPLY")) out.lyrics = bid;
+    }
+    return true;
+}
+
+bool ParseBrowseMore(const Str& body, Vec<Item>& items, Str& cont, bool& isNew) {
+    Json d;
+    items.clear(); cont = ""; isNew = false;
+    if (!Json::parse(body, d)) return false;
+    const Json& cc = d.path("continuationContents.musicPlaylistShelfContinuation");
+    if (cc.truthy()) {
+        ItemsOf(cc.get("contents"), items);
+        cont = ContOf(cc);
+        if (cont.empty()) { cont = NewContOf(cc.get("contents")); isNew = !cont.empty(); }
+        return true;
+    }
+    const Json& acts = d.get("onResponseReceivedActions");
+    for (size_t i = 0; i < acts.size(); i++) {
+        const Json& ci = acts.at(i).path("appendContinuationItemsAction.continuationItems");
+        if (!ci.truthy()) continue;
+        ItemsOf(ci, items);
+        cont = NewContOf(ci);
+        isNew = !cont.empty();
+        break;
     }
     return true;
 }
