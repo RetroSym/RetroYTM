@@ -52,6 +52,7 @@ void CLocalScan::ToItem(TInt aI, TQItem& aOut) const
     if (s.iArtist) aOut.iArtist.Copy(s.iArtist->Left(aOut.iArtist.MaxLength()));
     if (s.iAlbum) aOut.iAlbum.Copy(s.iAlbum->Left(aOut.iAlbum.MaxLength()));
     if (s.iPath) aOut.iPath.Copy(s.iPath->Left(aOut.iPath.MaxLength()));
+    aOut.iThumb.Copy(s.iId);                               // "loc:xxxxxxxx": the cover is cut out of the file on demand
     aOut.iKind = EQSong;
 }
 
@@ -344,4 +345,60 @@ TBool CLocalScan::ParentOf(const TDesC& aPath, TDes& aParent)
     if (sl < 0) return EFalse;
     aParent.Copy(p.Left(sl + 1));
     return ETrue;
+}
+
+// ---- embedded cover art
+static TUint32 SyncSafe(const TUint8* p) { return ((TUint32)(p[0] & 0x7F) << 21) | ((TUint32)(p[1] & 0x7F) << 14) | ((TUint32)(p[2] & 0x7F) << 7) | (p[3] & 0x7F); }
+
+TBool CLocalScan::ExtractCover(RFs& aFs, const TDesC& aSong, const TDesC& aOut)
+{
+    RFile f;
+    if (f.Open(aFs, aSong, EFileRead | EFileShareAny) != KErrNone) return EFalse;
+    TBuf8<10> hd;
+    if (f.Read(hd) != KErrNone || hd.Length() != 10 || hd.Left(3) != _L8("ID3")) { f.Close(); return EFalse; }
+    TInt ver = hd[3];
+    TUint32 size = SyncSafe(hd.Ptr() + 6);
+    if ((ver < 2 || ver > 4) || (hd[5] & 0x80) || size < 20 || size > 1500000) { f.Close(); return EFalse; }
+    HBufC8* body = HBufC8::New((TInt)size);
+    if (!body) { f.Close(); return EFalse; }
+    TPtr8 bp = body->Des();
+    TInt rerr = f.Read(bp, (TInt)size);
+    f.Close();
+    if (rerr != KErrNone) { delete body; return EFalse; }
+    const TUint8* b = bp.Ptr();
+    TInt n = bp.Length(), pos = 0;
+    if ((hd[5] & 0x40) && ver >= 3 && n >= 4)           // extended header
+        pos = (ver == 4) ? (TInt)SyncSafe(b) : (TInt)(((TUint32)b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) + 4;
+    TInt hl = ver == 2 ? 6 : 10;
+    TBool ok = EFalse;
+    while (!ok && pos + hl <= n && b[pos] != 0)
+    {
+        TUint32 fs;
+        if (ver == 2) fs = ((TUint32)b[pos + 3] << 16) | (b[pos + 4] << 8) | b[pos + 5];
+        else if (ver == 3) fs = ((TUint32)b[pos + 4] << 24) | (b[pos + 5] << 16) | (b[pos + 6] << 8) | b[pos + 7];
+        else fs = SyncSafe(b + pos + 4);
+        TInt start = pos + hl;
+        if (fs > (TUint32)(n - start)) break;
+        TBool pic = (ver == 2) ? (b[pos] == 'P' && b[pos + 1] == 'I' && b[pos + 2] == 'C')
+                               : (b[pos] == 'A' && b[pos + 1] == 'P' && b[pos + 2] == 'I' && b[pos + 3] == 'C');
+        pos = start + (TInt)fs;
+        if (!pic || fs < 8) continue;
+        TInt q = start, end = start + (TInt)fs;
+        TInt enc = b[q++];
+        if (ver == 2) q += 3;
+        else { while (q < end && b[q] != 0) q++; q++; }        // mime
+        q++;                                                    // picture type
+        if (enc == 1 || enc == 2) { while (q + 1 < end && !(b[q] == 0 && b[q + 1] == 0)) q += 2; q += 2; }
+        else { while (q < end && b[q] != 0) q++; q++; }          // description
+        if (q + 8 > end) continue;
+        TBool jpg = b[q] == 0xFF && b[q + 1] == 0xD8, png = b[q] == 0x89 && b[q + 1] == 'P';
+        if (!jpg && !png) continue;
+        RFile o;
+        if (o.Replace(aFs, aOut, EFileWrite) != KErrNone) break;
+        TInt werr = o.Write(TPtrC8(b + q, end - q));
+        o.Close();
+        if (werr == KErrNone) ok = ETrue; else aFs.Delete(aOut);
+    }
+    delete body;
+    return ok;
 }

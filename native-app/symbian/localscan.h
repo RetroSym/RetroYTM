@@ -45,6 +45,8 @@ public:
     // folder picker helpers
     static void ListDrives(RFs& aFs, RPointerArray<HBufC>& aOut);                  // "C:\\", "E:\\", "F:\\" (present)
     static void ListFolders(RFs& aFs, const TDesC& aPath, RPointerArray<HBufC>& aNames);   // sub folder names, sorted, no slash
+    // Copies the embedded ID3v2 cover (APIC/PIC, jpeg or png) of a song to aOut. EFalse = none.
+    static TBool ExtractCover(RFs& aFs, const TDesC& aSong, const TDesC& aOut);
     static TBool ParentOf(const TDesC& aPath, TDes& aParent);   // "E:\\Music\\Rock\\" -> "E:\\Music\\"; EFalse at a drive root
 private:
     CLocalScan(RFs& aFs, MLocalScanObserver* aObs) : iFs(aFs), iObs(aObs), iIdle(NULL) {}

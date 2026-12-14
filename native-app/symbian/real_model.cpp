@@ -1962,6 +1962,15 @@ void CRealModel::ThumbPump()
         TFileName path;
         if (!iSvc->HasThumbs()) { if (iUiThumbs) iUiThumbs->FileFailed(*u); }
         else if (iSvc->Thumbs().FilePath(*u, path)) { if (iUiThumbs) iUiThumbs->FileReady(*u, path); }
+        else if (u->Left(4) == _L8("loc:"))
+            {
+            // a song on the phone: cut its embedded cover out of the file into the thumbnail cache
+            TBuf<24> id;
+            id.Copy(*u);
+            const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(id) : NULL;
+            if (s && s->iPath && CLocalScan::ExtractCover(iFs, *s->iPath, path) && iUiThumbs) iUiThumbs->FileReady(*u, path);
+            else if (iUiThumbs) iUiThumbs->FileFailed(*u);
+            }
         else iSvc->Thumbs().Fetch(*u);
         delete u;
         }
