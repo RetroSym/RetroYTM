@@ -123,6 +123,7 @@ void CRealModel::StartL()
     iPlayer->SetAutoplay(st.iAutoplay);
     iPlayer->SetTagger(this);
     iPlayer->SetExportDir(st.iDownloadDir);
+    if (st.iDownloadDir.Length()) LogF("boot: exported %d pending downloads", iPlayer->ExportSaved());
     LogLine("boot: model start volkeys");
     TInt err = iPlayer->StartVolumeKeys();
     if (err != KErrNone) LogF("boot: model start volkeys failed %d", err);

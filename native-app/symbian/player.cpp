@@ -1098,7 +1098,10 @@ TInt CPlayer::ClearCache()
 void CPlayer::Export(const TQItem& aItem)
 {
     TCacheEntry* e = iCache->Find(aItem.iId);
-    if (iExportDir.Length() == 0 || !e || e->iPartial || !IsDownload(aItem.iId)) return;
+    if (iExportDir.Length() == 0 || !e || e->iPartial || !IsDownload(aItem.iId)) {
+        if (iExportDir.Length() > 0) LogF("player export skip: entry %d partial %d download %d", e ? 1 : 0, e ? (TInt)e->iPartial : -1, IsDownload(aItem.iId) ? 1 : 0);
+        return;
+    }
     TFileName src;
     iCache->SongPath(aItem.iId, src);
     TFileName name;
@@ -1124,10 +1127,13 @@ void CPlayer::Export(const TQItem& aItem)
         dest.Append(aItem.iId);
         dest.Append(_L(").aac"));
     }
-    iFs.MkDirAll(dest);
+    TInt me = iFs.MkDirAll(dest);
+    if (me != KErrNone && me != KErrAlreadyExists) LogF("player export: mkdir failed %d", me);
     RFile in, out;
-    if (in.Open(iFs, src, EFileRead | EFileShareAny) != KErrNone) return;
-    if (out.Replace(iFs, dest, EFileWrite) != KErrNone) { in.Close(); return; }
+    TInt oe = in.Open(iFs, src, EFileRead | EFileShareAny);
+    if (oe != KErrNone) { LogF("player export: open source failed %d", oe); return; }
+    oe = out.Replace(iFs, dest, EFileWrite);
+    if (oe != KErrNone) { LogF("player export: create failed %d", oe); in.Close(); return; }
     TInt err = KErrNone;
     HBufC8* tag = NULL;
     if (iTagger) TRAP_IGNORE(tag = iTagger->Id3HeaderL(aItem.iTitle, aItem.iArtist, aItem.iAlbum));
@@ -1149,6 +1155,7 @@ void CPlayer::Export(const TQItem& aItem)
         LogF("player export failed %d", err);
         return;
     }
+    LogF("player exported %d ms ok", e->iSecsMs);
     e->iFile.Copy(dest);
     TRAP_IGNORE(iCache->SaveL());    // Export() is not an L function: no leave may escape into a callback
     iFs.Delete(src);
