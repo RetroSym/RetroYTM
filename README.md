@@ -4,7 +4,7 @@ A music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch) in 
 
 | Version | What it is | Install |
 |---|---|---|
-| **RetroYTM (native)**, `native-app/` | The main app: a fast C++ app, no Python, no relay. Current release **0.2.15**. | `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) tagged `native-v...` |
+| **RetroYTM (native)**, `native-app/` | The main app: a fast C++ app, no Python, no relay. Current release **0.2.16**. | `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) tagged `native-v...` |
 | RetroYTM (PyS60), `pys60/` | The older Python for S60 app (0.7.x), kept as a fallback. | `RetroYTM.sis` from the releases tagged `v...`; needs the Python for S60 runtime |
 
 Both talk HTTPS straight to the music service with [RetroTLS](https://github.com/manojanasuri16/retrotls-s60) (BearSSL), with no relay or PC in between. Inspired by the desktop client ytm-rs.
@@ -15,6 +15,7 @@ Both talk HTTPS straight to the music service with [RetroTLS](https://github.com
 - Plays **all the music on the phone** (memory card folders) offline, with tags and embedded album covers. The *On this phone* page has sections: Shuffle all, All songs, Artists, Albums, Folders and Recently added.
 - Streams from the music service: search with suggestions, Home and Explore feeds, moods, albums, playlists, artists, song radio, synced lyrics (LRCLIB), related songs.
 - **Sort** song lists (Recently liked, Oldest, Title, Artist, Album, Time) and **select several songs** (long press) to download, queue or add to a playlist in one go.
+- **Landscape layout** and a Screen rotation setting (Auto / Portrait / Landscape, in Settings > Display), made for landscape phones such as the Nokia E6.
 - Queue, shuffle, repeat, seek, likes, mini and full player, sleep timer, keeps playing in the background and with the screen locked.
 - **Offline downloads** to a folder you choose (for example `F:\YTM`), as `Artist - Title.aac` with tags. Downloads of songs you already played are copied at once.
 - Hardware volume keys and **Bluetooth earbud taps** (play/pause, next, previous) control the player.
@@ -34,6 +35,7 @@ Only the **Nokia 808 PureView** is tested. The rest is reasoning, not testing:
 | Phone group | Expected |
 |---|---|
 | Nokia 808 PureView | Works (tested) |
+| Nokia E6 (640x480 landscape) | A tester reports streaming and local files work on 0.2.14 with some scaling issues. 0.2.16 adds a proper landscape layout: feedback welcome |
 | Symbian Belle / Anna touch phones with a 360x640 screen (700, 701, X7, C7, C6-01, N8, E6) | Probably fine. Slower processors, so scrolling may be less smooth; you may need `pips.sis` (Open C) |
 | S60 5th Edition touch phones (5800, N97, X6) | Maybe. Installs, but little RAM and an older OS: expect slowness or out-of-memory |
 | Other touch sizes (603 and E7 landscape, 500, 600) | Unlikely to look right: the layout is made for 360x640 portrait |
