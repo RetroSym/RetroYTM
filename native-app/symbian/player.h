@@ -174,6 +174,7 @@ private:
     TInt iPosMs, iOpenedMs, iAudioDurMs, iLocalDurMs;
     TBool iWantPlay, iOpening, iAudioReady, iAutoplay, iSleepAtEnd;
     TInt iFails, iErrTicks, iVolStep, iNextTag, iSleepMin, iTickCount;
+    TInt iStallPos, iStallTicks, iStallStage;   // stuck-playback watchdog (Bluetooth sinks can stall the decoder)
     TInt iSleepUntilTick;
     TBuf<24> iMoreFor;
     CDownload* iDl;      // current song

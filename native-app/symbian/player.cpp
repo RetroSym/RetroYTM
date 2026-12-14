@@ -92,7 +92,7 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iHistory(NULL), iVol(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
-      iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iSleepUntilTick(0),
+      iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
       iDl(NULL), iPre(NULL), iBg(NULL)
 {
 }
@@ -756,6 +756,26 @@ void CPlayer::Tick()
             TTimeIntervalMicroSeconds p(0);
             if (iAudio->GetPosition(p) == KErrNone) iPosMs = (TInt)(p.Int64() / 1000);
             iObs.PlayerPosition(iPosMs, DurationMs(), AvailableMs());
+            // stuck-playback watchdog: position frozen for 3 s while "playing" (seen on Bluetooth sinks)
+            if (iPosMs != iStallPos) {
+                iStallPos = iPosMs; iStallTicks = 0; iStallStage = 0;
+            } else if (++iStallTicks >= 12 && iPosMs + 1500 < DurationMs()) {
+                iStallTicks = 0;
+                if (iStallStage == 0) {
+                    LogF("player stalled at %d ms: pause/play kick", iPosMs);
+                    iStallStage = 1;
+                    iAudio->Pause();
+                    iAudio->Play();
+                } else {
+                    LogF("player stalled at %d ms: reopen", iPosMs);
+                    iStallStage = 0;
+                    CloseAudio();
+                    SetState(EPlayLoading);
+                    MaybeOpen();
+                }
+            }
+        } else {
+            iStallPos = -1; iStallTicks = 0; iStallStage = 0;
         }
     }
     UpdateTimer();
