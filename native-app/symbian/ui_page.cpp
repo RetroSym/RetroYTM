@@ -499,7 +499,7 @@ void CUiPage::BuildL()
         TUiBlock& h = AddL(EBListHead, iView.U(72));
         h.iText = iTitle;
         if (iSub) h.iText2 = iSub;
-        else { Songs(iOwn.Count(), b); h.iText2 = TextL(b); }
+        else if (iOwn.Count() == 0 || iOwn[0]->IsTrack()) { Songs(iOwn.Count(), b); h.iText2 = TextL(b); }
         if (iOwn.Count() == 0) AddL(EBText, iView.U(60)).iText = iEmpty ? iEmpty : TextL(_L("Nothing here yet."));
         for (TInt k = 0; k < iOwn.Count(); k++)
             {
@@ -515,7 +515,7 @@ void CUiPage::BuildL()
 
 const RPointerArray<CUiItem>* CUiPage::Tracks() const
     {
-    if (iType == EPageList) return &iOwn;
+    if (iType == EPageList) return (iOwn.Count() && !iOwn[0]->IsTrack()) ? NULL : &iOwn;
     for (TInt i = 0; i < iBlocks.Count(); i++)
         if (iBlocks[i].iKind == EBItem && iBlocks[i].iList && iBlocks[i].iItem->IsTrack())
             return iBlocks[i].iList;
@@ -704,7 +704,7 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
         {
         if (aB.iText) aP.TextFit(iView.U(16), y + iView.U(6), *aB.iText, KUiFg, iView.U(22), w - iView.U(140), ETrue);
         if (aB.iText2) aP.TextFit(iView.U(16), y + iView.U(38), *aB.iText2, KUiSub, iView.U(13), w - iView.U(140));
-        if (iType == EPageList && iOwn.Count())
+        if (iType == EPageList && Tracks())
             {
             DrawRoundBtn(aP, w - iView.U(46), y + iView.U(30), iView.U(48), EIcPlay, ETrue);
             DrawRoundBtn(aP, w - iView.U(102), y + iView.U(30), iView.U(40), EIcShuffle, EFalse);

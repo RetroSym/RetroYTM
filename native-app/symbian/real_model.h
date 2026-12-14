@@ -136,6 +136,11 @@ private:
     void LibraryL(TInt aArg);
     void YtLibrary(TLibraryKind aKind);
     void OpenListL(TInt aKey, TBool aReplace);
+    void LocalHubL(RPointerArray<CUiItem>& aItems);
+    void LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle);
+    void LocalOpenL(const CUiItem& aItem);
+    CUiItem* LocRowL(TInt aKind, const char* aId, const TDesC& aTitle, const TDesC& aSub, const char* aThumb, TUint32 aColor);
+    HBufC8* iLocalSel;                 // the hub row whose list is open
     void SettingL(TInt aArg);
     void MusicDirsL();
     void DownloadDirL();

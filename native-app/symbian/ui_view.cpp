@@ -465,6 +465,17 @@ TInt CUiView::ToastCb(TAny* aSelf)
 void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s)
     {
     CFbsBitmap* b = NULL;
+    if (aUrl.Length() == 5 && aUrl.Left(4) == _L8("ico:"))
+        {
+        // a coloured tile with a glyph (local music sections)
+        static const TInt KGlyph[] = { EIcNote, EIcPerson, EIcLibrary, EIcQueue, EIcShuffle, EIcDl, EIcPlus };
+        TInt gi = aUrl[4] - '0';
+        if (gi < 0 || gi > 6) gi = 0;
+        TUint32 tc2 = aColor ? aColor : KUiCard2;
+        aP.RRect(x, y, x + s, y + s, U(12), tc2);
+        aP.Icon(KGlyph[gi], x + s / 2, y + s / 2, s * 11 / 20, 0xFFFFFF);
+        return;
+        }
     if (aUrl.Length())
         {
         b = iThumbs->Get(aUrl, s, iThumbFetch);
