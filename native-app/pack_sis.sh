@@ -18,7 +18,7 @@ fi
 S=build/sis
 rm -rf "$S" && mkdir -p "$S/sys/bin" "$S/resource/apps" "$S/private/10003a3f/import/apps"
 cp "$O/retroytmn.exe" "$S/sys/bin/"
-cp "$O/retroytmn.rsc" "$S/resource/apps/"
+cp "$O/retroytmn.rsc" "$O/retroytmn_aif.mif" "$S/resource/apps/"
 cp "$O/retroytmn_reg.rsc" "$S/private/10003a3f/import/apps/"
 mkdir -p dist
 "$PY" "$ENS" simplesis --uid=0xE7A3D505 --version="$VERSION" --caption="RetroYTM Native" --vendor="RetroYTM" \

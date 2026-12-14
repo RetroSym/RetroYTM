@@ -29,6 +29,7 @@ if grep -qE "\*\*\*|error:|Error:|undefined reference" "$B/build.log" || [ ! -f 
   echo "build failed:"; grep -E "\*\*\*|error|Error|undefined" "$B/build.log" | head -60; exit 1
 fi
 mkdir -p "$B/out"
+"$SDK/csl-gcc/bin/mifconv" "$B/out/retroytmn_aif.mif" /c32 gfx/retroytmn.svg >"$B/mifconv.log" 2>&1 || { cat "$B/mifconv.log"; exit 1; }
 cp "$rel/retroytmn.exe" "$z/resource/apps/retroytmn.rsc" "$z/private/10003a3f/import/apps/retroytmn_reg.rsc" "$B/out/"
 echo "retroytmn.exe: $(wc -c <"$B/out/retroytmn.exe") bytes"
 sh ./pack_sis.sh "$VERSION"
