@@ -40,9 +40,10 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     CreateWindowL();
     CWsScreenDevice* sd = CCoeEnv::Static()->ScreenDevice();
     iSize = sd->SizeInPixels();
-    iMode = sd->DisplayMode();
-    if (iMode == EColor16MA || iMode == EColor16M) iMode = EColor16MU;
-    if (iMode != EColor16MU && iMode != EColor64K) iMode = EColor16MU;
+    // every buffer is 32-bit whatever the screen is: smooth (anti-aliased)
+    // shapes, text and artwork need it, and the window server converts on the
+    // one blit to the screen
+    iMode = KUiMode;
     SetUnit();
     UiLog(_L("view: screen %dx%d, display mode %d, buffers mode %d, unit %d"), iSize.iWidth, iSize.iHeight,
           sd->DisplayMode(), iMode, iUnit);
@@ -661,7 +662,7 @@ void CUiView::RenderSheet(TUiPainter& p)
     clip.Intersection(TRect(iSize));
     if (clip.IsEmpty()) return;
     CFbsBitGc& gc = p.Gc();
-    gc.SetClippingRect(clip);
+    UiGcSetClip(gc, clip);
     TInt n = iSheetOpts->MdcaCount(), rh = SheetRowH();
     for (TInt i = 0; i < n; i++)
         {
@@ -686,9 +687,9 @@ void CUiView::RenderSheet(TUiPainter& p)
         TInt total = n * rh, lh = l.Height();
         TInt bh = Max(U(24), lh * lh / Max(1, total));
         TInt by = l.iTl.iY + (lh - bh) * iSheetScroll / iSheetMaxScroll;
-        p.RRect(x2 - U(6), by, x2 - U(3), by + bh, U(1), 0x4A4A4A);
+        p.Pill(x2 - U(7), by, x2 - U(3), by + bh, 0x4A4A4A);
         }
-    gc.CancelClippingRect();
+    UiGcNoClip(gc);
     }
 
 void CUiView::SheetPointer(const TPointerEvent& aEvent)
@@ -807,8 +808,18 @@ TInt CUiView::ToastCb(TAny* aSelf)
     }
 
 // ------------------------------------------------------------------ drawing helpers
-void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s)
+TInt CUiView::ArtRadius(TInt aSize) const
     {
+    // soft corners that grow with the picture: small rows 6, shelves 8, big art 14
+    if (aSize >= U(200)) return U(14);
+    if (aSize >= U(100)) return U(10);
+    if (aSize >= U(48)) return U(8);
+    return U(6);
+    }
+
+void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s, TInt aR)
+    {
+    TInt r = aR >= 0 ? aR : ArtRadius(s);
     CFbsBitmap* b = NULL;
     if (aUrl.Length() == 5 && aUrl.Left(4) == _L8("ico:"))
         {
@@ -817,7 +828,7 @@ void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x,
         TInt gi = aUrl[4] - '0';
         if (gi < 0 || gi > 6) gi = 0;
         TUint32 tc2 = aColor ? aColor : KUiCard2;
-        aP.RRect(x, y, x + s, y + s, U(12), tc2);
+        aP.RRect(x, y, x + s, y + s, aR >= 0 ? r : Max(r, U(12)), tc2);
         aP.Icon(KGlyph[gi], x + s / 2, y + s / 2, s * 11 / 20, 0xFFFFFF);
         return;
         }
@@ -826,20 +837,32 @@ void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x,
         b = iThumbs->Get(aUrl, s, iThumbFetch);
         if (!b && !iThumbFetch && !iThumbs->Failed(aUrl)) iThumbMissed = ETrue;
         }
-    if (b) { aP.Image(b, x, y); return; }
+    if (b) { aP.ImageRound(b, x, y, r); return; }
     TUint32 c = aColor ? aColor : KUiCard2;
-    aP.RRect(x, y, x + s, y + s, U(8), c);
+    aP.RRect(x, y, x + s, y + s, r, c);
     aP.Icon(EIcNote, x + s / 2, y + s / 2, s / 2, aColor ? UiBlend(aColor, 0xFFFFFF, 550) : KUiDim);
     }
 
-void CUiView::Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool /*aRound*/)
+void CUiView::Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool aRound)
     {
-    if (!aItem) { ArtUrl(aP, KNullDesC8, 0, x, y, s); return; }
-    ArtUrl(aP, *aItem->iThumb, aItem->iColor, x, y, s);
+    TInt r = aRound ? -1 : s / 2;      // artists: a circle
+    if (!aItem) { ArtUrl(aP, KNullDesC8, 0, x, y, s, r); return; }
+    ArtUrl(aP, *aItem->iThumb, aItem->iColor, x, y, s, r);
     }
 
 void CUiView::Veil(CFbsBitGc& aGc, const TRect& aBox)
     {
+    TUiPainter p(aGc, *iFonts, W());
+    if (p.Smooth())
+        {
+        // a soft round highlight: a circle-like one on a square button,
+        // a rounded card on a row or tile
+        TInt w = aBox.Width(), h = aBox.Height();
+        TInt m = Min(w, h) / 2;
+        TInt r = Abs(w - h) * 4 < Max(w, h) ? m : Min(m, U(12));
+        p.Wash(aBox.iTl.iX, aBox.iTl.iY, aBox.iBr.iX, aBox.iBr.iY, r, 0xFFFFFF, 0x40);
+        return;
+        }
     if (!iVeilWhite || !iVeilMask) return;
     TRect b = aBox;
     b.Intersection(TRect(iSize));
@@ -868,7 +891,7 @@ void CUiView::RenderTop()
     {
     iTopDirty = EFalse;
     CFbsBitGc& gc = iTop->Gc();
-    gc.Reset();
+    UiGcReset(gc);
     TUiPainter p(gc, *iFonts, W());
     TInt w = W(), hh = U(56);
     p.Rect(0, 0, w, hh, KUiBg);
@@ -923,7 +946,7 @@ void CUiView::RenderBottom()
     {
     iBottomDirty = EFalse;
     CFbsBitGc& gc = iBottom->Gc();
-    gc.Reset();
+    UiGcReset(gc);
     TUiPainter p(gc, *iFonts, W());
     TInt w = W();
     if (Land()) { RenderBottomLand(p); return; }
@@ -961,8 +984,8 @@ void CUiView::DrawMini(TUiPainter& p, const CUiItem* it, TInt x1, TInt y1, TInt 
     if (dur <= 0) dur = 1;
     TInt pos = Min(iModel.PositionMs(), dur);
     TInt lx1 = cx1 + U(12), lx2 = cx2 - U(12), ly = cy2 - U(3);
-    p.Rect(lx1, ly, lx2, ly + U(2), UiBlend(card, KUiFg, 150));
-    p.Rect(lx1, ly, lx1 + (TInt)((TInt64)(lx2 - lx1) * pos / dur), ly + U(2), KUiAcc);
+    p.Pill(lx1, ly, lx2, ly + U(2), UiBlend(card, KUiFg, 150));
+    p.Pill(lx1, ly, lx1 + (TInt)((TInt64)(lx2 - lx1) * pos / dur), ly + U(2), KUiAcc);
     TInt a = U(36);
     TInt ax = cx1 + U(6), ay = cy1 + (cy2 - cy1 - a) / 2 - U(1);
     Art(p, it, ax, ay, a);

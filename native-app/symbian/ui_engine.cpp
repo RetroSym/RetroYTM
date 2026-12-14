@@ -222,15 +222,15 @@ TBool CUiTiles::Present(TInt aTile, TBool aNeedThumbs)
 void CUiTiles::RenderTile(TSlot& aSlot, TInt aTile)
     {
     CFbsBitGc& gc = aSlot.iCanvas->Gc();
-    gc.Reset();
-    gc.SetOrigin(TPoint(0, 0));
+    UiGcReset(gc);
+    UiGcSetOrigin(gc, TPoint(0, 0));
     TUiPainter p(gc, iFonts, iW);
     p.Rect(0, 0, iW, iTileH, iBg);
-    gc.SetOrigin(TPoint(0, -aTile * iTileH));
+    UiGcSetOrigin(gc, TPoint(0, -aTile * iTileH));
     iContent.TileBegin(aTile >= iFetchFirst && aTile <= iFetchLast);
     iContent.PaintContent(p, aTile * iTileH, (aTile + 1) * iTileH);
     aSlot.iMissing = iContent.TileEnd();
-    gc.SetOrigin(TPoint(0, 0));
+    UiGcSetOrigin(gc, TPoint(0, 0));
     aSlot.iTile = aTile;
     aSlot.iValid = ETrue;
     iRendered++;
@@ -363,7 +363,7 @@ void CUiStrip::Prepare(TDisplayMode aMode, CUiFonts& aFonts, MUiStripContent& aS
         }
     if (!iDirty) return;
     CFbsBitGc& gc = iCanvas->Gc();
-    gc.Reset();
+    UiGcReset(gc);
     TUiPainter p(gc, aFonts, aScreenW);
     TSize s = iCanvas->Size();
     p.Rect(0, 0, s.iWidth, s.iHeight, aBg);

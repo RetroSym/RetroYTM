@@ -1,6 +1,13 @@
 // ui_gfx: theme colours, font cache, painter over CFbsBitGc, vector icons.
 // Port of the Painter/icon() parts of ../pys60/ui.py. Font sizes in pixels,
 // y = top of the text line (like the Python painter).
+//
+// Smooth drawing: every offscreen canvas is 32-bit (EColor16MU) and known to
+// the painter, so round cards, pills, circles, rings, icons, lines and
+// artwork corners are drawn anti-aliased (core/aa) instead of with the gc's
+// stair-stepped shapes; text uses the phone's own anti-aliased font. Code
+// that moves a canvas gc's origin or clip must use UiGcSetOrigin / UiGcSetClip /
+// UiGcNoClip / UiGcReset (or the painter's own) so the smooth shapes follow.
 #ifndef UI_GFX_H
 #define UI_GFX_H
 #include <e32base.h>
@@ -62,13 +69,38 @@ private:
 // 1/360 of it: 360x640 portrait = 1 px, 640x480 (Nokia E6) = 4/3 px. aW is not used.
 extern TInt gUiUnitBase;
 
+namespace yt { class AaPath; }
+class CUiCanvas;
+
+// what a canvas gc is drawing into, and where (kept in step with the gc)
+struct TUiGcState
+    {
+    CFbsBitGc* iGc;
+    CFbsBitmap* iBmp;
+    TPoint iOrigin;
+    TRect iClip;            // device coordinates
+    TBool iClipOn;
+    TUiGcState* iNext;
+    };
+// these change the gc and what the smooth shapes use; a gc that is not a
+// CUiCanvas's just gets the gc call
+void UiGcReset(CFbsBitGc& aGc);
+void UiGcSetOrigin(CFbsBitGc& aGc, const TPoint& aOrigin);
+void UiGcSetClip(CFbsBitGc& aGc, const TRect& aRect);     // logical coordinates
+void UiGcNoClip(CFbsBitGc& aGc);
+
 class TUiPainter
     {
 public:
     TUiPainter(CFbsBitGc& aGc, CUiFonts& aFonts, TInt aW);
     TInt U(TInt v) const { return v * gUiUnitBase / 360; }
+    void SetOrigin(const TPoint& aOrigin) { UiGcSetOrigin(iGc, aOrigin); }
+    void SetClip(const TRect& aRect) { UiGcSetClip(iGc, aRect); }
+    void NoClip() { UiGcNoClip(iGc); }
     void Rect(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol);
     void RRect(TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol);
+    // fully round ends (bars, tracks, progress fills, scroll thumbs)
+    void Pill(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol) { RRect(x1, y1, x2, y2, Max(x2 - x1, y2 - y1), aCol); }
     void Frame(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol);
     void Circle(TInt cx, TInt cy, TInt r, TUint32 aCol);
     void Ring(TInt cx, TInt cy, TInt r, TUint32 aCol, TInt aW);
@@ -85,15 +117,40 @@ public:
               TInt aMaxLines, TBool aBold, TInt aStep, TBool aDraw);
     void Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol);
     void Image(const CFbsBitmap* aBmp, TInt x, TInt y) { iGc.BitBlt(TPoint(x, y), aBmp); }
+    // artwork with smooth round corners of radius r (blended into what is
+    // under them); square when r < 1 or the bitmaps are not 32-bit
+    void ImageRound(const CFbsBitmap* aBmp, TInt x, TInt y, TInt r);
+    // a see-through round rectangle: aCol at aAlpha (0..255) over what is there
+    // (press highlights); r 0 = square
+    void Wash(TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol, TInt aAlpha);
+    // a round rectangle's outline, aW pixels wide, inside the box
+    void RFrame(TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol, TInt aW = 1);
+    // true when shapes come out smooth (32-bit canvas known to the painter)
+    TBool Smooth() const;
+    // gather the round shapes drawn between these into one smooth fill of
+    // aCol (for a glyph made of overlapping parts in one colour); aStore lives
+    // on the caller's stack. Not nested; Icon() does this by itself.
+    void BeginShape(yt::AaPath& aStore) { if (Smooth() && !iBatch) iBatch = &aStore; }
+    void EndShape(TUint32 aCol);
     CFbsBitGc& Gc() { return iGc; }
 private:
+    // smooth fill of a path (1/256 pixel units, logical coordinates);
+    // EFalse when it cannot (then the caller uses the gc)
+    TBool Fill(yt::AaPath& aPath, TUint32 aCol, TInt aAlpha = 255);
+    void IconParts(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol);
     void IconPoly(const TInt* aPm, TInt aN, TInt cx, TInt cy, TInt h, TUint32 aCol, TInt aDir);
     void IconLines(const TInt* aPm, TInt aN, TInt cx, TInt cy, TInt h, TUint32 aCol, TInt aW, TInt aDir);
     void IconRect(TInt x1, TInt y1, TInt x2, TInt y2, TInt cx, TInt cy, TInt h, TUint32 aCol);
     CFbsBitGc& iGc;
     CUiFonts& iFonts;
     TInt iW;
+    TUiGcState* iState;     // NULL: not a canvas gc (hard-edged gc shapes)
+    yt::AaPath* iBatch;     // while drawing an icon: shapes gather here, filled once
     };
+
+// the display mode of every UI canvas and cached picture: 32-bit, so shapes,
+// text and artwork blend smoothly
+const TDisplayMode KUiMode = EColor16MU;
 
 // An offscreen bitmap with its device and gc.
 class CUiCanvas : public CBase
@@ -110,6 +167,8 @@ private:
     CFbsBitmap* iBmp;
     CFbsBitmapDevice* iDev;
     CFbsBitGc* iGc;
+    TUiGcState iState;
+    TBool iListed;
     };
 
 // UTF-8 -> UTF-16 into a new HBufC (NULL-safe: empty text for NULL)

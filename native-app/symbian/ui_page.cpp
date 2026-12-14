@@ -943,8 +943,12 @@ void CUiPage::DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt
         {
         // select mode: a check circle on the left, chosen rows tinted amber fading to the background
         if (aSel)
-            for (TInt k = 0; k < 6; k++)
-                aP.Rect(w * k / 6, y, w * (k + 1) / 6, y + bh, UiBlend(KUiSelTint, KUiBg, k * 170));
+            {
+            // a smooth fade (narrow strips: no visible steps)
+            TInt st = Max(1, iView.U(2));
+            for (TInt x = 0; x < w; x += st)
+                aP.Rect(x, y, Min(w, x + st), y + bh, UiBlend(KUiSelTint, KUiBg, x * 1000 / w));
+            }
         TInt cx = iView.U(28), cy = y + bh / 2, r = iView.U(11);
         if (aSel)
             {
@@ -1210,7 +1214,7 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
     iArea = aArea;
     UpdateMax();
     CFbsBitGc& gc = aP.Gc();
-    gc.SetClippingRect(aArea);
+    UiGcSetClip(gc, aArea);
     TInt scroll = iScroll.Pos();
     iTiles->Blit(gc, scroll, aArea);
     TInt vh = aArea.Height();
@@ -1236,7 +1240,7 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
         TInt bar = Max(iView.U(30), vh * vh / (iTotal + 1));
         TInt by = aArea.iTl.iY + (TInt)((TInt64)(vh - bar) * scroll / mx);
         TBool fast = iTotal > 3 * vh;       // long list: the bar can be dragged
-        aP.Rect(aArea.iBr.iX - iView.U(fast ? 6 : 3), by, aArea.iBr.iX, by + bar, iBarDrag ? KUiFg : KUiCard2);
+        aP.Pill(aArea.iBr.iX - iView.U(fast ? 6 : 3), by, aArea.iBr.iX, by + bar, iBarDrag ? KUiFg : KUiCard2);
         if (iBarDrag)
             {
             // first letter of the row at the top of the view
@@ -1254,7 +1258,7 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
                 }
             }
         }
-    gc.CancelClippingRect();
+    UiGcNoClip(gc);
     }
 
 // ------------------------------------------------------------------ input

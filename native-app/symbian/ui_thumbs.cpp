@@ -3,6 +3,7 @@
 #include <bitdev.h>
 #include <bitstd.h>
 #include "ui_thumbs.h"
+#include "../core/aa.h"
 #include "ui_log.h"
 
 CUiThumbs* CUiThumbs::NewL(RFs& aFs, MUiThumbsObserver& aObs, TDisplayMode aMode)
@@ -262,6 +263,27 @@ void CUiThumbs::RunL()
     Kick();
     }
 
+// Area-average resize (core/aa) of aSrc's aRect into all of aDst: no stair
+// steps or speckle in the artwork, unlike the gc's nearest-pixel DrawBitmap.
+// EFalse when the bitmaps are not 32-bit (then the caller uses the gc).
+static TBool SmoothScale(CFbsBitmap& aSrc, const TRect& aRect, CFbsBitmap& aDst)
+    {
+    if (aSrc.DisplayMode() != EColor16MU || aDst.DisplayMode() != EColor16MU) return EFalse;
+    TSize ss = aSrc.SizeInPixels(), ds = aDst.SizeInPixels();
+    aDst.LockHeap();          // one heap lock covers both bitmaps
+    yt::AaImage in, out;
+    in.px = (yt::aa_u32*)aSrc.DataAddress();
+    in.w = ss.iWidth; in.h = ss.iHeight;
+    in.stride = CFbsBitmap::ScanLineLength(ss.iWidth, EColor16MU) / 4;
+    out.px = (yt::aa_u32*)aDst.DataAddress();
+    out.w = ds.iWidth; out.h = ds.iHeight;
+    out.stride = CFbsBitmap::ScanLineLength(ds.iWidth, EColor16MU) / 4;
+    TBool ok = in.px && out.px;
+    if (ok) yt::aaScale(in, aRect.iTl.iX, aRect.iTl.iY, aRect.Width(), aRect.Height(), out);
+    aDst.UnlockHeap();
+    return ok;
+    }
+
 void CUiThumbs::FinishL()
     {
     TInt i = Find(*iDecUrl);
@@ -288,7 +310,7 @@ void CUiThumbs::FinishL()
         User::LeaveIfError(dev->CreateContext(gc));
         if (side == s)
             gc->BitBlt(TPoint(0, 0), iDecoded, src);
-        else
+        else if (!SmoothScale(*iDecoded, src, *bmp))
             gc->DrawBitmap(TRect(0, 0, s, s), iDecoded, src);
         delete gc;
         CleanupStack::PopAndDestroy(dev);

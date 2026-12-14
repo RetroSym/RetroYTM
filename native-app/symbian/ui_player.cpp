@@ -330,15 +330,14 @@ void CUiPlayer::RenderStaticL()
     UpdateTint();
     iStaticDirty = EFalse;
     CFbsBitGc& gc = iStatic->Gc();
-    gc.Reset();
+    UiGcReset(gc);
     TUiPainter p(gc, iView.Fonts(), iView.W());
     TInt w = iView.W(), h = iView.H();
     MUiModel& m = iView.Model();
     const CUiItem* it = m.Current();
-    // gradient in 8 px bands
-    TInt step = iView.U(8);
-    for (TInt y = 0; y < h; y += step)
-        p.Rect(0, y, w, Min(h, y + step), Grad(y));
+    // gradient one line at a time: no visible bands on the 32-bit buffer
+    for (TInt y = 0; y < h; y++)
+        p.Rect(0, y, w, y + 1, Grad(y));
     _LIT(KNothing, "Nothing playing");
     const TDesC& title = it ? *it->iTitle : KNothing();
     const TDesC& artist = it ? (it->iArtist->Length() ? *it->iArtist : *it->iSub) : KNullDesC();
@@ -358,11 +357,13 @@ void CUiPlayer::RenderStaticL()
         TInt ax = (w - a) / 2, ay = iView.U(58);
         for (TInt k = 6; k > 0; k--)
             {
-            TUint32 c = UiBlend(Grad(ay + a), 0x000000, 120 * (7 - k));
-            p.RRect(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.U(8), c);
+            // a soft see-through shadow (layers add up towards the middle)
+            if (p.Smooth()) p.Wash(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.ArtRadius(a) + k, 0x000000, 30);
+            else p.RRect(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.ArtRadius(a) + k,
+                         UiBlend(Grad(ay + a), 0x000000, 120 * (7 - k)));
             }
         if (it) iView.Art(p, it, ax, ay, a);
-        else { p.RRect(ax, ay, ax + a, ay + a, iView.U(4), KUiCard2); p.Icon(EIcNote, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
+        else { p.RRect(ax, ay, ax + a, ay + a, iView.ArtRadius(a), KUiCard2); p.Icon(EIcNote, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
         TInt y = ay + a + iView.U(20);
         TUint32 bgc = Grad(y);
         TInt tw = w - iView.U(48) - iView.U(100);
@@ -397,7 +398,7 @@ void CUiPlayer::RenderStaticL()
             p.Icon(EIcPlus, w - iView.U(40), vy, iView.U(16), off);
             TInt v = m.VolumePermille();
             p.RRect(iView.U(76), vy - iView.U(2), w - iView.U(76), vy + iView.U(2), iView.U(2), UiBlend(bgc, KUiFg, 250));
-            p.Rect(iView.U(76), vy - iView.U(2), iView.U(76) + (w - iView.U(152)) * v / 1000, vy + iView.U(2), UiBlend(bgc, KUiFg, 800));
+            p.Pill(iView.U(76), vy - iView.U(2), iView.U(76) + (w - iView.U(152)) * v / 1000, vy + iView.U(2), UiBlend(bgc, KUiFg, 800));
             }
         }
     else
@@ -452,11 +453,12 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
     TInt a = iArtA, ax = iArtX, ay = iArtY;
     for (TInt k = 6; k > 0; k--)
         {
-        TUint32 c = UiBlend(Grad(ay + a), 0x000000, 120 * (7 - k));
-        p.RRect(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.U(8), c);
+        if (p.Smooth()) p.Wash(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.ArtRadius(a) + k, 0x000000, 30);
+        else p.RRect(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.ArtRadius(a) + k,
+                     UiBlend(Grad(ay + a), 0x000000, 120 * (7 - k)));
         }
     if (it) iView.Art(p, it, ax, ay, a);
-    else { p.RRect(ax, ay, ax + a, ay + a, iView.U(4), KUiCard2); p.Icon(EIcNote, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
+    else { p.RRect(ax, ay, ax + a, ay + a, iView.ArtRadius(a), KUiCard2); p.Icon(EIcNote, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
     // volume under the art
     TInt vy = ay + a + iView.U(36);
     TUint32 vbg = Grad(vy);
@@ -466,7 +468,7 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
     TInt vx1 = ax + iView.U(32), vx2 = ax + a - iView.U(32);
     TInt v = m.VolumePermille();
     p.RRect(vx1, vy - iView.U(2), vx2, vy + iView.U(2), iView.U(2), UiBlend(vbg, KUiFg, 250));
-    p.Rect(vx1, vy - iView.U(2), vx1 + (vx2 - vx1) * v / 1000, vy + iView.U(2), UiBlend(vbg, KUiFg, 800));
+    p.Pill(vx1, vy - iView.U(2), vx1 + (vx2 - vx1) * v / 1000, vy + iView.U(2), UiBlend(vbg, KUiFg, 800));
     if (ListTab() == ENowLyrics)
         {
         _LIT(KSrc, "Lyrics from LRCLIB");
@@ -489,7 +491,7 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
         TUint32 c = on ? KUiFg : UiBlend(Grad(ty + iView.U(14)), KUiFg, 650);
         TInt lbw = p.Width(label, iView.U(12), ETrue);
         p.Text((x1 + x2 - lbw) / 2, ty + iView.U(8), label, c, iView.U(12), ETrue);
-        if (on) p.Rect((x1 + x2 - lbw) / 2, ty + iView.U(28), (x1 + x2 + lbw) / 2, ty + iView.U(30), KUiFg);
+        if (on) p.Pill((x1 + x2 - lbw) / 2, ty + iView.U(28), (x1 + x2 + lbw) / 2, ty + iView.U(30), KUiFg);
         }
     p.Rect(lx + iView.U(16), iTopH - 1, w - iView.U(16), iTopH, UiBlend(Grad(iTopH), KUiFg, 120));
     // controls: shuffle, previous, play, next, repeat, like in six equal slots
@@ -524,9 +526,9 @@ void CUiPlayer::DrawSeek(TUiPainter& aP)
     aP.RRect(bx1, y - iView.U(2), bx2, y + iView.U(2), iView.U(2), UiBlend(bgc, KUiFg, 250));
     TInt avail = Min(m.AvailableMs(), dur);
     if (avail > 0)
-        aP.Rect(bx1, y - iView.U(2), bx1 + (TInt)((TInt64)(bx2 - bx1) * avail / dur), y + iView.U(2), UiBlend(bgc, KUiFg, 400));
+        aP.Pill(bx1, y - iView.U(2), bx1 + (TInt)((TInt64)(bx2 - bx1) * avail / dur), y + iView.U(2), UiBlend(bgc, KUiFg, 400));
     TInt px = bx1 + (TInt)((TInt64)(bx2 - bx1) * pos / dur);
-    aP.Rect(bx1, y - iView.U(2), px, y + iView.U(2), KUiFg);
+    aP.Pill(bx1, y - iView.U(2), px, y + iView.U(2), KUiFg);
     TBool full = iTab == ENowPlayer || iLand;     // knob, times and status
     if (full) aP.Circle(px, y, iView.U(6), KUiFg);
     if (!full) return;
@@ -561,11 +563,11 @@ void CUiPlayer::Draw(TUiPainter& aP, const TRect& /*aArea*/)
     if (ListTab() != ENowPlayer)
         {
         TRect list(iListX, iTopH, iView.W(), iBottomY);
-        gc.SetClippingRect(list);
+        UiGcSetClip(gc, list);
         iTiles->Blit(gc, iScroll.Pos(), list);
         if (iDown && !iDragging && !iStopped && iPress.iType != EActNone)
             iView.Veil(gc, iPress.iBox);
-        gc.CancelClippingRect();
+        UiGcNoClip(gc);
         // landscape: the controls beside the list get the pressed look too
         if (iLand && iDown && !iDragging && !iListTouch && iPress.iType != EActNone && iPress.iType != EActSeek)
             iView.Veil(gc, iPress.iBox);

@@ -13,11 +13,19 @@ Use only: plain C++98, own small containers. No Python anywhere in this app.
     translit.h/.cpp Indic romanisation (agent core-misc)
     id3.h/.cpp      ID3v1/v2 read, ID3v2.3 write, name_parts, song_filename (agent core-misc)
     hls.h/.cpp      m3u8 parse, ADTS/ID3 segment filter (agent core-misc)
+    aa.h/.cpp       smooth (anti-aliased) shape fill, round-cornered artwork blit, area-average
+                    resize on 32-bit 0x00RRGGBB memory (from RetroGallery core/aa)
 - symbian/ Symbian-only code:
     net.h/.cpp      async HTTPS over the RetroTLS core on a worker thread (agent net)
     player.h/.cpp   MMF playback, queue, cache, RemCon volume keys (agent player)
     ui*.h/.cpp, app*.h/.cpp  Avkon shell + UI engine + screens (agent ui)
 - tests/   host tests per module (tests/test_<module>.cpp, run via tests/run.sh, g++ -std=gnu++98 -Wall)
+    test_gfx runs the real painter (symbian/ui_gfx.cpp) on tests/symbian_mock (a tiny stand-in
+    for the Symbian bitmap and gc), so drawing changes can be checked without the SDK
+- Smooth UI: every canvas is EColor16MU (KUiMode) and registered with the painter; TUiPainter
+  draws round rects, pills, circles, rings, lines, icons and artwork corners anti-aliased.
+  Code that changes a canvas gc's origin or clip must use UiGcSetOrigin / UiGcSetClip /
+  UiGcNoClip / UiGcReset (ui_gfx.h), never the gc's own calls, or smooth shapes land wrong.
 - build: one shared flock: `flock /tmp/symbian-build.lock <build command>` around EVERY abld/bldmake run
   (the laptop has 7.5 GB RAM and one toolchain). Only the coordinator uses the phone (symdb): do NOT touch it.
 

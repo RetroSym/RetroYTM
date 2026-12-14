@@ -22,7 +22,7 @@ SOURCE          net.cpp player.cpp queue.cpp cache.cpp volkeys.cpp soundfx.cpp
 SOURCE          ui_eq.cpp
 
 SOURCEPATH      ..\core
-SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp
+SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
 
 SOURCEPATH      ..\data
 START RESOURCE  retroytmn.rss

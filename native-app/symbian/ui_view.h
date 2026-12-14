@@ -45,8 +45,10 @@ public:
     void DoAction(const TUiAction& aAct);
     void Toast(const TDesC& aText);
     // thumbnail or placeholder in an s x s square
+    // artwork with smooth round corners; aRound EFalse draws it as a circle (artists)
     void Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool aRound = ETrue);
-    void ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s);
+    void ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s, TInt aR = -1);
+    TInt ArtRadius(TInt aSize) const;     // corner radius for artwork of that size
     // painting far from the view: draw cached thumbnails only, note what was left out
     void SetThumbFetch(TBool aFetch) { iThumbFetch = aFetch; if (aFetch) iThumbMissed = EFalse; }
     void BeginThumbScope(TBool aFetch) { iThumbFetch = aFetch; iThumbMissed = EFalse; }

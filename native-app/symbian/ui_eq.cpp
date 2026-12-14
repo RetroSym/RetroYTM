@@ -1,5 +1,6 @@
 // ui_eq: see ui_eq.h
 #include "ui_eq.h"
+#include "../core/aa.h"
 #include "ui_view.h"
 #include "ui_log.h"
 
@@ -45,12 +46,15 @@ void UiEqIcon(TUiPainter& aP, TInt cx, TInt cy, TInt s, TUint32 aCol)
     // three vertical lines with a knob each, at different heights
     TInt h = s / 2, gap = s * 3 / 10, w = Max(1, s / 10), r = Max(2, s / 7);
     static const TInt KKnob[3] = { -3, 3, -1 };        // knob offset in tenths of s
+    yt::AaPath shape;
+    aP.BeginShape(shape);
     for (TInt i = 0; i < 3; i++)
         {
         TInt x = cx + (i - 1) * gap;
-        aP.Rect(x - w / 2, cy - h, x - w / 2 + w, cy + h, aCol);
+        aP.Pill(x - w / 2, cy - h, x - w / 2 + w, cy + h, aCol);
         aP.Circle(x, cy + KKnob[i] * s / 10, r, aCol);
         }
+    aP.EndShape(aCol);
     }
 
 CUiEq* CUiEq::NewL(CUiView& aView, CUiScreen& aUnder)
@@ -149,7 +153,7 @@ void CUiEq::DrawUnder()
     if (!iUnderCv || !iBlack || !iDimMask) return;
     iUnderDirty = EFalse;
     CFbsBitGc& gc = iUnderCv->Gc();
-    gc.Reset();
+    UiGcReset(gc);
     TUiPainter up(gc, iView.Fonts(), iView.W());
     iUnder.Draw(up, TRect(iUnderCv->Size()));
     TInt w = iView.W(), h = iView.H(), sh = iBlack->Size().iHeight;
@@ -299,7 +303,7 @@ void CUiEq::DrawChips(TUiPainter& aP)
     TInt maxX = Max(0, x + iView.U(8) - iChipRow.Width());
     iChipX = Max(0, Min(maxX, iChipX));
     CFbsBitGc& gc = aP.Gc();
-    gc.SetClippingRect(iChipRow);
+    UiGcSetClip(gc, iChipRow);
     TInt ox = iChipRow.iTl.iX - iChipX;
     TInt y1 = iChipRow.iTl.iY, y2 = iChipRow.iBr.iY;
     for (TInt i = 0; i < iChipCount; i++)
@@ -310,7 +314,7 @@ void CUiEq::DrawChips(TUiPainter& aP)
         aP.RRect(cx1, y1, cx2, y2, (y2 - y1) / 2, on ? KUiFg : KUiChip);
         aP.TextCentre((cx1 + cx2) / 2, y1 + (y2 - y1 - iView.U(16)) / 2, *(*names)[i], on ? 0x111111 : KUiFg, iView.U(13), on);
         }
-    gc.CancelClippingRect();
+    UiGcNoClip(gc);
     }
 
 void CUiEq::DrawBands(TUiPainter& aP, TBool aBig)
@@ -330,7 +334,7 @@ void CUiEq::DrawBands(TUiPainter& aP, TBool aBig)
         aP.RRect(cx - tw / 2, iTrackT, cx - tw / 2 + tw, iTrackB, tw / 2, KTrack);
         TInt ly = YOf(iEq.iLevel[i]);
         TInt fy1 = Min(ly, zy), fy2 = Max(ly, zy);
-        if (fy2 > fy1) aP.Rect(cx - tw / 2, fy1, cx - tw / 2 + tw, fy2, live ? KUiAcc : KUiDim);
+        if (fy2 > fy1) aP.Pill(cx - tw / 2, fy1, cx - tw / 2 + tw, fy2, live ? KUiAcc : KUiDim);
         TBool grabbed = iDown && iHit == EHBand && iHitArg == i;
         if (grabbed) aP.Circle(cx, ly, kr + iView.U(5), UiBlend(KUiBg, KUiAcc, 300));
         aP.Circle(cx, ly, kr, live ? KUiFg : KDimKnob);
@@ -386,7 +390,7 @@ void CUiEq::DrawFxCard(TUiPainter& aP)
             TBool live = iEq.iOn;
             aP.RRect(iWideX1, y - iView.U(2), iWideX2, y + iView.U(2), iView.U(2), KTrack);
             TInt kx = iWideX1 + (iWideX2 - iWideX1) * iEq.iWide / 100;
-            aP.Rect(iWideX1, y - iView.U(2), kx, y + iView.U(2), live ? KUiAcc : KUiDim);
+            aP.Pill(iWideX1, y - iView.U(2), kx, y + iView.U(2), live ? KUiAcc : KUiDim);
             aP.Circle(kx, y, iView.U(7), live ? KUiFg : KDimKnob);
             }
         else
