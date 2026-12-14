@@ -53,11 +53,15 @@ private:
     CFont* iFont[KMax];
     };
 
+// layout unit base in pixels: the SHORTER screen side (set by the view). A unit is
+// 1/360 of it: 360x640 portrait = 1 px, 640x480 (Nokia E6) = 4/3 px. aW is not used.
+extern TInt gUiUnitBase;
+
 class TUiPainter
     {
 public:
     TUiPainter(CFbsBitGc& aGc, CUiFonts& aFonts, TInt aW);
-    TInt U(TInt v) const { return v * iW / 360; }
+    TInt U(TInt v) const { return v * gUiUnitBase / 360; }
     void Rect(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol);
     void RRect(TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol);
     void Frame(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol);

@@ -4,6 +4,7 @@
 #include <eikbtgpc.h>
 #include <avkon.hrh>
 #include <aknutils.h>
+#include <hal.h>
 #include "app.h"
 #include "app.hrh"
 #include "ui_view.h"
@@ -21,13 +22,50 @@ CApaDocument* CYtmApplication::CreateDocumentL() { return new (ELeave) CYtmDocum
 TUid CYtmApplication::AppDllUid() const { return KUidRetroYtmN; }
 CEikAppUi* CYtmDocument::CreateAppUiL() { return new (ELeave) CYtmAppUi; }
 
+// the display's own shape (HAL: not turned by the window server), screen size if HAL has none
+static TBool NaturalLandscape(TInt& aW, TInt& aH)
+    {
+    aW = 0; aH = 0;
+    if (HAL::Get(HALData::EDisplayXPixels, aW) != KErrNone || HAL::Get(HALData::EDisplayYPixels, aH) != KErrNone ||
+        aW <= 0 || aH <= 0)
+        {
+        TSize s = CCoeEnv::Static()->ScreenDevice()->SizeInPixels();
+        aW = s.iWidth; aH = s.iHeight;
+        }
+    return aW > aH;
+    }
+
+TInt YtmRotationDefault()
+    {
+    TInt w, h;
+    return NaturalLandscape(w, h) ? 0 : 1;
+    }
+
+void YtmApplyRotation(TInt aSetting)
+    {
+    TInt r = (aSetting < 0 || aSetting > 2) ? YtmRotationDefault() : aSetting;
+    CAknAppUi* ui = static_cast<CAknAppUi*>(CEikonEnv::Static()->EikAppUi());
+    if (!ui) return;
+    CAknAppUiBase::TAppUiOrientation o = r == 1 ? CAknAppUiBase::EAppUiOrientationPortrait :
+        (r == 2 ? CAknAppUiBase::EAppUiOrientationLandscape : CAknAppUiBase::EAppUiOrientationAutomatic);
+    if (ui->Orientation() == o) return;
+    TRAPD(err, ui->SetOrientationL(o));
+    UiLog(_L("rotation: setting %d, orientation %d (err %d)"), aSetting, (TInt)o, err);
+    }
+
 void CYtmAppUi::ConstructL()
     {
-    BaseConstructL(EAknEnableSkin | EAppOrientationPortrait | KAknTouchCompatibleFlag);
+    // the 808 (portrait screen) starts locked to portrait as before; the E6 (landscape
+    // screen) rotates freely. A saved choice is applied when the model starts.
+    TInt dw, dh;
+    TBool land = NaturalLandscape(dw, dh);
+    BaseConstructL(EAknEnableSkin | (land ? EAppOrientationAutomatic : EAppOrientationPortrait) | KAknTouchCompatibleFlag);
     UiLogOpen();
     TBuf<16> ver;
     ver.Copy(_L8(RYTMN_VERSION));
     UiLog(_L("RetroYTM native %S start"), &ver);
+    TPtrC how(land ? _L("auto rotation") : _L("portrait"));
+    UiLog(_L("display %dx%d: %S by default"), dw, dh, &how);
     UiLog(_L("boot: appui base constructed"));
     TRAPD(err, ConstructPartsL());
     if (err != KErrNone)

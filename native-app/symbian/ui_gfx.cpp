@@ -75,6 +75,8 @@ CFont* CUiFonts::Font(TInt aPx, TBool aBold)
     }
 
 // ------------------------------------------------------------------ painter
+TInt gUiUnitBase = 360;
+
 TUiPainter::TUiPainter(CFbsBitGc& aGc, CUiFonts& aFonts, TInt aW)
     : iGc(aGc), iFonts(aFonts), iW(aW)
     {

@@ -42,8 +42,9 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     iMode = sd->DisplayMode();
     if (iMode == EColor16MA || iMode == EColor16M) iMode = EColor16MU;
     if (iMode != EColor16MU && iMode != EColor64K) iMode = EColor16MU;
-    UiLog(_L("view: screen %dx%d, display mode %d, buffers mode %d"), iSize.iWidth, iSize.iHeight,
-          sd->DisplayMode(), iMode);
+    SetUnit();
+    UiLog(_L("view: screen %dx%d, display mode %d, buffers mode %d, unit %d"), iSize.iWidth, iSize.iHeight,
+          sd->DisplayMode(), iMode, iUnit);
     EnableDragEvents();
     Window().SetPointerGrab(ETrue);
     UiLog(_L("boot: view buffers"));
@@ -73,6 +74,13 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     UiLog(_L("boot: view ready"));
     }
 
+void CUiView::SetUnit()
+    {
+    iUnit = Min(iSize.iWidth, iSize.iHeight);
+    if (iUnit <= 0) iUnit = 360;
+    gUiUnitBase = iUnit;
+    }
+
 void CUiView::CreateBuffersL()
     {
     delete iBack; iBack = NULL;
@@ -81,6 +89,8 @@ void CUiView::CreateBuffersL()
     delete iVeilWhite; iVeilWhite = NULL;
     delete iVeilMask; iVeilMask = NULL;
     iBack = CUiCanvas::NewL(iSize, iMode, ETrue);
+    iBack->Gc().SetBrushColor(UiRgb(KUiBg));      // the window may show it before the first frame
+    iBack->Gc().Clear();
     iTop = CUiCanvas::NewL(TSize(iSize.iWidth, U(56)), iMode);
     iBottom = CUiCanvas::NewL(TSize(iSize.iWidth, U(52) + U(56)), iMode);
     TSize vs(iSize.iWidth, U(240));
@@ -132,8 +142,17 @@ TBool CUiView::HasMini()
     return iModel.Current() != NULL;
     }
 
+// bottom chrome: portrait = mini player (52) over the tabs (56); landscape = one 56 bar,
+// the tabs on the left (this wide) and the mini player beside them
+TInt CUiView::TabsW() const
+    {
+    if (Land() && const_cast<CUiView*>(this)->HasMini()) return Min(U(192), iSize.iWidth / 2);
+    return iSize.iWidth;
+    }
+
 TRect CUiView::ContentRect() const
     {
+    if (Land()) return TRect(0, U(56), iSize.iWidth, iSize.iHeight - U(56));
     TInt tabs = iSize.iHeight - U(56);
     TInt bottom = const_cast<CUiView*>(this)->HasMini() ? tabs - U(52) : tabs;
     return TRect(0, U(56), iSize.iWidth, bottom);
@@ -502,6 +521,7 @@ void CUiView::Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, 
 
 void CUiView::Veil(CFbsBitGc& aGc, const TRect& aBox)
     {
+    if (!iVeilWhite || !iVeilMask) return;
     TRect b = aBox;
     b.Intersection(TRect(iSize));
     if (b.IsEmpty() || b.Height() > iVeilWhite->Size().iHeight) return;
@@ -587,6 +607,7 @@ void CUiView::RenderBottom()
     gc.Reset();
     TUiPainter p(gc, *iFonts, W());
     TInt w = W();
+    if (Land()) { RenderBottomLand(p); return; }
     TInt y1 = 0, y2 = U(52);
     const CUiItem* it = iModel.Current();
     if (it)
@@ -637,6 +658,57 @@ void CUiView::RenderBottom()
         }
     }
 
+// landscape: one bar, the tabs on the left, the mini player on the right
+void CUiView::RenderBottomLand(TUiPainter& p)
+    {
+    TInt w = W(), bh = U(56);
+    TInt tw = TabsW();
+    p.Rect(0, 0, w, bh, KUiBar);
+    p.Rect(0, 0, w, 1, KUiLine);
+    _LIT(KHome, "Home"); _LIT(KExplore, "Explore"); _LIT(KLibrary, "Library");
+    for (TInt i = 0; i < ETabCount; i++)
+        {
+        const TDesC& label = i == 0 ? KHome() : (i == 1 ? KExplore() : KLibrary());
+        TInt icon = i == 0 ? EIcHomeO : (i == 1 ? EIcExploreO : EIcLibraryO);
+        TInt x1 = tw * i / ETabCount, x2 = tw * (i + 1) / ETabCount;
+        TBool on = iTab == i && iStack.Count() == 0;
+        TUint32 col = on ? KUiFg : KUiSub;
+        TInt cx = (x1 + x2) / 2;
+        p.Icon(icon, cx, U(20), U(22), col);
+        p.TextCentre(cx, U(36), label, col, U(11));
+        }
+    const CUiItem* it = iModel.Current();
+    if (!it) return;
+    TInt mx = tw;
+    p.Rect(mx, 0, w, bh, KUiMini);
+    TInt dur = iModel.DurationMs();
+    if (dur <= 0) dur = 1;
+    TInt pos = Min(iModel.PositionMs(), dur);
+    p.Rect(mx, 0, w, U(2), 0x3A3A3A);
+    p.Rect(mx, 0, mx + (TInt)((TInt64)(w - mx) * pos / dur), U(2), KUiFg);
+    TInt a = U(40);
+    TInt ax = mx + U(10), ay = (bh - a) / 2;
+    Art(p, it, ax, ay, a);
+    TInt tx = ax + a + U(10);
+    TInt txw = w - tx - U(96);
+    p.TextFit(tx, U(10), *it->iTitle, KUiFg, U(14), txw);
+    TBuf<64> sub;
+    TUint32 sc = KUiSub;
+    TInt st = iModel.PlayState();
+    if (st == EUiError) { sub.Copy(_L("Cannot play")); sc = KUiErr; }
+    else if (st == EUiLoading)
+        {
+        TInt b = iModel.BufferingPercent();
+        if (b >= 0) sub.Format(_L("Loading %d%%"), b);
+        else sub.Copy(_L("Loading..."));
+        }
+    else sub.Copy((it->iArtist->Length() ? *it->iArtist : *it->iSub).Left(64));
+    p.TextFit(tx, U(29), sub, sc, U(12), txw);
+    TInt cy = bh / 2;
+    PlayButton(p, w - U(70), cy, U(28), EFalse, KUiFg, KUiFg);
+    p.Icon(EIcNext, w - U(24), cy, U(20), KUiFg);
+    }
+
 // left edge of the Select all / none pill (select mode top bar)
 TInt CUiView::SelPillX()
     {
@@ -674,6 +746,23 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
         return ETrue;
         }
     TInt tabs = H() - U(56);
+    if (Land() && y >= tabs)
+        {
+        TInt tw = TabsW();
+        if (x < tw)
+            {
+            TInt i = x * ETabCount / tw;
+            if (i >= ETabCount) i = ETabCount - 1;
+            a.iType = EActTab; a.iArg = i;
+            a.iBox = TRect(tw * i / ETabCount, tabs, tw * (i + 1) / ETabCount, H());
+            return ETrue;
+            }
+        TInt bx = w - U(70);
+        if (x >= w - U(46)) { a.iType = EActNext; a.iBox = TRect(w - U(46), tabs, w, H()); }
+        else if (x >= bx - U(24) && x < bx + U(24)) { a.iType = EActToggle; a.iBox = TRect(bx - U(24), tabs, bx + U(24), H()); }
+        else { a.iType = EActNowOpen; a.iBox = TRect(tw, tabs, bx - U(24), H()); }
+        return ETrue;
+        }
     if (y >= tabs)
         {
         TInt i = x * ETabCount / w;
@@ -710,6 +799,7 @@ void CUiView::Redraw()
 
 void CUiView::Render()
     {
+    if (!iBack || !iTop || !iBottom) return;     // buffers lost (no memory after a rotation)
     CFbsBitGc& gc = iBack->Gc();
     TUiPainter p(gc, *iFonts, W());
     CUiScreen* s = Active();
@@ -722,7 +812,9 @@ void CUiView::Render()
         TRect c = ContentRect();
         s->Draw(p, c);
         gc.BitBlt(TPoint(0, 0), iTop->Bitmap());
-        if (HasMini())
+        if (Land())
+            gc.BitBlt(TPoint(0, H() - U(56)), iBottom->Bitmap(), TRect(0, 0, W(), U(56)));
+        else if (HasMini())
             gc.BitBlt(TPoint(0, H() - U(108)), iBottom->Bitmap());
         else
             gc.BitBlt(TPoint(0, H() - U(56)), iBottom->Bitmap(), TRect(0, U(52), W(), U(108)));
@@ -735,7 +827,7 @@ void CUiView::Render()
         TBuf<80> t;
         p.Fit(*iToast, s13, W() - U(48), EFalse, t);
         TInt tw = p.Width(t, s13);
-        TInt y = H() - U(160);
+        TInt y = Land() ? H() - U(104) : H() - U(160);
         if (!iPlayerOpen && TopPage()->Selecting()) y -= U(64);    // above the select bar
         p.RRect((W() - tw) / 2 - U(14), y, (W() + tw) / 2 + U(14), y + U(34), U(17), 0x3A3A3A);
         p.Text((W() - tw) / 2, y + U(9), t, KUiFg, s13);
@@ -853,10 +945,26 @@ void CUiView::SizeChanged()
     TSize s = Size();
     if (s == iSize || s.iWidth == 0) return;
     UiLog(_L("view: size changed to %dx%d"), s.iWidth, s.iHeight);
-    // the layout is portrait-only (AppUi locks it); keep the buffers in step
     iSize = s;
-    TRAP_IGNORE(CreateBuffersL());
-    Redraw();
+    SetUnit();
+    TRAPD(err, CreateBuffersL());
+    if (err != KErrNone) UiLog(_L("view: buffers for the new size failed %d"), err);
+    Relayout();
+    }
+
+// rotation: every screen lays itself out again for the new size (pages keep their
+// scroll, the player its tab); playback is not touched
+void CUiView::Relayout()
+    {
+    HB_STAGE("relayout");
+    for (TInt i = 0; i < ETabCount; i++)
+        if (iRoots[i]) iRoots[i]->SizeChanged();
+    for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->SizeChanged();
+    if (iPlayer) iPlayer->SizeChanged();
+    iFingerDown = EFalse;
+    iChromeTouch = EFalse;
+    iChromeAct.iType = EActNone;
+    ChromeChanged();
     }
 
 void CUiView::HandleResourceChange(TInt aType)

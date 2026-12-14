@@ -15,6 +15,7 @@
 #include "log.h"
 #include "ui_log.h"
 #include "auth.h"
+#include "app.h"
 
 // list page keys (MUiHost::HostListL)
 enum TListKey
@@ -29,7 +30,7 @@ enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation
     };
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
@@ -118,6 +119,7 @@ void CRealModel::StartL()
     {
     LogLine("boot: model start settings");
     CSettings& st = iSvc->Settings();
+    if (st.iRotation >= 0) YtmApplyRotation(st.iRotation);   // the default was set at app start
     UiSetRomanize(st.iRomanize);
     iPlayer->SetVolume(st.iVolumeStep);
     iPlayer->SetRepeat(st.iRepeat);
@@ -1990,6 +1992,12 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     SleepSub(sub);
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
+    TITLE(_L("Display"));
+    {
+    TInt rot = st.iRotation >= 0 && st.iRotation <= 2 ? st.iRotation : YtmRotationDefault();
+    sub.Copy(rot == 1 ? _L("Portrait") : (rot == 2 ? _L("Landscape") : _L("Auto: follows the phone")));
+    }
+    ROW(ESkRotation, _L("Screen rotation"), sub, EIcGear);
     TITLE(_L("Text"));
     ROW(ESkRomanize, _L("Romanise titles"), st.iRomanize ? _L("On: Indic scripts in Latin letters") : _L("Off"), EIcNote);
     TITLE(_L("Music on this phone"));
@@ -2264,6 +2272,21 @@ void CRealModel::SettingL(TInt aArg)
         break;
         }
     case ESkAp: AccessPointL(); break;
+    case ESkRotation:
+        {
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(3);
+        CleanupStack::PushL(o);
+        o->AppendL(_L("Auto"));
+        o->AppendL(_L("Portrait"));
+        o->AppendL(_L("Landscape"));
+        TInt k = Choose(_L("Screen rotation"), *o);
+        CleanupStack::PopAndDestroy(o);
+        if (k < 0) break;
+        st.iRotation = k;
+        st.Save();
+        YtmApplyRotation(k);             // the view lays itself out again for the new size
+        break;
+        }
     case ESkStartOn:
         st.iStartOn = st.iStartOn ? 0 : 1;
         st.Save();

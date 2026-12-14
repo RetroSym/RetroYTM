@@ -24,10 +24,69 @@ void CUiPlayer::ConstructL()
     iStaticDirty = ETrue;
     iLyrAuto = ETrue;
     iCurLine = -1;
-    iTopH = iView.U(112);
-    iBottomY = iView.H() - iView.U(52) - iView.U(108);
-    iStatic = CUiCanvas::NewL(TSize(iView.W(), iView.H()), iView.Mode());
-    iTiles = CUiTiles::NewL(iView.W(), KPlTileH, KPlSlots, iView.Mode(), iView.Fonts(), *this);
+    LayoutL();
+    }
+
+// portrait: the pys60 layout (art on top, tabs at the bottom). Landscape (wider than
+// high, e.g. 640x480 on the E6, 360 units high): the art square on the left, on the
+// right title, the tab strip, the list, the seek bar and one row of controls.
+void CUiPlayer::LayoutL()
+    {
+    TInt w = iView.W(), h = iView.H();
+    iLand = iView.Land();
+    if (!iLand)
+        {
+        iTopH = iView.U(112);
+        iBottomY = h - iView.U(52) - iView.U(108);
+        iListX = 0;
+        iSeekX1 = iView.U(24);
+        iSeekX2 = w - iView.U(24);
+        iLyrSize = iView.U(22);
+        }
+    else
+        {
+        iArtA = iView.U(200);
+        iArtX = iView.U(20);
+        iArtY = iView.U(56);
+        TInt rx = iArtX + iArtA + iView.U(24);
+        iListX = rx - iView.U(16);
+        iTopH = iView.U(100);
+        iBottomY = iView.U(250);
+        iSeekX1 = rx;
+        iSeekX2 = w - iView.U(20);
+        iSeekY = iView.U(266);
+        iCtrlY = iView.U(320);
+        iLyrSize = iView.U(18);
+        }
+    CUiCanvas* st = CUiCanvas::NewL(TSize(w, h), iView.Mode());
+    CleanupStack::PushL(st);
+    CUiTiles* t = CUiTiles::NewL(w - iListX, KPlTileH, KPlSlots, iView.Mode(), iView.Fonts(), *this);
+    CleanupStack::Pop(st);
+    delete iStatic;
+    iStatic = st;
+    delete iTiles;
+    iTiles = t;
+    iStaticDirty = ETrue;
+    }
+
+TInt CUiPlayer::ListW() const
+    {
+    return iView.W() - iListX;
+    }
+
+void CUiPlayer::SizeChanged()
+    {
+    iDown = EFalse;
+    iSeeking = EFalse;
+    iDragging = EFalse;
+    iPress.iType = EActNone;
+    iScroll.Stop();
+    iScroll.SetPos(0);
+    TRAPD(err, LayoutL());
+    if (err != KErrNone) UiLog(_L("player: layout for the new size failed %d"), err);
+    iStaticDirty = ETrue;
+    BuildList();
+    if (ListTab() == ENowLyrics) { iLyrAuto = ETrue; FollowLyrics(EFalse); }
     }
 
 CUiPlayer::~CUiPlayer()
@@ -70,6 +129,8 @@ void CUiPlayer::UpdateTint()
 
 void CUiPlayer::SetTab(TInt aTab)
     {
+    // landscape always shows a list: tapping the one shown keeps it
+    if (iLand && aTab != ENowPlayer && aTab == ListTab()) { iView.Redraw(); return; }
     if (aTab == iTab) aTab = ENowPlayer;      // tapping the open tab closes it
     iTab = aTab;
     iLyrAuto = ETrue;
@@ -81,7 +142,7 @@ void CUiPlayer::SetTab(TInt aTab)
         iView.Model().Request(EFeedRelated, cur, KNullDesC, 0);
         }
     BuildList();
-    if (iTab == ENowLyrics) FollowLyrics(EFalse);
+    if (ListTab() == ENowLyrics) FollowLyrics(EFalse);
     iStaticDirty = ETrue;
     iView.Redraw();
     }
@@ -93,10 +154,11 @@ void CUiPlayer::BuildList()
     iTotal = 0;
     MUiModel& m = iView.Model();
     TInt u = iView.U(1);
+    TInt tab = ListTab();
     // one row: (kind, height, item, arg)
 #define ROW(k, h, it, a) { iRowY.Append(iTotal); iRowH.Append(h); iRowKind.Append(k); \
                            iRowItem.Append((CUiItem*)(it)); iRowArg.Append(a); iTotal += (h); }
-    if (iTab == ENowQueue)
+    if (tab == ENowQueue)
         {
         const RPointerArray<CUiItem>* q = NULL;
         m.Queue(q);
@@ -105,7 +167,7 @@ void CUiPlayer::BuildList()
             for (TInt i = 0; i < q->Count(); i++)
                 ROW(ERowItem, 60 * u, (*q)[i], i);
         }
-    else if (iTab == ENowLyrics)
+    else if (tab == ENowLyrics)
         {
         const CUiLyrics* l = NULL;
         TInt st = m.Lyrics(l);
@@ -113,7 +175,7 @@ void CUiPlayer::BuildList()
             ROW(ERowMsg, 60 * u, NULL, st)
         else
             {
-            TInt size = iView.U(22);
+            TInt size = iLyrSize;
             TInt step = size * 13 / 10;
             TUiPainter p(iStatic->Gc(), iView.Fonts(), iView.W());
             TInt pad = iView.U(8);
@@ -122,14 +184,14 @@ void CUiPlayer::BuildList()
                 {
                 TInt n = 1;
                 if (l->iLines[i]->Length())
-                    n = p.Wrap(*l->iLines[i], 0, 0, iView.W() - iView.U(48), size, 0, 6, ETrue, step, EFalse);
+                    n = p.Wrap(*l->iLines[i], 0, 0, ListW() - iView.U(48), size, 0, 6, ETrue, step, EFalse);
                 if (n < 1) n = 1;
                 ROW(ERowLyric, n * step + iView.U(14), NULL, i);
                 }
             iTotal += (iBottomY - iTopH) / 2;
             }
         }
-    else if (iTab == ENowRelated)
+    else if (tab == ENowRelated)
         {
         const RPointerArray<CUiShelf>* sh = NULL;
         TInt st = m.Feed(EFeedRelated, sh);
@@ -148,7 +210,7 @@ void CUiPlayer::BuildList()
     TInt vh = iBottomY - iTopH;
     iScroll.SetMax(iTotal - vh);
     iCurLine = -1;
-    if (iTab == ENowLyrics) iCurLine = CurrentLine();
+    if (tab == ENowLyrics) iCurLine = CurrentLine();
     iTiles->SetBg(Grad((iTopH + iBottomY) / 2));
     iTiles->InvalidateAll();
     }
@@ -180,7 +242,7 @@ void CUiPlayer::FollowLyrics(TBool aAnimate)
 
 void CUiPlayer::ListItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TUint32 aSub, TBool aCur)
     {
-    TInt w = iView.W();
+    TInt w = ListW();        // tile coordinates: x 0 is the list's left edge
     if (aCur) aP.Rect(0, y, w, y + bh, UiBlend(Grad((iTopH + iBottomY) / 2), KUiFg, 100));
     TInt a = iView.U(48);
     iView.Art(aP, &aIt, iView.U(16), y + (bh - a) / 2, a);
@@ -202,7 +264,8 @@ void CUiPlayer::PaintContent(TUiPainter& aP, TInt aY0, TInt aY1)
     const CUiLyrics* l = NULL;
     m.Lyrics(l);
     const RPointerArray<CUiShelf>* sh = NULL;
-    if (iTab == ENowRelated) m.Feed(EFeedRelated, sh);
+    TInt tab = ListTab();
+    if (tab == ENowRelated) m.Feed(EFeedRelated, sh);
     for (TInt r = 0; r < iRowY.Count(); r++)
         {
         TInt y = iRowY[r], h = iRowH[r];
@@ -227,26 +290,26 @@ void CUiPlayer::PaintContent(TUiPainter& aP, TInt aY0, TInt aY1)
             }
         case ERowItem:
             if (iRowItem[r])
-                ListItem(aP, *iRowItem[r], y, h, sub, iTab == ENowQueue && iRowArg[r] == qi);
+                ListItem(aP, *iRowItem[r], y, h, sub, tab == ENowQueue && iRowArg[r] == qi);
             break;
         case ERowLyric:
             if (l && iRowArg[r] < l->iLines.Count())
                 {
                 TInt i = iRowArg[r];
                 TUint32 c = (!l->iSynced || i == iCurLine) ? KUiFg : dim;
-                TInt size = iView.U(22);
-                aP.Wrap(*l->iLines[i], iView.U(24), y, iView.W() - iView.U(48), size, c, 6, ETrue, size * 13 / 10, ETrue);
+                TInt size = iLyrSize;
+                aP.Wrap(*l->iLines[i], iView.U(24), y, ListW() - iView.U(48), size, c, 6, ETrue, size * 13 / 10, ETrue);
                 }
             break;
         case ERowTitle:
             if (sh && iRowArg[r] < sh->Count())
-                aP.TextFit(iView.U(16), y + iView.U(12), *(*sh)[iRowArg[r]]->iTitle, KUiFg, iView.U(18), iView.W() - iView.U(32), ETrue);
+                aP.TextFit(iView.U(16), y + iView.U(12), *(*sh)[iRowArg[r]]->iTitle, KUiFg, iView.U(18), ListW() - iView.U(32), ETrue);
             break;
         case ERowMsg:
             {
             TInt st = iRowArg[r];
             TPtrC t;
-            if (iTab == ENowLyrics)
+            if (tab == ENowLyrics)
                 t.Set(st == ELoadBusy || st == ELoadNone ? _L("Loading lyrics...") :
                       st == ELoadError ? _L("Could not load lyrics") : _L("No lyrics for this song"));
             else
@@ -279,11 +342,17 @@ void CUiPlayer::RenderStaticL()
     const TDesC& title = it ? *it->iTitle : KNothing();
     const TDesC& artist = it ? (it->iArtist->Length() ? *it->iArtist : *it->iSub) : KNullDesC();
     TInt cx = w / 2;
+    if (iLand)
+        {
+        RenderLand(p, it, title, artist);
+        return;
+        }
     if (iTab == ENowPlayer)
         {
         p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
-        TInt a = iView.U(280);
+        // 280 on 360x640; smaller on a short portrait screen (480x640) so the controls fit
+        TInt a = Max(iView.U(120), Min(iView.U(280), h - iView.U(302)));
         TInt ax = (w - a) / 2, ay = iView.U(58);
         for (TInt k = 6; k > 0; k--)
             {
@@ -364,12 +433,81 @@ void CUiPlayer::RenderStaticL()
         }
     }
 
-void CUiPlayer::DrawSeek(TUiPainter& aP)
+// landscape static layer (see LayoutL)
+void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title, const TDesC& artist)
     {
     MUiModel& m = iView.Model();
     TInt w = iView.W();
+    p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
+    p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
+    // art square on the left with the portrait player's soft shadow
+    TInt a = iArtA, ax = iArtX, ay = iArtY;
+    for (TInt k = 6; k > 0; k--)
+        {
+        TUint32 c = UiBlend(Grad(ay + a), 0x000000, 120 * (7 - k));
+        p.RRect(ax - k + iView.U(2), ay + k * 2, ax + a + k - iView.U(2), ay + a + k * 2, iView.U(8), c);
+        }
+    if (it) iView.Art(p, it, ax, ay, a);
+    else { p.RRect(ax, ay, ax + a, ay + a, iView.U(4), KUiCard2); p.Icon(EIcNote, ax + a / 2, ay + a / 2, a / 2, KUiDim); }
+    // volume under the art
+    TInt vy = ay + a + iView.U(36);
+    TUint32 vbg = Grad(vy);
+    TUint32 off = UiBlend(vbg, KUiFg, 550);
+    p.Icon(EIcMinus, ax + iView.U(12), vy, iView.U(16), off);
+    p.Icon(EIcPlus, ax + a - iView.U(12), vy, iView.U(16), off);
+    TInt vx1 = ax + iView.U(32), vx2 = ax + a - iView.U(32);
+    TInt v = m.VolumePermille();
+    p.RRect(vx1, vy - iView.U(2), vx2, vy + iView.U(2), iView.U(2), UiBlend(vbg, KUiFg, 250));
+    p.Rect(vx1, vy - iView.U(2), vx1 + (vx2 - vx1) * v / 1000, vy + iView.U(2), UiBlend(vbg, KUiFg, 800));
+    if (ListTab() == ENowLyrics)
+        {
+        _LIT(KSrc, "Lyrics from LRCLIB");
+        p.TextCentre(ax + a / 2, vy + iView.U(18), KSrc, UiBlend(Grad(vy + iView.U(24)), KUiFg, 600), iView.U(11));
+        }
+    // title and artist, top right (the menu button is at the far right)
+    TInt rx = iSeekX1;
+    TInt tw = w - iView.U(56) - rx;
+    p.TextFit(rx, iView.U(14), title, KUiFg, iView.U(18), tw, ETrue);
+    p.TextFit(rx, iView.U(38), artist, UiBlend(Grad(iView.U(44)), KUiFg, 750), iView.U(13), tw);
+    // tab strip over the list
+    TInt lx = iListX, lw = w - iListX;
+    TInt ty = iView.U(60);
+    for (TInt i = 0; i < 3; i++)
+        {
+        _LIT(KQ, "UP NEXT"); _LIT(KL, "LYRICS"); _LIT(KR, "RELATED");
+        const TDesC& label = i == 0 ? KQ() : (i == 1 ? KL() : KR());
+        TInt x1 = lx + lw * i / 3, x2 = lx + lw * (i + 1) / 3;
+        TBool on = ListTab() == i + 1;
+        TUint32 c = on ? KUiFg : UiBlend(Grad(ty + iView.U(14)), KUiFg, 650);
+        TInt lbw = p.Width(label, iView.U(12), ETrue);
+        p.Text((x1 + x2 - lbw) / 2, ty + iView.U(8), label, c, iView.U(12), ETrue);
+        if (on) p.Rect((x1 + x2 - lbw) / 2, ty + iView.U(28), (x1 + x2 + lbw) / 2, ty + iView.U(30), KUiFg);
+        }
+    p.Rect(lx + iView.U(16), iTopH - 1, w - iView.U(16), iTopH, UiBlend(Grad(iTopH), KUiFg, 120));
+    // controls: shuffle, previous, play, next, repeat, like in six equal slots
+    TInt cy = iCtrlY;
+    TUint32 cbg = Grad(cy);
+    off = UiBlend(cbg, KUiFg, 550);
+    TInt span = iSeekX2 - iSeekX1;
+    TInt sx[6];
+    for (TInt k = 0; k < 6; k++) sx[k] = iSeekX1 + span * (2 * k + 1) / 12;
+    p.Icon(EIcShuffle, sx[0], cy, iView.U(22), m.Shuffle() ? KUiFg : off);
+    if (m.Shuffle()) p.Circle(sx[0], cy + iView.U(17), iView.U(2), KUiFg);
+    p.Icon(EIcPrev, sx[1], cy, iView.U(24), KUiFg);
+    iView.PlayButton(p, sx[2], cy, iView.U(44), ETrue, KUiFg, 0x111111);
+    p.Icon(EIcNext, sx[3], cy, iView.U(24), KUiFg);
+    TInt rep = m.Repeat();
+    p.Icon(rep == EUiRepeatOne ? EIcRepeat1 : EIcRepeat, sx[4], cy, iView.U(22), rep != EUiRepeatOff ? KUiFg : off);
+    if (rep != EUiRepeatOff) p.Circle(sx[4], cy + iView.U(17), iView.U(2), KUiFg);
+    TBool liked = it && m.Liked(*it);
+    p.Icon(liked ? EIcThumbUpOn : EIcThumbUp, sx[5], cy, iView.U(22), KUiFg);
+    }
+
+void CUiPlayer::DrawSeek(TUiPainter& aP)
+    {
+    MUiModel& m = iView.Model();
     TInt y = iSeekY;
-    TInt bx1 = iView.U(24), bx2 = w - iView.U(24);
+    TInt bx1 = iSeekX1, bx2 = iSeekX2;
     TInt dur = m.DurationMs();
     if (dur <= 0) dur = 1;
     TInt pos = iSeeking ? iSeekMs : m.PositionMs();
@@ -381,8 +519,9 @@ void CUiPlayer::DrawSeek(TUiPainter& aP)
         aP.Rect(bx1, y - iView.U(2), bx1 + (TInt)((TInt64)(bx2 - bx1) * avail / dur), y + iView.U(2), UiBlend(bgc, KUiFg, 400));
     TInt px = bx1 + (TInt)((TInt64)(bx2 - bx1) * pos / dur);
     aP.Rect(bx1, y - iView.U(2), px, y + iView.U(2), KUiFg);
-    if (iTab == ENowPlayer) aP.Circle(px, y, iView.U(6), KUiFg);
-    if (iTab != ENowPlayer) return;
+    TBool full = iTab == ENowPlayer || iLand;     // knob, times and status
+    if (full) aP.Circle(px, y, iView.U(6), KUiFg);
+    if (!full) return;
     TUint32 tc = UiBlend(bgc, KUiFg, 700);
     TBuf<16> t;
     UiFmtTime(pos / 1000, t);
@@ -399,7 +538,7 @@ void CUiPlayer::DrawSeek(TUiPainter& aP)
         if (b >= 0) msg.Format(_L("Loading %d%%"), b);
         else msg.Copy(_L("Loading..."));
         }
-    if (msg.Length()) aP.TextCentre(w / 2, y + iView.U(10), msg, mc, iView.U(12));
+    if (msg.Length()) aP.TextCentre((bx1 + bx2) / 2, y + iView.U(10), msg, mc, iView.U(12));
     }
 
 void CUiPlayer::Draw(TUiPainter& aP, const TRect& /*aArea*/)
@@ -411,14 +550,17 @@ void CUiPlayer::Draw(TUiPainter& aP, const TRect& /*aArea*/)
         }
     CFbsBitGc& gc = aP.Gc();
     gc.BitBlt(TPoint(0, 0), iStatic->Bitmap());
-    if (iTab != ENowPlayer)
+    if (ListTab() != ENowPlayer)
         {
-        TRect list(0, iTopH, iView.W(), iBottomY);
+        TRect list(iListX, iTopH, iView.W(), iBottomY);
         gc.SetClippingRect(list);
         iTiles->Blit(gc, iScroll.Pos(), list);
         if (iDown && !iDragging && !iStopped && iPress.iType != EActNone)
             iView.Veil(gc, iPress.iBox);
         gc.CancelClippingRect();
+        // landscape: the controls beside the list get the pressed look too
+        if (iLand && iDown && !iDragging && !iListTouch && iPress.iType != EActNone && iPress.iType != EActSeek)
+            iView.Veil(gc, iPress.iBox);
         }
     else if (iDown && !iDragging && iPress.iType != EActNone && iPress.iType != EActSeek)
         iView.Veil(gc, iPress.iBox);
@@ -429,6 +571,7 @@ void CUiPlayer::Draw(TUiPainter& aP, const TRect& /*aArea*/)
 TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
     {
     a = TUiAction();
+    if (iLand) return HitLand(aPt, a);
     TInt w = iView.W(), h = iView.H();
     TInt x = aPt.iX, y = aPt.iY;
     TInt cx = w / 2;
@@ -468,25 +611,73 @@ TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
     BOX(EActNext, cx + iView.U(36), cy - iView.U(30), cx + iView.U(100), cy + iView.U(30));
     if (y >= iView.U(50) && y < iTopH)
         { a.iType = EActNowTab; a.iArg = iTab; a.iBox = TRect(0, iView.U(50), w, iTopH); return ETrue; }
-    if (y >= iTopH && y < iBottomY)
-        {
-        TInt c = y - iTopH + iScroll.Pos();
-        for (TInt r = 0; r < iRowY.Count(); r++)
-            if (c >= iRowY[r] && c < iRowY[r] + iRowH[r])
-                {
-                if (iRowKind[r] != ERowItem || !iRowItem[r]) return EFalse;
-                TInt top = iTopH + iRowY[r] - iScroll.Pos();
-                TBool menu = x >= w - iView.U(44);
-                if (iTab == ENowQueue)
-                    { a.iType = menu ? EActQMenu : EActJump; a.iArg = iRowArg[r]; }
-                else
-                    { a.iType = menu ? EActItemMenu : EActOpen; a.iItem = iRowItem[r]; a.iList = NULL; }
-                a.iBox = menu ? TRect(w - iView.U(44), top, w, top + iRowH[r]) : TRect(0, top, w - iView.U(44), top + iRowH[r]);
-                return ETrue;
-                }
-        }
 #undef BOX
+    return HitList(aPt, a);
+    }
+
+// a row of the tab list (queue: jump / its menu; related: open / menu)
+TBool CUiPlayer::HitList(const TPoint& aPt, TUiAction& a)
+    {
+    TInt w = iView.W();
+    TInt x = aPt.iX, y = aPt.iY;
+    if (y < iTopH || y >= iBottomY || x < iListX) return EFalse;
+    TInt c = y - iTopH + iScroll.Pos();
+    for (TInt r = 0; r < iRowY.Count(); r++)
+        if (c >= iRowY[r] && c < iRowY[r] + iRowH[r])
+            {
+            if (iRowKind[r] != ERowItem || !iRowItem[r]) return EFalse;
+            TInt top = iTopH + iRowY[r] - iScroll.Pos();
+            TBool menu = x >= w - iView.U(44);
+            if (ListTab() == ENowQueue)
+                { a.iType = menu ? EActQMenu : EActJump; a.iArg = iRowArg[r]; }
+            else
+                { a.iType = menu ? EActItemMenu : EActOpen; a.iItem = iRowItem[r]; a.iList = NULL; }
+            a.iBox = menu ? TRect(w - iView.U(44), top, w, top + iRowH[r]) : TRect(iListX, top, w - iView.U(44), top + iRowH[r]);
+            return ETrue;
+            }
     return EFalse;
+    }
+
+// landscape: close / menu on top, the tab strip, seek bar, the control row (six equal
+// slots between the seek bar ends), volume under the art, then the list rows
+TBool CUiPlayer::HitLand(const TPoint& aPt, TUiAction& a)
+    {
+    TInt w = iView.W();
+    TInt x = aPt.iX, y = aPt.iY;
+    if (x < iView.U(60) && y < iView.U(56))
+        { a.iType = EActNowClose; a.iBox = TRect(0, 0, iView.U(60), iView.U(56)); return ETrue; }
+    if (x >= w - iView.U(60) && y < iView.U(56))
+        { a.iType = EActPlayerMenu; a.iBox = TRect(w - iView.U(60), 0, w, iView.U(56)); return ETrue; }
+    TInt lw = w - iListX;
+    if (y >= iView.U(56) && y < iTopH && x >= iListX && lw > 0)
+        {
+        TInt i = (x - iListX) * 3 / lw;
+        if (i > 2) i = 2;
+        a.iType = EActNowTab; a.iArg = i + 1;
+        a.iBox = TRect(iListX + lw * i / 3, iView.U(56), iListX + lw * (i + 1) / 3, iTopH);
+        return ETrue;
+        }
+    if (x >= iSeekX1 - iView.U(10) && x < iSeekX2 + iView.U(10) && y >= iSeekY - iView.U(14) && y < iSeekY + iView.U(14))
+        { a.iType = EActSeek; return ETrue; }
+    TInt span = iSeekX2 - iSeekX1;
+    if (span > 0 && y >= iCtrlY - iView.U(28) && y < iCtrlY + iView.U(28) && x >= iSeekX1 - iView.U(8) && x < iSeekX2 + iView.U(8))
+        {
+        static const TInt KAct[6] = { EActShuffle, EActPrev, EActToggle, EActNext, EActRepeat, EActLike };
+        TInt k = x < iSeekX1 ? 0 : (x - iSeekX1) * 6 / span;
+        if (k > 5) k = 5;
+        a.iType = KAct[k];
+        a.iBox = TRect(iSeekX1 + span * k / 6, iCtrlY - iView.U(28), iSeekX1 + span * (k + 1) / 6, iCtrlY + iView.U(28));
+        return ETrue;
+        }
+    TInt vy = iArtY + iArtA + iView.U(36);
+    if (y >= vy - iView.U(20) && y < vy + iView.U(20))
+        {
+        if (x < iArtX + iView.U(40))
+            { a.iType = EActVol; a.iArg = -1; a.iBox = TRect(0, vy - iView.U(20), iArtX + iView.U(40), vy + iView.U(20)); return ETrue; }
+        if (x >= iArtX + iArtA - iView.U(40) && x < iListX)
+            { a.iType = EActVol; a.iArg = 1; a.iBox = TRect(iArtX + iArtA - iView.U(40), vy - iView.U(20), iListX, vy + iView.U(20)); return ETrue; }
+        }
+    return HitList(aPt, a);
     }
 
 void CUiPlayer::PointerDown(const TPoint& aPt, TInt64 aT)
@@ -496,7 +687,7 @@ void CUiPlayer::PointerDown(const TPoint& aPt, TInt64 aT)
     iDownT = aT;
     iDragging = EFalse;
     iStopped = EFalse;
-    iListTouch = iTab != ENowPlayer && aPt.iY >= iTopH && aPt.iY < iBottomY;
+    iListTouch = ListTab() != ENowPlayer && aPt.iY >= iTopH && aPt.iY < iBottomY && aPt.iX >= iListX;
     if (iListTouch) iStopped = iScroll.Down(aT, aPt.iY);
     Hit(aPt, iPress);
     if (iPress.iType == EActSeek)
@@ -512,7 +703,7 @@ void CUiPlayer::PointerDrag(const TPoint& aPt, TInt64 aT)
     if (!iDown) return;
     if (iSeeking)
         {
-        TInt bx1 = iView.U(24), bx2 = iView.W() - iView.U(24);
+        TInt bx1 = iSeekX1, bx2 = iSeekX2;
         TInt x = Max(bx1, Min(bx2, aPt.iX));
         iSeekMs = (TInt)((TInt64)(x - bx1) * iView.Model().DurationMs() / (bx2 - bx1));
         iView.Redraw();
@@ -526,7 +717,7 @@ void CUiPlayer::PointerDrag(const TPoint& aPt, TInt64 aT)
     if (iListTouch)
         {
         iScroll.Drag(aT, aPt.iY);
-        if (iTab == ENowLyrics) iLyrAuto = EFalse;
+        if (ListTab() == ENowLyrics) iLyrAuto = EFalse;
         }
     iView.Redraw();
     }
@@ -582,10 +773,10 @@ TBool CUiPlayer::Busy() const
 
 TBool CUiPlayer::Key(TInt aScan)
     {
-    if (iTab != ENowPlayer && (aScan == EStdKeyUpArrow || aScan == EStdKeyDownArrow))
+    if (ListTab() != ENowPlayer && (aScan == EStdKeyUpArrow || aScan == EStdKeyDownArrow))
         {
         iScroll.AnimateTo(iScroll.Pos() + iView.U(120) * (aScan == EStdKeyDownArrow ? 1 : -1), UiNowUs());
-        if (iTab == ENowLyrics) iLyrAuto = EFalse;
+        if (ListTab() == ENowLyrics) iLyrAuto = EFalse;
         iView.Redraw();
         return ETrue;
         }
@@ -594,7 +785,7 @@ TBool CUiPlayer::Key(TInt aScan)
 
 TBool CUiPlayer::Idle()
     {
-    if (iTab == ENowPlayer) return EFalse;
+    if (ListTab() == ENowPlayer) return EFalse;
     return iTiles->Prerender(iScroll.Pos(), iBottomY - iTopH, iTotal);
     }
 
@@ -603,7 +794,7 @@ void CUiPlayer::Activated()
     iVisible = ETrue;
     iStaticDirty = ETrue;
     BuildList();
-    if (iTab == ENowLyrics) { iLyrAuto = ETrue; FollowLyrics(EFalse); }
+    if (ListTab() == ENowLyrics) { iLyrAuto = ETrue; FollowLyrics(EFalse); }
     }
 
 void CUiPlayer::Deactivated()
@@ -621,12 +812,12 @@ void CUiPlayer::ModelChanged(TInt aWhat, TInt aFeed)
         iStaticDirty = ETrue;
         if (iTab == ENowRelated)
             iView.Model().Request(EFeedRelated, iView.Model().Current(), KNullDesC, 0);
-        if (iTab != ENowPlayer) BuildList();
+        if (ListTab() != ENowPlayer) BuildList();
         }
-    if ((aWhat & EChgQueue) && iTab == ENowQueue) BuildList();
-    if ((aWhat & EChgLyrics) && iTab == ENowLyrics) { BuildList(); FollowLyrics(EFalse); }
-    if ((aWhat & EChgFeed) && (aFeed == EFeedRelated || aFeed < 0) && iTab == ENowRelated) BuildList();
-    if ((aWhat & EChgPosition) && iTab == ENowLyrics)
+    if ((aWhat & EChgQueue) && ListTab() == ENowQueue) BuildList();
+    if ((aWhat & EChgLyrics) && ListTab() == ENowLyrics) { BuildList(); FollowLyrics(EFalse); }
+    if ((aWhat & EChgFeed) && (aFeed == EFeedRelated || aFeed < 0) && ListTab() == ENowRelated) BuildList();
+    if ((aWhat & EChgPosition) && ListTab() == ENowLyrics)
         {
         TInt cur = CurrentLine();
         if (cur != iCurLine)

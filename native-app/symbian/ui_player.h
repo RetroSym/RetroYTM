@@ -32,12 +32,20 @@ public:
     TBool Idle();
     void Activated();
     void Deactivated();
+    void SizeChanged();
     TBool Busy() const;
     // MUiContent (the tab list)
     void PaintContent(TUiPainter& aP, TInt aY0, TInt aY1);
 private:
     CUiPlayer(CUiView& aView) : CUiScreen(aView) {}
     void ConstructL();
+    void LayoutL();                  // geometry + bitmaps for the view's size
+    // the list shown: in landscape the player has no list-less view, Up next stands in
+    TInt ListTab() const { return (iTab == ENowPlayer && iLand) ? ENowQueue : iTab; }
+    TInt ListW() const;
+    void RenderLand(TUiPainter& aP, const CUiItem* aIt, const TDesC& aTitle, const TDesC& aArtist);
+    TBool HitLand(const TPoint& aPt, TUiAction& aAct);
+    TBool HitList(const TPoint& aPt, TUiAction& aAct);
     TUint32 Grad(TInt y) const;
     void UpdateTint();
     void RenderStaticL();
@@ -45,8 +53,6 @@ private:
     TBool Hit(const TPoint& aPt, TUiAction& aAct);
     void BuildList();
     void ListItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TUint32 aSub, TBool aCur);
-    TInt ListTop() const { return iTab == ENowPlayer ? 0 : iTopH; }
-    TInt ListBottom() const { return iBottomY; }
     void FollowLyrics(TBool aAnimate);
     TInt CurrentLine() const;
 
@@ -61,6 +67,11 @@ private:
     TInt iBottomY;        // tab list bottom
     TInt iSeekY;          // seek bar centre
     TInt iCtrlY;          // controls centre
+    TBool iLand;          // landscape layout (art left, tabs + list + controls right)
+    TInt iListX;          // tab list left edge (portrait 0)
+    TInt iSeekX1, iSeekX2;// seek bar ends
+    TInt iArtX, iArtY, iArtA;   // landscape art square
+    TInt iLyrSize;        // lyrics font size
     // list (queue rows / lyrics lines / related blocks)
     RArray<TInt> iRowY;   // content y of each row
     RArray<TInt> iRowH;

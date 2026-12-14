@@ -83,3 +83,23 @@ On this phone > All songs / an artist / an album / a folder / recent. Not on lis
 - [ ] Access point list (phone default + IAPs); failed feeds reload after a change.
 - [ ] UI test mode: next start runs the fake model + scroll test once, then back to the real app.
 - [ ] Scroll test row; Exit.
+
+## Landscape / Nokia E6 (640x480 touch, 0.2.16)
+Units follow the shorter screen side: on the E6 one unit is 4/3 px (the 808 portrait is unchanged).
+- [ ] Log line `view: screen 640x480 ... unit 480` and `display 640x480: auto rotation by default`.
+- [ ] Home: text and art the same physical size as other E6 apps, about 4 song rows visible; shelves show 3+ cards.
+- [ ] Bottom bar is one row: Home / Explore / Library on the left, the mini player on the right
+      (art, title, play/pause, next); tap the mini player opens the full player.
+- [ ] Explore, Search (chips, results, Load more), Library, Settings, a list page (card header, sort chips,
+      Select / Download all), select mode (top bar count, Select all, the floating Queue / Playlist / Download bar).
+- [ ] Album / playlist page: art on the left of the header, Play and Shuffle buttons beside it work.
+- [ ] Full player: art square on the left, volume under it; on the right title, artist, UP NEXT / LYRICS /
+      RELATED strip, the list, seek bar with times, one row: shuffle, previous, play, next, repeat, like.
+      Nothing overlaps, nothing off screen. UP NEXT shows when no tab is picked; Back from LYRICS goes to
+      UP NEXT, Back again closes the player. Seek drag, queue row tap / long press, lyrics follow the song.
+- [ ] Settings > Display > Screen rotation: Auto / Portrait / Landscape. The choice stays after a restart.
+      Switching while music plays: the music keeps playing, the page keeps its place, the player keeps its tab.
+- [ ] QWERTY keys (letters, Enter, Backspace) do not crash; Backspace = Back, Enter = play/pause.
+- [ ] 808: default stays portrait and looks exactly like 0.2.15; with Screen rotation = Landscape or Auto
+      (turned sideways, 640x360) the same landscape layouts appear.
+

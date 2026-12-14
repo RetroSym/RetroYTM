@@ -29,7 +29,11 @@ public:
     // ---- services for the screens
     TInt W() const { return iSize.iWidth; }
     TInt H() const { return iSize.iHeight; }
-    TInt U(TInt v) const { return v * iSize.iWidth / 360; }
+    // a layout unit: 1/360 of the shorter screen side (portrait 360x640: 1 px;
+    // E6 640x480: 4/3 px, the screen is then 480x360 units)
+    TInt U(TInt v) const { return v * iUnit / 360; }
+    TBool Land() const { return iSize.iWidth > iSize.iHeight; }   // landscape layouts
+    TInt TabsW() const;              // landscape: width of the tabs in the bottom bar
     CUiFonts& Fonts() { return *iFonts; }
     TDisplayMode Mode() const { return iMode; }
     MUiModel& Model() { return iModel; }
@@ -84,6 +88,7 @@ private:
     void Render();
     void RenderTop();
     void RenderBottom();
+    void RenderBottomLand(TUiPainter& p);
     TBool ChromeHit(const TPoint& aPt, TUiAction& aAct);
     TInt SelPillX();
     void SetTab(TInt aTab);
@@ -92,12 +97,15 @@ private:
     void Stats(TInt64 aNow, TInt64 aRenderUs);
     void StatsFlush(TInt64 aNow, TBool aFinal);
     void CreateBuffersL();
+    void SetUnit();
+    void Relayout();                 // the screen size changed (rotation)
     static TInt IdleCb(TAny* aSelf);
     static TInt ToastCb(TAny* aSelf);
 
     MUiModel& iModel;
     RFs& iFs;
     TSize iSize;
+    TInt iUnit;                 // Min(width, height)
     TDisplayMode iMode;
     CUiCanvas* iBack;
     CUiCanvas* iFontCanvas;     // fonts come from this (lives as long as the view)

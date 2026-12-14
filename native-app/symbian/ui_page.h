@@ -91,6 +91,7 @@ public:
     TBool Idle();
     void Activated();
     void Deactivated();
+    void SizeChanged();
     TBool Busy() const;
     const TDesC& Title() const;
     // MUiContent
@@ -181,6 +182,7 @@ private:
     TBool iActive;
     TBool iBuilding;
     TBool iPending;
+    TBool iRelayout;                // the size changed while this page was not shown
     CUiTiles* iTiles;
     TUiScroller iScroll;
     TRect iArea;

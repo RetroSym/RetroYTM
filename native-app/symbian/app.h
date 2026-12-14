@@ -1,5 +1,6 @@
 // app: Avkon application shell for RetroYTM native (UID 0xE7A3D505).
-// Full screen (no status pane, no softkeys), portrait, touch compatible.
+// Full screen (no status pane, no softkeys), touch compatible. Portrait on a portrait
+// phone (808), automatic rotation on a landscape one (E6); a setting changes it.
 // Runs on CRealModel (service + player); with the UI test flag file it runs on
 // CUiFakeModel + the stub thumbnails and opens the scroll test.
 #ifndef APP_H
@@ -9,6 +10,11 @@
 #include <aknappui.h>
 
 const TUid KUidRetroYtmN = { 0xE7A3D505 };
+
+// screen rotation setting (CSettings::iRotation): 0 auto, 1 portrait, 2 landscape,
+// -1 = the device default: auto on a landscape screen (Nokia E6), portrait otherwise
+TInt YtmRotationDefault();
+void YtmApplyRotation(TInt aSetting);
 class CUiView;
 class CUiFakeModel;
 class CUiStubThumbSource;

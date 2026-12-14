@@ -199,6 +199,7 @@ void CUiPage::DoRebuild()
         iStrips[i]->iScroll.SetPos(keep[i]);
     keep.Close();
     iBuilt = ETrue;
+    iRelayout = EFalse;
     iTiles->InvalidateAll();
     UpdateMax();
     iScroll.SetPos(pos);
@@ -521,7 +522,7 @@ void CUiPage::BuildL()
         }
     case EPageDetail:
         {
-        AddL(EBHeader, iView.U(236));
+        AddL(EBHeader, iView.U(iView.Land() ? 164 : 236));
         FeedBlocksL(EFeedDetail, ETrue);
         // long playlists come in pages
         MUiModel& m = iView.Model();
@@ -1091,6 +1092,22 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
     case EBHeader:
         {
         if (!iItem) break;
+        if (iView.Land())
+            {
+            // landscape: the art on the left, title and buttons beside it
+            TInt a = iView.U(140), ax = iView.U(16);
+            iView.Art(aP, iItem, ax, y + iView.U(12), a);
+            TInt tx = ax + a + iView.U(20), tw = w - tx - iView.U(16);
+            aP.TextFit(tx, y + iView.U(30), *iItem->iTitle, KUiFg, iView.U(22), tw, ETrue);
+            const TDesC& sub = iItem->iSub->Length() ? *iItem->iSub : *iItem->iArtist;
+            aP.TextFit(tx, y + iView.U(62), sub, KUiSub, iView.U(13), tw);
+            if (Tracks())
+                {
+                DrawRoundBtn(aP, tx + iView.U(24), y + iView.U(116), iView.U(48), EIcPlay, ETrue);
+                DrawRoundBtn(aP, tx + iView.U(84), y + iView.U(116), iView.U(40), EIcShuffle, EFalse);
+                }
+            break;
+            }
         TInt a = iView.U(150);
         iView.Art(aP, iItem, (w - a) / 2, y + iView.U(8), a);
         TInt ty = y + a + iView.U(16);
@@ -1375,6 +1392,20 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
         // fall through: the plain header
     case EBHeader:
         {
+        if (b.iKind == EBHeader && iView.Land())
+            {
+            // landscape header: play at (tx + 24, 116), shuffle at (tx + 84, 116)
+            if (!Tracks()) return EFalse;
+            TInt tx = iView.U(16) + iView.U(140) + iView.U(20);
+            TInt cy0 = top + iView.U(116);
+            if (aPt.iY < cy0 - iView.U(28) || aPt.iY >= cy0 + iView.U(28)) return EFalse;
+            TInt px = tx + iView.U(24), sx = tx + iView.U(84);
+            if (x >= px - iView.U(28) && x < px + iView.U(28))
+                { aAct.iType = EActPlayAll; aAct.iArg = 0; aAct.iBox = TRect(px - iView.U(28), cy0 - iView.U(28), px + iView.U(28), cy0 + iView.U(28)); return ETrue; }
+            if (x >= sx - iView.U(24) && x < sx + iView.U(24))
+                { aAct.iType = EActPlayAll; aAct.iArg = 1; aAct.iBox = TRect(sx - iView.U(24), cy0 - iView.U(24), sx + iView.U(24), cy0 + iView.U(24)); return ETrue; }
+            return EFalse;
+            }
         TInt cy0 = b.iKind == EBHeader ? top + iView.U(188) : top + iView.U(30);
         TInt px = b.iKind == EBHeader ? w - iView.U(42) : w - iView.U(46);
         TInt sx = b.iKind == EBHeader ? w - iView.U(98) : w - iView.U(102);
@@ -1682,6 +1713,11 @@ TBool CUiPage::Idle()
 void CUiPage::Activated()
     {
     iActive = ETrue;
+    if (iRelayout)
+        {
+        iRelayout = EFalse;
+        if (iBuilt) Rebuild();       // laid out for the old size: blocks and strips again
+        }
     if (iType == EPageDetail && iBuilt == EFalse)
         {
         // the detail feed is shared: ask again for this page's item
@@ -1700,4 +1736,34 @@ void CUiPage::Deactivated()
     iFlingStrip = NULL;
     // free the wide strip bitmaps of pages under the stack
     for (TInt i = 0; i < iStrips.Count(); i++) iStrips[i]->Free();
+    }
+
+// the view has a new size (rotation): tiles of the new width, blocks and strips again.
+// Pages not on screen do it when they are shown (an inactive page must not read a
+// shared feed now). The scroll position is kept (Rebuild clamps it).
+void CUiPage::SizeChanged()
+    {
+    iDown = EFalse;
+    iBarDrag = EFalse;
+    iDrag = 0;
+    iDragStrip = NULL;
+    iFlingStrip = NULL;
+    iPress.iType = EActNone;
+    iScroll.Stop();
+    CUiTiles* t = NULL;
+    TRAPD(err, t = CUiTiles::NewL(iView.W(), KTileH, KTileSlots, iView.Mode(), iView.Fonts(), *this));
+    if (err != KErrNone)
+        {
+        UiLog(_L("page %d: tiles for the new size failed %d"), iType, err);
+        if (iTiles) iTiles->InvalidateAll();
+        }
+    else
+        {
+        delete iTiles;
+        iTiles = t;
+        }
+    for (TInt i = 0; i < iStrips.Count(); i++) iStrips[i]->Free();
+    if (!iBuilt) return;
+    if (iActive) Rebuild();
+    else iRelayout = ETrue;
     }

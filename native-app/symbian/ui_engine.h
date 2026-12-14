@@ -168,6 +168,7 @@ public:
     virtual TBool Idle() { return EFalse; }        // background prerendering
     virtual void Activated() {}
     virtual void Deactivated() {}
+    virtual void SizeChanged() {}                  // the view has a new size (rotation)
     virtual TBool Busy() const { return EFalse; }  // finger down / moving
     virtual const TDesC& Title() const { return KNullDesC; }
 protected:
