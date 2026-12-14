@@ -1989,6 +1989,21 @@ TInt CRealModel::NetPending()
     return iSvc->Hub().Net().Pending();
     }
 
+// While a song plays and nothing needs the network, close the Wi-Fi connection after 20 s: an idle
+// but open connection keeps the Wi-Fi radio busy, and that makes Bluetooth music (earbuds) stutter.
+void CRealModel::NetIdleTick()
+    {
+    static TInt idle = 0;
+    TBool playing = iPlayer && iPlayer->State() == EPlayPlaying;
+    if (!playing || NetPending() > 0)
+        {
+        idle = 0;
+        return;
+        }
+    if (++idle == 20)
+        iSvc->Hub().Net().DropIdleConn();
+    }
+
 // ------------------------------------------------------------------ export naming / tags
 void CRealModel::FileName(const TDesC& aTitle, const TDesC& aArtist, const TDesC& /*aAlbum*/, TDes& aOut)
     {

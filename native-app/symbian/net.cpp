@@ -63,6 +63,7 @@ struct TNetImpl {
     RThread iUi;
     TBool iThreadUp;
     volatile TInt iQuit;
+    volatile TInt iDropReq;   // UI asked the worker to close the idle connection
     volatile TInt iSignalled;
     volatile TInt iIap;
     volatile TInt iMaxBody;
@@ -771,7 +772,11 @@ static TInt WorkerMain(TAny* aArg)
         Sweep(m);
         if (m->iQuit) break;
         TJob* j = NextQueued(m);
-        if (!j) { m->iSem.Wait(); continue; }
+        if (!j) {
+            if (m->iDropReq) { m->iDropReq = 0; w->DropConn(); w->StopNet(); LogLine("net: idle, connection closed"); continue; }
+            m->iSem.Wait();
+            continue;
+        }
         if (err != KErrNone) {
             j->iErr = RTLS_E_NOMEM;
             m->iLock.Wait(); j->iState = ST_DELIVER; m->iLock.Signal();
@@ -962,6 +967,13 @@ TInt CNet::Queue(const TDesC8& aUrl, const TDesC8& aHeaders, const TDesC8* aBody
     iImpl->iLock.Signal();
     iImpl->iSem.Signal();
     return id;
+}
+
+void CNet::DropIdleConn()
+{
+    if (Pending() > 0) return;
+    iImpl->iDropReq = 1;
+    iImpl->iSem.Signal();
 }
 
 TInt CNet::Get(const TDesC8& aUrl, const TDesC8& aHeaders, TInt aPrio)

@@ -61,6 +61,9 @@ public:
     TBool Offline() const;
     void RetryNow();                     // forget the back-off (user tapped Retry)
     TInt Pending() const;                // requests queued / running / waiting for delivery
+    // Close the kept-alive TLS socket and the RConnection when nothing is queued, so the Wi-Fi radio
+    // can go idle (Wi-Fi traffic/scans make Bluetooth music stutter). The next request reconnects.
+    void DropIdleConn();
 private:
     CNet(MNetObserver& aObserver);
     void ConstructL();

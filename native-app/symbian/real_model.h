@@ -60,6 +60,7 @@ public:
     // ---- MUiThumbSource
     void FetchThumb(const TDesC8& aUrl);
     TInt NetPending();                  // heartbeat
+    void NetIdleTick();                 // once a second: close the idle connection while music plays (radio coexistence)
 
 private:
     void WentOffline();

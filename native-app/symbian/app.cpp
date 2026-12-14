@@ -93,6 +93,7 @@ void CYtmAppUi::Heartbeat()
     {
     gHbBeat++;
     iHbN++;
+    if (iReal) iReal->NetIdleTick();
     if (iHbN % (iFg ? 10 : 30) != 0) return;   // log every 10 s (30 s in background): less card writes while music reads the card
     static TInt lastIdle = 0;
     TInt idle = gHbIdle - lastIdle;
