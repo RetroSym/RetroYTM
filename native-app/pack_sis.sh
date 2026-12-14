@@ -21,7 +21,7 @@ cp "$O/retroytmn.exe" "$S/sys/bin/"
 cp "$O/retroytmn.rsc" "$O/retroytmn_aif.mif" "$S/resource/apps/"
 cp "$O/retroytmn_reg.rsc" "$S/private/10003a3f/import/apps/"
 mkdir -p dist
-"$PY" "$ENS" simplesis --uid=0xE7A3D505 --version="$VERSION" --caption="RetroYTM Native" --vendor="RetroYTM" \
+"$PY" "$ENS" simplesis --uid=0xE7A3D505 --version="$VERSION" --caption="RetroYTM" --vendor="RetroYTM" \
   --cert=cert/cert.pem --privkey=cert/key.pem "$S" dist/RetroYTMn.sis </dev/null >build/simplesis.log 2>&1 \
   || { cat build/simplesis.log; exit 1; }
 echo "dist/RetroYTMn.sis: $(wc -c <dist/RetroYTMn.sis) bytes"
