@@ -11,6 +11,7 @@ core_for() {   # extra core sources per test
   case "$1" in
     ytm) echo "../core/json.cpp ../core/ytm.cpp" ;;
     hls|id3) echo "../core/$1.cpp ../core/json.cpp" ;;   # json.cpp defines yt::Str::npos (own containers)
+    gfx) echo "-Isymbian_mock ../core/aa.cpp ../symbian/ui_gfx.cpp" ;;   # painter on a mock Symbian gc
     *) echo "../core/$1.cpp" ;;
   esac
 }

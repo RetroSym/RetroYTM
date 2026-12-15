@@ -4,7 +4,7 @@ A music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch) in 
 
 | Version | What it is | Install |
 |---|---|---|
-| **RetroYTM (native)**, `native-app/` | The main app: a fast C++ app, no Python, no relay. Current release **0.2.16**. | `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) tagged `native-v...` |
+| **RetroYTM (native)**, `native-app/` | The main app: a fast C++ app, no Python, no relay. Current release **0.2.17**. | `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) tagged `native-v...` |
 | RetroYTM (PyS60), `pys60/` | The older Python for S60 app (0.7.x), kept as a fallback. | `RetroYTM.sis` from the releases tagged `v...`; needs the Python for S60 runtime |
 
 Both talk HTTPS straight to the music service with [RetroTLS](https://github.com/manojanasuri16/retrotls-s60) (BearSSL), with no relay or PC in between. Inspired by the desktop client ytm-rs.
@@ -15,6 +15,8 @@ Both talk HTTPS straight to the music service with [RetroTLS](https://github.com
 - Plays **all the music on the phone** (memory card folders) offline, with tags and embedded album covers. The *On this phone* page has sections: Shuffle all, All songs, Artists, Albums, Folders and Recently added.
 - Streams from the music service: search with suggestions, Home and Explore feeds, moods, albums, playlists, artists, song radio, synced lyrics (LRCLIB), related songs.
 - **Sort** song lists (Recently liked, Oldest, Title, Artist, Album, Time) and **select several songs** (long press) to download, queue or add to a playlist in one go.
+- **Equaliser**: the phone's own sound effects on the music player, an 8 band equaliser with presets and a Custom preset, bass boost, stereo widening and loudness. Open it from the EQ button on Now Playing (quick sheet) or full screen.
+- **Smooth, polished look**: rounded cards, pills, sliders, icons and artwork corners are drawn with smooth edges, artists show as circles, and menus open as a dark sheet from the bottom. One amber accent colour throughout.
 - **Landscape layout** and a Screen rotation setting (Auto / Portrait / Landscape, in Settings > Display), made for landscape phones such as the Nokia E6.
 - Queue, shuffle, repeat, seek, likes, mini and full player, sleep timer, keeps playing in the background and with the screen locked.
 - **Offline downloads** to a folder you choose (for example `F:\YTM`), as `Artist - Title.aac` with tags. Downloads of songs you already played are copied at once.
@@ -27,7 +29,7 @@ Both talk HTTPS straight to the music service with [RetroTLS](https://github.com
 - **Only `RetroYTM-Native-<version>.sis`.** No Python for S60 runtime and no other package is needed: it was installed and tested on a real 808 with that one file. (The SIS depends only on platform "S60 3rd Edition".) The app uses the phone's C library (Open C). The 808 has it already; if an install on another phone complains about a missing component, install `pips.sis` (Open C) first: [download](https://github.com/manojanasuri16/RetroArchive-vault/releases/download/pys60-2.0.0-runtime/pips.sis), or see the [RetroArchive page](https://manojanasuri16.github.io/RetroArchive/sdks/pys60-2-runtime/).
 - It is **self-signed**: in the phone's App. manager settings allow installing all software, and install from the file manager (the 808 refuses silent installs from a PC).
 - A data connection for streaming (Wi-Fi or mobile data; the app picks one by itself). Phone music needs none.
-- Updating from an older native version works over the top. It is a separate app from the PyS60 RetroYTM; both can be installed.
+- Updating from an older native version works over the top. Equaliser settings are kept between starts. It is a separate app from the PyS60 RetroYTM; both can be installed.
 
 ### Which phones
 Only the **Nokia 808 PureView** is tested. The rest is reasoning, not testing:
@@ -52,7 +54,7 @@ If you try it on another phone, please open an issue and say what happened.
 Copy a `cookie.txt` (Netscape format, or the `Cookie:` header) of music.youtube.com to `E:\Data\RetroYTM\cookie.txt`, then Library > Sign in with a cookie. The cookie is a full sign-in for your account: keep the file private and never share it.
 
 ### Status
-Tested by hand on a real Nokia 808 (2026-12-13 to 2026-12-14): local and streamed playback, next track, seek, background playback, volume keys, earbud taps, downloads to a folder, local covers, On this phone sections, offline start, search, lyrics. Account sign-in works (Liked music loads); its sort order is being improved. Not tested: flight mode end to end, sleep timer.
+Tested by hand on a real Nokia 808 (2026-12-13 to 2026-12-14): local and streamed playback, next track, seek, background playback, volume keys, earbud taps, downloads to a folder, local covers, On this phone sections, offline start, search, lyrics. The equaliser and the smooth look (0.2.17) pass the host tests and build cleanly, but have not been tried on the phone yet: reports welcome. Account sign-in works (Liked music loads); its sort order is being improved. Not tested: flight mode end to end, sleep timer.
 
 ### Known limits
 - With Wi-Fi on, Bluetooth earbuds can have short audio gaps. This is the phone's Wi-Fi and Bluetooth radios clashing, not the app; turn Wi-Fi off while listening to music on the phone.

@@ -10,6 +10,7 @@
 #include "ui_view.h"
 #include "ui_page.h"
 #include "ui_player.h"
+#include "ui_eq.h"
 #include "ui_text.h"
 #include "ui_log.h"
 #include "app.hrh"
@@ -39,9 +40,10 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     CreateWindowL();
     CWsScreenDevice* sd = CCoeEnv::Static()->ScreenDevice();
     iSize = sd->SizeInPixels();
-    iMode = sd->DisplayMode();
-    if (iMode == EColor16MA || iMode == EColor16M) iMode = EColor16MU;
-    if (iMode != EColor16MU && iMode != EColor64K) iMode = EColor16MU;
+    // every buffer is 32-bit whatever the screen is: smooth (anti-aliased)
+    // shapes, text and artwork need it, and the window server converts on the
+    // one blit to the screen
+    iMode = KUiMode;
     SetUnit();
     UiLog(_L("view: screen %dx%d, display mode %d, buffers mode %d, unit %d"), iSize.iWidth, iSize.iHeight,
           sd->DisplayMode(), iMode, iUnit);
@@ -62,6 +64,7 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     iRoots[ETabExplore] = CUiPage::NewL(*this, EPageExplore);
     iRoots[ETabLibrary] = CUiPage::NewL(*this, EPageLibrary);
     iPlayer = CUiPlayer::NewL(*this);
+    iEq = CUiEq::NewL(*this, *iPlayer);
     UiLog(_L("boot: view hook model"));
     iModel.SetObserver(this);
     iModel.SetHost(this);
@@ -88,6 +91,8 @@ void CUiView::CreateBuffersL()
     delete iBottom; iBottom = NULL;
     delete iVeilWhite; iVeilWhite = NULL;
     delete iVeilMask; iVeilMask = NULL;
+    delete iDimBlack; iDimBlack = NULL;
+    delete iDimMask; iDimMask = NULL;
     iBack = CUiCanvas::NewL(iSize, iMode, ETrue);
     iBack->Gc().SetBrushColor(UiRgb(KUiBg));      // the window may show it before the first frame
     iBack->Gc().Clear();
@@ -100,16 +105,26 @@ void CUiView::CreateBuffersL()
     iVeilMask = CUiCanvas::NewL(vs, EGray256);
     iVeilMask->Gc().SetBrushColor(TRgb::Gray256(0x40));
     iVeilMask->Gc().Clear();
+    iDimBlack = CUiCanvas::NewL(vs, iMode);
+    iDimBlack->Gc().SetBrushColor(KRgbBlack);
+    iDimBlack->Gc().Clear();
+    iDimMask = CUiCanvas::NewL(vs, EGray256);
+    iDimMask->Gc().SetBrushColor(TRgb::Gray256(0xA0));
+    iDimMask->Gc().Clear();
+    iSheetBase = EFalse;         // new back buffer: the screen under a sheet is drawn again
     iTopDirty = iBottomDirty = ETrue;
     }
 
 CUiView::~CUiView()
     {
+    if (iSheetWait.IsStarted()) iSheetWait.AsyncStop();
+    delete iSheetTitle;
     iModel.SetObserver(NULL);
     iModel.SetHost(NULL);
     delete iTimer;
     delete iIdle;
     delete iToastTimer;
+    delete iEq;
     delete iPlayer;
     iStack.ResetAndDestroy();
     for (TInt i = 0; i < ETabCount; i++) delete iRoots[i];
@@ -119,6 +134,8 @@ CUiView::~CUiView()
     delete iBottom;
     delete iVeilWhite;
     delete iVeilMask;
+    delete iDimBlack;
+    delete iDimMask;
     delete iFonts;          // releases fonts on the font canvas device
     delete iFontCanvas;
     delete iToast;
@@ -133,6 +150,7 @@ CUiPage* CUiView::TopPage()
 
 CUiScreen* CUiView::Active()
     {
+    if (iEqMode != EEqClosed) return iEq;
     if (iPlayerOpen) return iPlayer;
     return TopPage();
     }
@@ -163,6 +181,7 @@ void CUiView::PushL(CUiPage* aPage)
     CleanupStack::PushL(aPage);
     iStack.AppendL(aPage);
     CleanupStack::Pop(aPage);
+    CloseEqQuiet();
     if (iPlayerOpen) { iPlayer->Deactivated(); iPlayerOpen = EFalse; }
     CUiPage* under = iStack.Count() > 1 ? iStack[iStack.Count() - 2] : iRoots[iTab];
     under->Deactivated();
@@ -172,6 +191,11 @@ void CUiView::PushL(CUiPage* aPage)
 
 void CUiView::Back()
     {
+    if (iEqMode != EEqClosed)
+        {
+        OpenEq(iEqMode == EEqFull && iEqFromSheet ? EEqSheet : EEqClosed);
+        return;
+        }
     if (iPlayerOpen)
         {
         if (iPlayer->Tab() != ENowPlayer) iPlayer->SetTab(ENowPlayer);
@@ -217,11 +241,45 @@ void CUiView::OpenPlayer(TBool aOpen)
         }
     else
         {
+        CloseEqQuiet();
         iPlayer->Deactivated();
         iPlayerOpen = EFalse;
         TopPage()->Activated();
         }
     ChromeChanged();
+    }
+
+// the equaliser opens over the player (the sheet) or as its own screen (full)
+void CUiView::OpenEq(TInt aMode)
+    {
+    if (aMode == iEqMode) return;
+    if (aMode != EEqClosed)
+        {
+        TUiEq e;
+        if (!iModel.Eq(e)) return;               // this model has no equaliser
+        iEqFromSheet = aMode == EEqFull && iEqMode == EEqSheet;
+        if (iEqMode == EEqClosed)
+            {
+            if (!iPlayerOpen) TopPage()->Deactivated();
+            iEq->Activated();
+            }
+        iEqMode = aMode;
+        iEq->SetMode(aMode);
+        }
+    else
+        {
+        CloseEqQuiet();
+        if (!iPlayerOpen) TopPage()->Activated();
+        }
+    ChromeChanged();
+    }
+
+void CUiView::CloseEqQuiet()
+    {
+    if (iEqMode == EEqClosed) return;
+    iEq->Deactivated();
+    iEqMode = EEqClosed;
+    iEqFromSheet = EFalse;
     }
 
 void CUiView::Exit()
@@ -327,6 +385,7 @@ void CUiView::DoAction(const TUiAction& a)
     case EActJump: iModel.Command(ECmdJump, NULL, a.iArg); break;
     case EActQMenu: iModel.Command(ECmdQueueMenu, NULL, a.iArg); break;
     case EActPlayerMenu: iModel.Command(ECmdPlayerMenu, iModel.Current(), 0); break;
+    case EActEq: OpenEq(a.iArg); break;
     case EActLib:
         if (a.iArg == ELibSettings) { TRAP_IGNORE(PushL(CUiPage::NewL(*this, EPageSettings))); }
         else if (a.iArg == ELibBench) { TRAP_IGNORE(ShowBenchL()); }
@@ -453,6 +512,267 @@ void CUiView::HostExit() { Exit(); }
 TInt CUiView::HostPageType() { return TopPage()->Type(); }
 TInt CUiView::HostPageKey() { return TopPage()->Key(); }
 
+// ------------------------------------------------------------------ menu sheet
+// The model's menus (song, queue, player, app, sleep timer, choosers) come up
+// as a dark sheet from the bottom instead of the phone's own list pop-up.
+static TBool SheetStarts(const TDesC& aText, const TDesC& aWord)
+    {
+    return aText.Length() >= aWord.Length() && aText.Left(aWord.Length()).Compare(aWord) == 0;
+    }
+
+// an icon for the options the app's menus use; EIcNone for the rest
+static TInt SheetIcon(const TDesC& aText)
+    {
+    if (SheetStarts(aText, _L("Play now")) || aText.Compare(_L("Play")) == 0) return EIcPlay;
+    if (SheetStarts(aText, _L("Play next"))) return EIcNext;
+    if (SheetStarts(aText, _L("Add to queue"))) return EIcQueue;
+    if (SheetStarts(aText, _L("Start radio"))) return EIcRadio;
+    if (SheetStarts(aText, _L("Remove from Liked"))) return EIcHeartOn;
+    if (aText.Compare(_L("Like")) == 0) return EIcHeart;
+    if (SheetStarts(aText, _L("Add to playlist"))) return EIcPlus;
+    if (aText.Compare(_L("Download")) == 0) return EIcDl;
+    if (SheetStarts(aText, _L("Cancel download")) || SheetStarts(aText, _L("Remove download")) ||
+        SheetStarts(aText, _L("Remove from queue"))) return EIcClose;
+    if (SheetStarts(aText, _L("Sleep timer"))) return EIcClock;
+    if (SheetStarts(aText, _L("Autoplay"))) return EIcRepeat;
+    if (SheetStarts(aText, _L("Settings"))) return EIcGear;
+    if (SheetStarts(aText, _L("Open"))) return EIcLibrary;
+    return EIcNone;
+    }
+
+TRect CUiView::SheetRect() const
+    {
+    TInt n = iSheetOpts ? iSheetOpts->MdcaCount() : 0;
+    TInt sh = Min(SheetHeadH() + n * SheetRowH() + U(12), H() - U(72));
+    TInt sw = Min(W(), U(400));
+    TInt x1 = (W() - sw) / 2;
+    return TRect(x1, H() - sh, x1 + sw, H());
+    }
+
+TRect CUiView::SheetList() const
+    {
+    TRect r = SheetRect();
+    return TRect(r.iTl.iX, r.iTl.iY + SheetHeadH(), r.iBr.iX, r.iBr.iY - U(12));
+    }
+
+TInt CUiView::SheetRowAt(const TPoint& aPt) const
+    {
+    TRect l = SheetList();
+    l.Move(0, iSheetSlide);
+    if (!l.Contains(aPt) || !iSheetOpts) return -1;
+    TInt i = (aPt.iY - l.iTl.iY + iSheetScroll) / SheetRowH();
+    return i >= 0 && i < iSheetOpts->MdcaCount() ? i : -1;
+    }
+
+TInt CUiView::HostChoose(const TDesC& aTitle, const MDesCArray& aOptions)
+    {
+    if (iSheetOpen || iSheetWait.IsStarted() || !iBack || aOptions.MdcaCount() <= 0) return KErrNotSupported;
+    HBufC* t = aTitle.Left(80).Alloc();
+    if (!t) return KErrNotSupported;
+    delete iSheetTitle;
+    iSheetTitle = t;
+    iSheetOpts = &aOptions;
+    TInt n = aOptions.MdcaCount();
+    iSheetIcons = EFalse;
+    for (TInt i = 0; i < n; i++)
+        if (SheetIcon(aOptions.MdcaPoint(i)) != EIcNone) { iSheetIcons = ETrue; break; }
+    iSheetResult = -1;
+    iSheetOpen = ETrue;
+    iSheetBase = EFalse;
+    iSheetScroll = 0;
+    iSheetMaxScroll = Max(0, n * SheetRowH() - SheetList().Height());
+    iSheetFocus = -1;
+    iSheetPress = -1;
+    iSheetDown = EFalse;
+    iSheetMoved = EFalse;
+    iSheetSlide = SheetRect().Height();
+    iSheetT0 = UiNowUs();
+    // the screen below lets go of any touch it was following
+    iFingerDown = EFalse;
+    iChromeTouch = EFalse;
+    iChromeAct.iType = EActNone;
+    Redraw();
+    iSheetWait.Start();             // until SheetClose (the frame clock keeps running)
+    iSheetOpts = NULL;
+    iSheetOpen = EFalse;
+    iSheetBase = EFalse;
+    iSheetDown = EFalse;
+    iTopDirty = iBottomDirty = ETrue;
+    Redraw();
+    return iSheetResult;
+    }
+
+void CUiView::SheetClose(TInt aResult)
+    {
+    if (!iSheetOpen) return;
+    iSheetResult = aResult;
+    iSheetOpen = EFalse;
+    iSheetBase = EFalse;
+    iSheetDown = EFalse;
+    if (iSheetWait.IsStarted()) iSheetWait.AsyncStop();
+    Redraw();
+    }
+
+// black veil over the whole back buffer (the screen under the sheet)
+void CUiView::DimScreen()
+    {
+    if (!iDimBlack || !iDimMask) return;
+    CFbsBitGc& gc = iBack->Gc();
+    TInt vh = iDimBlack->Size().iHeight;
+    if (vh <= 0) return;
+    for (TInt y = 0; y < H(); y += vh)
+        gc.BitBltMasked(TPoint(0, y), iDimBlack->Bitmap(), TRect(0, 0, W(), Min(vh, H() - y)),
+                        iDimMask->Bitmap(), EFalse);
+    }
+
+// slide in over 180 ms, easing out
+TBool CUiView::SheetAnimate(TInt64 aNow)
+    {
+    if (iSheetSlide <= 0) return EFalse;
+    const TInt KDur = 180000;
+    TInt64 t = aNow - iSheetT0;
+    TInt h = SheetRect().Height();
+    TInt slide = 0;
+    if (t < KDur)
+        {
+        TInt e = KDur - (TInt)t;                     // time left, 0..KDur
+        TInt64 f = (TInt64)e * e / KDur * e / KDur;  // (left/dur)^3 * dur
+        slide = (TInt)((TInt64)h * f / KDur);
+        }
+    TBool changed = slide != iSheetSlide;
+    iSheetSlide = slide;
+    return changed;
+    }
+
+void CUiView::RenderSheet(TUiPainter& p)
+    {
+    if (!iSheetOpts) return;
+    TRect r = SheetRect();
+    r.Move(0, iSheetSlide);
+    TInt x1 = r.iTl.iX, x2 = r.iBr.iX, y0 = r.iTl.iY;
+    p.RRect(x1, y0, x2, H() + U(24), U(18), KUiSheet);       // the lower corners fall off the screen
+    TInt cx = (x1 + x2) / 2;
+    p.RRect(cx - U(18), y0 + U(8), cx + U(18), y0 + U(12), U(2), 0x4A4A4A);
+    if (iSheetTitle)
+        p.TextFit(x1 + U(20), y0 + U(24), *iSheetTitle, KUiFg, U(16), x2 - x1 - U(40), ETrue);
+    p.Rect(x1, y0 + SheetHeadH() - 1, x2, y0 + SheetHeadH(), 0x2A2A2A);
+    TRect l = SheetList();
+    l.Move(0, iSheetSlide);
+    TRect clip = l;
+    clip.Intersection(TRect(iSize));
+    if (clip.IsEmpty()) return;
+    CFbsBitGc& gc = p.Gc();
+    UiGcSetClip(gc, clip);
+    TInt n = iSheetOpts->MdcaCount(), rh = SheetRowH();
+    for (TInt i = 0; i < n; i++)
+        {
+        TInt ry = l.iTl.iY - iSheetScroll + i * rh;
+        if (ry + rh <= clip.iTl.iY) continue;
+        if (ry >= clip.iBr.iY) break;
+        if (i == iSheetPress || (iSheetPress < 0 && i == iSheetFocus))
+            p.RRect(x1 + U(8), ry + U(2), x2 - U(8), ry + rh - U(2), U(10), 0x2C2C2C);
+        TPtrC lab = iSheetOpts->MdcaPoint(i);
+        TInt tx = x1 + U(20);
+        if (iSheetIcons)
+            {
+            TInt ic = SheetIcon(lab);
+            if (ic != EIcNone) p.Icon(ic, x1 + U(32), ry + rh / 2, U(20), KUiFg);
+            tx = x1 + U(60);
+            }
+        p.TextFit(tx, ry + (rh - U(16)) / 2, lab, KUiFg, U(15), x2 - tx - U(20));
+        }
+    if (iSheetMaxScroll > 0)
+        {
+        // where the list is: a thin bar on the right
+        TInt total = n * rh, lh = l.Height();
+        TInt bh = Max(U(24), lh * lh / Max(1, total));
+        TInt by = l.iTl.iY + (lh - bh) * iSheetScroll / iSheetMaxScroll;
+        p.Pill(x2 - U(7), by, x2 - U(3), by + bh, 0x4A4A4A);
+        }
+    UiGcNoClip(gc);
+    }
+
+void CUiView::SheetPointer(const TPointerEvent& aEvent)
+    {
+    TPoint pt = aEvent.iPosition;
+    TRect r = SheetRect();
+    r.Move(0, iSheetSlide);
+    switch (aEvent.iType)
+        {
+    case TPointerEvent::EButton1Down:
+        iSheetDown = ETrue;
+        iSheetMoved = EFalse;
+        iSheetDownPt = pt;
+        iSheetDownScroll = iSheetScroll;
+        iSheetPress = r.Contains(pt) ? SheetRowAt(pt) : -2;      // -2: down on the dimmed screen
+        Redraw();
+        break;
+    case TPointerEvent::EDrag:
+        {
+        if (!iSheetDown || iSheetPress == -2) break;
+        TInt dy = pt.iY - iSheetDownPt.iY;
+        if (!iSheetMoved && (Abs(dy) > U(8) || Abs(pt.iX - iSheetDownPt.iX) > U(8)))
+            {
+            iSheetMoved = ETrue;
+            iSheetPress = -1;
+            Redraw();
+            }
+        if (iSheetMoved && iSheetMaxScroll > 0)
+            {
+            TInt sc = Max(0, Min(iSheetMaxScroll, iSheetDownScroll - dy));
+            if (sc != iSheetScroll) { iSheetScroll = sc; Redraw(); }
+            }
+        break;
+        }
+    case TPointerEvent::EButton1Up:
+        {
+        if (!iSheetDown) break;                 // the lift of the tap that opened the menu
+        iSheetDown = EFalse;
+        TInt press = iSheetPress;
+        iSheetPress = -1;
+        if (press == -2) { if (!r.Contains(pt)) SheetClose(-1); else Redraw(); break; }
+        if (!iSheetMoved && press >= 0 && SheetRowAt(pt) == press) { SheetClose(press); break; }
+        Redraw();
+        break;
+        }
+    default:
+        break;
+        }
+    }
+
+TBool CUiView::SheetKey(TUint aCode)
+    {
+    TInt n = iSheetOpts ? iSheetOpts->MdcaCount() : 0;
+    switch (aCode)
+        {
+    case EKeyUpArrow:
+    case EKeyDownArrow:
+        {
+        if (n <= 0) return ETrue;
+        TInt f = iSheetFocus;
+        if (aCode == EKeyDownArrow) f = f < 0 ? 0 : Min(n - 1, f + 1);
+        else f = f < 0 ? n - 1 : Max(0, f - 1);
+        iSheetFocus = f;
+        TInt top = f * SheetRowH(), lh = SheetList().Height();
+        if (top < iSheetScroll) iSheetScroll = top;
+        else if (top + SheetRowH() > iSheetScroll + lh) iSheetScroll = Min(iSheetMaxScroll, top + SheetRowH() - lh);
+        Redraw();
+        return ETrue;
+        }
+    case EKeyDevice3:
+    case EKeyEnter:
+        if (iSheetFocus >= 0 && iSheetFocus < n) SheetClose(iSheetFocus);
+        return ETrue;
+    case EKeyBackspace:
+    case EKeyEscape:
+    case EKeyDevice1:           // right soft key
+        SheetClose(-1);
+        return ETrue;
+    default:
+        return EFalse;
+        }
+    }
+
 void CUiView::QueryL()
     {
     CUiPage* page = TopPage();
@@ -488,8 +808,18 @@ TInt CUiView::ToastCb(TAny* aSelf)
     }
 
 // ------------------------------------------------------------------ drawing helpers
-void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s)
+TInt CUiView::ArtRadius(TInt aSize) const
     {
+    // soft corners that grow with the picture: small rows 6, shelves 8, big art 14
+    if (aSize >= U(200)) return U(14);
+    if (aSize >= U(100)) return U(10);
+    if (aSize >= U(48)) return U(8);
+    return U(6);
+    }
+
+void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s, TInt aR)
+    {
+    TInt r = aR >= 0 ? aR : ArtRadius(s);
     CFbsBitmap* b = NULL;
     if (aUrl.Length() == 5 && aUrl.Left(4) == _L8("ico:"))
         {
@@ -498,7 +828,7 @@ void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x,
         TInt gi = aUrl[4] - '0';
         if (gi < 0 || gi > 6) gi = 0;
         TUint32 tc2 = aColor ? aColor : KUiCard2;
-        aP.RRect(x, y, x + s, y + s, U(12), tc2);
+        aP.RRect(x, y, x + s, y + s, aR >= 0 ? r : Max(r, U(12)), tc2);
         aP.Icon(KGlyph[gi], x + s / 2, y + s / 2, s * 11 / 20, 0xFFFFFF);
         return;
         }
@@ -507,20 +837,32 @@ void CUiView::ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x,
         b = iThumbs->Get(aUrl, s, iThumbFetch);
         if (!b && !iThumbFetch && !iThumbs->Failed(aUrl)) iThumbMissed = ETrue;
         }
-    if (b) { aP.Image(b, x, y); return; }
+    if (b) { aP.ImageRound(b, x, y, r); return; }
     TUint32 c = aColor ? aColor : KUiCard2;
-    aP.RRect(x, y, x + s, y + s, U(4), c);
+    aP.RRect(x, y, x + s, y + s, r, c);
     aP.Icon(EIcNote, x + s / 2, y + s / 2, s / 2, aColor ? UiBlend(aColor, 0xFFFFFF, 550) : KUiDim);
     }
 
-void CUiView::Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool /*aRound*/)
+void CUiView::Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool aRound)
     {
-    if (!aItem) { ArtUrl(aP, KNullDesC8, 0, x, y, s); return; }
-    ArtUrl(aP, *aItem->iThumb, aItem->iColor, x, y, s);
+    TInt r = aRound ? -1 : s / 2;      // artists: a circle
+    if (!aItem) { ArtUrl(aP, KNullDesC8, 0, x, y, s, r); return; }
+    ArtUrl(aP, *aItem->iThumb, aItem->iColor, x, y, s, r);
     }
 
 void CUiView::Veil(CFbsBitGc& aGc, const TRect& aBox)
     {
+    TUiPainter p(aGc, *iFonts, W());
+    if (p.Smooth())
+        {
+        // a soft round highlight: a circle-like one on a square button,
+        // a rounded card on a row or tile
+        TInt w = aBox.Width(), h = aBox.Height();
+        TInt m = Min(w, h) / 2;
+        TInt r = Abs(w - h) * 4 < Max(w, h) ? m : Min(m, U(12));
+        p.Wash(aBox.iTl.iX, aBox.iTl.iY, aBox.iBr.iX, aBox.iBr.iY, r, 0xFFFFFF, 0x40);
+        return;
+        }
     if (!iVeilWhite || !iVeilMask) return;
     TRect b = aBox;
     b.Intersection(TRect(iSize));
@@ -549,7 +891,7 @@ void CUiView::RenderTop()
     {
     iTopDirty = EFalse;
     CFbsBitGc& gc = iTop->Gc();
-    gc.Reset();
+    UiGcReset(gc);
     TUiPainter p(gc, *iFonts, W());
     TInt w = W(), hh = U(56);
     p.Rect(0, 0, w, hh, KUiBg);
@@ -604,96 +946,54 @@ void CUiView::RenderBottom()
     {
     iBottomDirty = EFalse;
     CFbsBitGc& gc = iBottom->Gc();
-    gc.Reset();
+    UiGcReset(gc);
     TUiPainter p(gc, *iFonts, W());
     TInt w = W();
     if (Land()) { RenderBottomLand(p); return; }
-    TInt y1 = 0, y2 = U(52);
+    p.Rect(0, 0, w, U(52) + U(56), KUiBg);
     const CUiItem* it = iModel.Current();
-    if (it)
-        {
-        p.Rect(0, y1, w, y2, KUiMini);
-        TInt dur = iModel.DurationMs();
-        if (dur <= 0) dur = 1;
-        TInt pos = Min(iModel.PositionMs(), dur);
-        p.Rect(0, y1, w, y1 + U(2), 0x3A3A3A);
-        p.Rect(0, y1, (TInt)((TInt64)w * pos / dur), y1 + U(2), KUiFg);
-        TInt a = U(40);
-        TInt ax = U(10), ay = y1 + (y2 - y1 - a) / 2;
-        Art(p, it, ax, ay, a);
-        TInt tx = ax + a + U(10);
-        TInt tw = w - tx - U(96);
-        p.TextFit(tx, y1 + U(8), *it->iTitle, KUiFg, U(14), tw);
-        TBuf<64> sub;
-        TUint32 sc = KUiSub;
-        TInt st = iModel.PlayState();
-        if (st == EUiError) { sub.Copy(_L("Cannot play")); sc = KUiErr; }
-        else if (st == EUiLoading)
-            {
-            TInt b = iModel.BufferingPercent();
-            if (b >= 0) sub.Format(_L("Loading %d%%"), b);
-            else sub.Copy(_L("Loading..."));
-            }
-        else sub.Copy((it->iArtist->Length() ? *it->iArtist : *it->iSub).Left(64));
-        p.TextFit(tx, y1 + U(27), sub, sc, U(12), tw);
-        TInt cy = (y1 + y2) / 2;
-        PlayButton(p, w - U(70), cy, U(28), EFalse, KUiFg, KUiFg);
-        p.Icon(EIcNext, w - U(24), cy, U(20), KUiFg);
-        }
+    if (it) DrawMini(p, it, 0, 0, w, U(52));
     // tabs
     TInt ty = U(52);
-    p.Rect(0, ty, w, ty + U(56), KUiBar);
     p.Rect(0, ty, w, ty + 1, KUiLine);
-    _LIT(KHome, "Home"); _LIT(KExplore, "Explore"); _LIT(KLibrary, "Library");
     for (TInt i = 0; i < ETabCount; i++)
-        {
-        const TDesC& label = i == 0 ? KHome() : (i == 1 ? KExplore() : KLibrary());
-        TInt icon = i == 0 ? EIcHomeO : (i == 1 ? EIcExploreO : EIcLibraryO);
-        TInt x1 = w * i / ETabCount, x2 = w * (i + 1) / ETabCount;
-        TBool on = iTab == i && iStack.Count() == 0;
-        TUint32 col = on ? KUiFg : KUiSub;
-        TInt cx = (x1 + x2) / 2;
-        p.Icon(icon, cx, ty + U(20), U(22), col);
-        p.TextCentre(cx, ty + U(36), label, col, U(11));
-        }
+        DrawTab(p, i, w * i / ETabCount, w * (i + 1) / ETabCount, ty);
     }
 
-// landscape: one bar, the tabs on the left, the mini player on the right
-void CUiView::RenderBottomLand(TUiPainter& p)
+// one bottom tab: the chosen tab gets an amber icon on a soft amber pill
+void CUiView::DrawTab(TUiPainter& p, TInt i, TInt x1, TInt x2, TInt ty)
     {
-    TInt w = W(), bh = U(56);
-    TInt tw = TabsW();
-    p.Rect(0, 0, w, bh, KUiBar);
-    p.Rect(0, 0, w, 1, KUiLine);
     _LIT(KHome, "Home"); _LIT(KExplore, "Explore"); _LIT(KLibrary, "Library");
-    for (TInt i = 0; i < ETabCount; i++)
-        {
-        const TDesC& label = i == 0 ? KHome() : (i == 1 ? KExplore() : KLibrary());
-        TInt icon = i == 0 ? EIcHomeO : (i == 1 ? EIcExploreO : EIcLibraryO);
-        TInt x1 = tw * i / ETabCount, x2 = tw * (i + 1) / ETabCount;
-        TBool on = iTab == i && iStack.Count() == 0;
-        TUint32 col = on ? KUiFg : KUiSub;
-        TInt cx = (x1 + x2) / 2;
-        p.Icon(icon, cx, U(20), U(22), col);
-        p.TextCentre(cx, U(36), label, col, U(11));
-        }
-    const CUiItem* it = iModel.Current();
-    if (!it) return;
-    TInt mx = tw;
-    p.Rect(mx, 0, w, bh, KUiMini);
+    const TDesC& label = i == 0 ? KHome() : (i == 1 ? KExplore() : KLibrary());
+    TInt icon = i == 0 ? EIcHomeO : (i == 1 ? EIcExploreO : EIcLibraryO);
+    TBool on = iTab == i && iStack.Count() == 0;
+    TInt cx = (x1 + x2) / 2, cy = ty + U(20);
+    if (on) p.RRect(cx - U(28), cy - U(14), cx + U(28), cy + U(14), U(14), KUiAccTint);
+    p.Icon(icon, cx, cy, U(21), on ? KUiAcc : KUiDim);
+    p.TextCentre(cx, ty + U(37), label, on ? KUiFg : KUiDim, U(11), on);
+    }
+
+// the mini player: a rounded card tinted with the song's colour, the progress
+// as a thin amber line along its bottom edge. Box (x1, y1)-(x2, y2) is its slot.
+void CUiView::DrawMini(TUiPainter& p, const CUiItem* it, TInt x1, TInt y1, TInt x2, TInt y2)
+    {
+    TInt cx1 = x1 + U(8), cx2 = x2 - U(8), cy1 = y1 + U(3), cy2 = y2 - U(3);
+    TUint32 card = it->iColor ? UiBlend(it->iColor, 0x141414, 820) : KUiMini;
+    p.RRect(cx1, cy1, cx2, cy2, U(12), card);
     TInt dur = iModel.DurationMs();
     if (dur <= 0) dur = 1;
     TInt pos = Min(iModel.PositionMs(), dur);
-    p.Rect(mx, 0, w, U(2), 0x3A3A3A);
-    p.Rect(mx, 0, mx + (TInt)((TInt64)(w - mx) * pos / dur), U(2), KUiFg);
-    TInt a = U(40);
-    TInt ax = mx + U(10), ay = (bh - a) / 2;
+    TInt lx1 = cx1 + U(12), lx2 = cx2 - U(12), ly = cy2 - U(3);
+    p.Pill(lx1, ly, lx2, ly + U(2), UiBlend(card, KUiFg, 150));
+    p.Pill(lx1, ly, lx1 + (TInt)((TInt64)(lx2 - lx1) * pos / dur), ly + U(2), KUiAcc);
+    TInt a = U(36);
+    TInt ax = cx1 + U(6), ay = cy1 + (cy2 - cy1 - a) / 2 - U(1);
     Art(p, it, ax, ay, a);
     TInt tx = ax + a + U(10);
-    TInt txw = w - tx - U(96);
-    p.TextFit(tx, U(10), *it->iTitle, KUiFg, U(14), txw);
+    TInt tw = cx2 - tx - U(92);
+    p.TextFit(tx, cy1 + U(6), *it->iTitle, KUiFg, U(14), tw, ETrue);
     TBuf<64> sub;
-    TUint32 sc = KUiSub;
+    TUint32 sc = UiBlend(card, KUiFg, 720);
     TInt st = iModel.PlayState();
     if (st == EUiError) { sub.Copy(_L("Cannot play")); sc = KUiErr; }
     else if (st == EUiLoading)
@@ -703,10 +1003,24 @@ void CUiView::RenderBottomLand(TUiPainter& p)
         else sub.Copy(_L("Loading..."));
         }
     else sub.Copy((it->iArtist->Length() ? *it->iArtist : *it->iSub).Left(64));
-    p.TextFit(tx, U(29), sub, sc, U(12), txw);
-    TInt cy = bh / 2;
-    PlayButton(p, w - U(70), cy, U(28), EFalse, KUiFg, KUiFg);
-    p.Icon(EIcNext, w - U(24), cy, U(20), KUiFg);
+    p.TextFit(tx, cy1 + U(24), sub, sc, U(12), tw);
+    TInt my = (cy1 + cy2) / 2 - U(1);
+    PlayButton(p, x2 - U(76), my, U(28), EFalse, KUiFg, KUiFg);
+    p.Icon(EIcNext, x2 - U(32), my, U(20), KUiFg);
+    }
+
+// landscape: one bar, the tabs on the left, the mini player on the right
+void CUiView::RenderBottomLand(TUiPainter& p)
+    {
+    TInt w = W(), bh = U(56);
+    TInt tw = TabsW();
+    p.Rect(0, 0, w, bh, KUiBar);
+    p.Rect(0, 0, w, 1, KUiLine);
+    for (TInt i = 0; i < ETabCount; i++)
+        DrawTab(p, i, tw * i / ETabCount, tw * (i + 1) / ETabCount, 0);
+    const CUiItem* it = iModel.Current();
+    if (!it) return;
+    DrawMini(p, it, tw, U(1), w, bh);
     }
 
 // left edge of the Select all / none pill (select mode top bar)
@@ -757,10 +1071,10 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
             a.iBox = TRect(tw * i / ETabCount, tabs, tw * (i + 1) / ETabCount, H());
             return ETrue;
             }
-        TInt bx = w - U(70);
-        if (x >= w - U(46)) { a.iType = EActNext; a.iBox = TRect(w - U(46), tabs, w, H()); }
-        else if (x >= bx - U(24) && x < bx + U(24)) { a.iType = EActToggle; a.iBox = TRect(bx - U(24), tabs, bx + U(24), H()); }
-        else { a.iType = EActNowOpen; a.iBox = TRect(tw, tabs, bx - U(24), H()); }
+        TInt bx = w - U(76);
+        if (x >= w - U(52)) { a.iType = EActNext; a.iBox = TRect(w - U(52), tabs + U(4), w - U(8), H() - U(3)); }
+        else if (x >= bx - U(24) && x < bx + U(24)) { a.iType = EActToggle; a.iBox = TRect(bx - U(24), tabs + U(4), bx + U(24), H() - U(3)); }
+        else { a.iType = EActNowOpen; a.iBox = TRect(tw + U(8), tabs + U(4), bx - U(24), H() - U(3)); }
         return ETrue;
         }
     if (y >= tabs)
@@ -774,10 +1088,11 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
     if (HasMini() && y >= tabs - U(52))
         {
         TInt y1 = tabs - U(52);
-        TInt bx = w - U(70);
-        if (x >= w - U(46)) { a.iType = EActNext; a.iBox = TRect(w - U(46), y1, w, tabs); }
-        else if (x >= bx - U(24) && x < bx + U(24)) { a.iType = EActToggle; a.iBox = TRect(bx - U(24), y1, bx + U(24), tabs); }
-        else { a.iType = EActNowOpen; a.iBox = TRect(0, y1, bx - U(24), tabs); }
+        TInt bx = w - U(76);
+        TInt c1 = y1 + U(3), c2 = tabs - U(3);       // the card (the veil stays inside it)
+        if (x >= w - U(52)) { a.iType = EActNext; a.iBox = TRect(w - U(52), c1, w - U(8), c2); }
+        else if (x >= bx - U(24) && x < bx + U(24)) { a.iType = EActToggle; a.iBox = TRect(bx - U(24), c1, bx + U(24), c2); }
+        else { a.iType = EActNowOpen; a.iBox = TRect(U(8), c1, bx - U(24), c2); }
         return ETrue;
         }
     return EFalse;
@@ -802,6 +1117,13 @@ void CUiView::Render()
     if (!iBack || !iTop || !iBottom) return;     // buffers lost (no memory after a rotation)
     CFbsBitGc& gc = iBack->Gc();
     TUiPainter p(gc, *iFonts, W());
+    if (iSheetOpen && iSheetBase)
+        {
+        // the dimmed screen stays as it was; only the sheet is drawn again (it only
+        // ever grows upwards, so it covers whatever it drew before)
+        RenderSheet(p);
+        return;
+        }
     CUiScreen* s = Active();
     if (s->FullScreen())
         s->Draw(p, TRect(iSize));
@@ -829,8 +1151,14 @@ void CUiView::Render()
         TInt tw = p.Width(t, s13);
         TInt y = Land() ? H() - U(104) : H() - U(160);
         if (!iPlayerOpen && TopPage()->Selecting()) y -= U(64);    // above the select bar
-        p.RRect((W() - tw) / 2 - U(14), y, (W() + tw) / 2 + U(14), y + U(34), U(17), 0x3A3A3A);
+        p.RRect((W() - tw) / 2 - U(14), y, (W() + tw) / 2 + U(14), y + U(34), U(17), 0x2E2E2E);
         p.Text((W() - tw) / 2, y + U(9), t, KUiFg, s13);
+        }
+    if (iSheetOpen)
+        {
+        DimScreen();
+        iSheetBase = ETrue;
+        RenderSheet(p);
         }
     }
 
@@ -839,8 +1167,8 @@ void CUiView::Frame()
     HB_STAGE("frame");
     TInt64 now = UiNowUs();
     CUiScreen* s = Active();
-    TBool anim = s->Animate(now);
-    TBool busy = anim || s->Busy() || iFingerDown;
+    TBool anim = iSheetOpen ? SheetAnimate(now) : s->Animate(now);
+    TBool busy = anim || (!iSheetOpen && s->Busy()) || iFingerDown || iSheetDown;
     TInt64 renderUs = -1;
     if (iDirty || anim)
         {
@@ -961,9 +1289,19 @@ void CUiView::Relayout()
         if (iRoots[i]) iRoots[i]->SizeChanged();
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->SizeChanged();
     if (iPlayer) iPlayer->SizeChanged();
+    if (iEq) iEq->SizeChanged();
     iFingerDown = EFalse;
     iChromeTouch = EFalse;
     iChromeAct.iType = EActNone;
+    iSheetBase = EFalse;
+    iSheetDown = EFalse;
+    iSheetPress = -1;
+    if (iSheetOpen)
+        {
+        iSheetScroll = 0;
+        TInt n = iSheetOpts ? iSheetOpts->MdcaCount() : 0;
+        iSheetMaxScroll = Max(0, n * SheetRowH() - SheetList().Height());
+        }
     ChromeChanged();
     }
 
@@ -978,6 +1316,7 @@ void CUiView::HandlePointerEventL(const TPointerEvent& aEvent)
     HB_STAGE("pointer");
     TInt64 t = UiNowUs();
     TPoint pt = aEvent.iPosition;
+    if (iSheetOpen) { SheetPointer(aEvent); return; }
     switch (aEvent.iType)
         {
     case TPointerEvent::EButton1Down:
@@ -1017,6 +1356,7 @@ void CUiView::HandlePointerEventL(const TPointerEvent& aEvent)
 TKeyResponse CUiView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
     {
     if (aType != EEventKey) return EKeyWasNotConsumed;
+    if (iSheetOpen) return SheetKey(aKey.iCode) ? EKeyWasConsumed : EKeyWasNotConsumed;
     switch (aKey.iCode)
         {
     case EKeyUpArrow:
@@ -1045,12 +1385,13 @@ void CUiView::ModelChanged(TInt aWhat, TInt aFeed)
     for (TInt i = 0; i < ETabCount; i++) iRoots[i]->ModelChanged(aWhat, aFeed);
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->ModelChanged(aWhat, aFeed);
     iPlayer->ModelChanged(aWhat, aFeed);
+    iEq->ModelChanged(aWhat, aFeed);
     if (aWhat & (EChgPlayer | EChgPosition)) iBottomDirty = ETrue;
     if (aWhat & EChgPlayer) iTopDirty = ETrue;
     if (aWhat & EChgPosition)
         {
         // a 1 s tick: only draw when something on screen shows it
-        if (iPlayerOpen || HasMini()) Redraw();
+        if (!iSheetOpen && (iPlayerOpen || HasMini())) Redraw();
         }
     else
         Redraw();

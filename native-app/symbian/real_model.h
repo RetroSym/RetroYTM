@@ -59,6 +59,8 @@ public:
     TBool MoreBusy(TInt aFeed);
     TInt DownloadMark(const CUiItem& aItem);
     void Bulk(TInt aOp, const RPointerArray<CUiItem>& aItems);
+    TBool Eq(TUiEq& aOut);
+    void SetEq(TInt aWhat, TInt aArg, TInt aValue);
 
     // ---- MUiThumbSource
     void FetchThumb(const TDesC8& aUrl);
@@ -183,6 +185,9 @@ private:
     TInt iFilter;
     TInt iSuggestReq;
     RPointerArray<HBufC> iSuggest;
+    RPointerArray<HBufC> iEqNames;      // the equaliser's preset names
+    TInt iEqHas;                        // the sound effects last reported to the screens
+    void SaveEq();
     HBufC8* iDetailId;
     yt::Str iDetailCont;            // next page of the detail page's song list ("" none)
     TBool iDetailContNew;

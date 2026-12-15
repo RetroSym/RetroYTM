@@ -3,6 +3,67 @@
 #include <w32std.h>
 #include <utf.h>
 #include "ui_gfx.h"
+#include "../core/aa.h"
+
+using yt::AaPath;
+static inline TInt Fx(TInt aPx) { return aPx * yt::kAaOne; }                    // pixel edge
+static inline TInt Fc(TInt aPx) { return aPx * yt::kAaOne + yt::kAaOne / 2; }   // pixel centre
+
+// ------------------------------------------------------------------ canvas gc states
+static TUiGcState* gUiGcStates = NULL;
+
+static TUiGcState* UiGcFind(const CFbsBitGc* aGc)
+    {
+    for (TUiGcState* s = gUiGcStates; s; s = s->iNext)
+        if (s->iGc == aGc) return s;
+    return NULL;
+    }
+
+void UiGcReset(CFbsBitGc& aGc)
+    {
+    aGc.Reset();
+    TUiGcState* s = UiGcFind(&aGc);
+    if (s) { s->iOrigin = TPoint(0, 0); s->iClipOn = EFalse; }
+    }
+
+void UiGcSetOrigin(CFbsBitGc& aGc, const TPoint& aOrigin)
+    {
+    aGc.SetOrigin(aOrigin);
+    TUiGcState* s = UiGcFind(&aGc);
+    if (s) s->iOrigin = aOrigin;
+    }
+
+void UiGcSetClip(CFbsBitGc& aGc, const TRect& aRect)
+    {
+    aGc.SetClippingRect(aRect);           // the gc moves it by the current origin
+    TUiGcState* s = UiGcFind(&aGc);
+    if (s)
+        {
+        s->iClip = aRect;
+        s->iClip.Move(s->iOrigin);
+        s->iClipOn = ETrue;
+        }
+    }
+
+void UiGcNoClip(CFbsBitGc& aGc)
+    {
+    aGc.CancelClippingRect();
+    TUiGcState* s = UiGcFind(&aGc);
+    if (s) s->iClipOn = EFalse;
+    }
+
+static yt::AaImage UiBmpImage(CFbsBitmap& aBmp)     // call with the heap locked
+    {
+    yt::AaImage im;
+    im.px = NULL; im.w = im.h = im.stride = 0;
+    if (aBmp.DisplayMode() != EColor16MU) return im;
+    TSize s = aBmp.SizeInPixels();
+    im.px = (yt::aa_u32*)aBmp.DataAddress();
+    im.w = s.iWidth;
+    im.h = s.iHeight;
+    im.stride = CFbsBitmap::ScanLineLength(s.iWidth, EColor16MU) / 4;
+    return im;
+    }
 
 TUint32 UiBlend(TUint32 c1, TUint32 c2, TInt a)
     {
@@ -78,8 +139,43 @@ CFont* CUiFonts::Font(TInt aPx, TBool aBold)
 TInt gUiUnitBase = 360;
 
 TUiPainter::TUiPainter(CFbsBitGc& aGc, CUiFonts& aFonts, TInt aW)
-    : iGc(aGc), iFonts(aFonts), iW(aW)
+    : iGc(aGc), iFonts(aFonts), iW(aW), iBatch(NULL)
     {
+    iState = UiGcFind(&aGc);
+    }
+
+TBool TUiPainter::Smooth() const
+    {
+    return iState && iState->iBmp && iState->iBmp->DisplayMode() == EColor16MU;
+    }
+
+TBool TUiPainter::Fill(AaPath& aPath, TUint32 aCol, TInt aAlpha)
+    {
+    if (!Smooth() || !aPath.ok()) return EFalse;
+    if (!aPath.edges()) return ETrue;
+    if (iBatch) { iBatch->append(aPath); return ETrue; }
+    CFbsBitmap& bmp = *iState->iBmp;
+    bmp.LockHeap();
+    yt::AaImage im = UiBmpImage(bmp);
+    if (im.px)
+        {
+        yt::AaClip c;
+        if (iState->iClipOn)
+            { c.x1 = iState->iClip.iTl.iX; c.y1 = iState->iClip.iTl.iY; c.x2 = iState->iClip.iBr.iX; c.y2 = iState->iClip.iBr.iY; }
+        else
+            { c.x1 = 0; c.y1 = 0; c.x2 = im.w; c.y2 = im.h; }
+        yt::aaFill(aPath, im, aCol & 0xFFFFFF, aAlpha, c, iState->iOrigin.iX, iState->iOrigin.iY);
+        }
+    bmp.UnlockHeap();
+    return im.px != NULL;
+    }
+
+void TUiPainter::EndShape(TUint32 aCol)
+    {
+    if (!iBatch) return;
+    AaPath* b = iBatch;
+    iBatch = NULL;
+    Fill(*b, aCol);
     }
 
 void TUiPainter::Rect(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol)
@@ -91,17 +187,113 @@ void TUiPainter::Rect(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol)
     iGc.DrawRect(TRect(x1, y1, x2, y2));
     }
 
+// the four round corners of a box as quarter discs (straight parts are left
+// to the gc's fast rectangles, which have no stair steps)
+static void AddCorners(AaPath& aPath, TInt x1, TInt y1, TInt x2, TInt y2, TInt r)
+    {
+    TInt R = Fx(r);
+    TInt cx[4] = { Fx(x1 + r), Fx(x2 - r), Fx(x2 - r), Fx(x1 + r) };
+    TInt cy[4] = { Fx(y1 + r), Fx(y1 + r), Fx(y2 - r), Fx(y2 - r) };
+    TInt step = r < 3 ? 16 : (r < 10 ? 8 : (r < 40 ? 4 : 2));
+    for (TInt k = 0; k < 4; k++)
+        {
+        TInt q = (k + 2) & 3;          // top-left starts at the left (quarter 2)
+        aPath.moveTo(cx[k], cy[k]);
+        for (TInt a = q * 64; a <= q * 64 + 64; a += step)
+            aPath.lineTo(cx[k] + (TInt)(((TInt64)R * yt::aaCos(a) + 32768) >> 16),
+                         cy[k] + (TInt)(((TInt64)R * yt::aaSin(a) + 32768) >> 16));
+        aPath.close(1);
+        }
+    }
+
 void TUiPainter::RRect(TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol)
     {
+    if (x2 <= x1 || y2 <= y1) return;
     TInt m = Min((x2 - x1) / 2, (y2 - y1) / 2);
     if (r > m) r = m;
-    if (r < 2) { Rect(x1, y1, x2, y2, aCol); return; }
+    if (r < 1) { Rect(x1, y1, x2, y2, aCol); return; }
+    if (Smooth())
+        {
+        Rect(x1 + r, y1, x2 - r, y2, aCol);
+        Rect(x1, y1 + r, x1 + r, y2 - r, aCol);
+        Rect(x2 - r, y1 + r, x2, y2 - r, aCol);
+        AaPath path;
+        AddCorners(path, x1, y1, x2, y2, r);
+        if (Fill(path, aCol)) return;
+        }
     iGc.SetPenStyle(CGraphicsContext::ESolidPen);
     iGc.SetPenSize(TSize(1, 1));
     iGc.SetPenColor(UiRgb(aCol));
     iGc.SetBrushStyle(CGraphicsContext::ESolidBrush);
     iGc.SetBrushColor(UiRgb(aCol));
     iGc.DrawRoundRect(TRect(x1, y1, x2, y2), TSize(r, r));
+    }
+
+void TUiPainter::RFrame(TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol, TInt aW)
+    {
+    if (x2 <= x1 || y2 <= y1) return;
+    if (aW < 1) aW = 1;
+    TInt m = Min((x2 - x1) / 2, (y2 - y1) / 2);
+    if (r > m) r = m;
+    if (Smooth())
+        {
+        AaPath path;
+        path.addRoundRect(Fx(x1), Fx(y1), Fx(x2), Fx(y2), Fx(r));
+        if (x2 - x1 > 2 * aW && y2 - y1 > 2 * aW)
+            path.addRoundRect(Fx(x1 + aW), Fx(y1 + aW), Fx(x2 - aW), Fx(y2 - aW), Fx(Max(0, r - aW)), ETrue);
+        if (Fill(path, aCol)) return;
+        }
+    iGc.SetPenStyle(CGraphicsContext::ESolidPen);
+    iGc.SetPenSize(TSize(1, 1));
+    iGc.SetPenColor(UiRgb(aCol));
+    iGc.SetBrushStyle(CGraphicsContext::ENullBrush);
+    for (TInt k = 0; k < aW; k++)
+        {
+        TRect b(x1 + k, y1 + k, x2 - k, y2 - k);
+        if (r - k > 1) iGc.DrawRoundRect(b, TSize(r - k, r - k));
+        else iGc.DrawRect(b);
+        }
+    }
+
+void TUiPainter::Wash(TInt x1, TInt y1, TInt x2, TInt y2, TInt r, TUint32 aCol, TInt aAlpha)
+    {
+    if (x2 <= x1 || y2 <= y1 || aAlpha <= 0) return;
+    TInt m = Min((x2 - x1) / 2, (y2 - y1) / 2);
+    if (r > m) r = m;
+    if (r < 0) r = 0;
+    AaPath path;
+    if (r) path.addRoundRect(Fx(x1), Fx(y1), Fx(x2), Fx(y2), Fx(r));
+    else path.addRect(Fx(x1), Fx(y1), Fx(x2), Fx(y2));
+    if (Fill(path, aCol, aAlpha)) return;
+    // no smooth target: a plain blend is not possible with the gc, so a solid
+    // fill at the blended colour over black is the closest
+    Rect(x1, y1, x2, y2, UiBlend(0, aCol, aAlpha * 1000 / 255));
+    }
+
+void TUiPainter::ImageRound(const CFbsBitmap* aBmp, TInt x, TInt y, TInt r)
+    {
+    if (!aBmp) return;
+    if (r >= 1 && Smooth() && aBmp->DisplayMode() == EColor16MU)
+        {
+        CFbsBitmap& dst = *iState->iBmp;
+        // one heap lock covers both bitmaps (as in RetroGallery's scaler)
+        dst.LockHeap();
+        yt::AaImage d = UiBmpImage(dst);
+        yt::AaImage s = UiBmpImage(*const_cast<CFbsBitmap*>(aBmp));
+        TBool done = EFalse;
+        if (d.px && s.px)
+            {
+            yt::AaClip c;
+            if (iState->iClipOn)
+                { c.x1 = iState->iClip.iTl.iX; c.y1 = iState->iClip.iTl.iY; c.x2 = iState->iClip.iBr.iX; c.y2 = iState->iClip.iBr.iY; }
+            else
+                { c.x1 = 0; c.y1 = 0; c.x2 = d.w; c.y2 = d.h; }
+            done = yt::aaBlitRound(s, d, x + iState->iOrigin.iX, y + iState->iOrigin.iY, r, c);
+            }
+        dst.UnlockHeap();
+        if (done) return;
+        }
+    iGc.BitBlt(TPoint(x, y), aBmp);
     }
 
 void TUiPainter::Frame(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol)
@@ -116,6 +308,13 @@ void TUiPainter::Frame(TInt x1, TInt y1, TInt x2, TInt y2, TUint32 aCol)
 void TUiPainter::Circle(TInt cx, TInt cy, TInt r, TUint32 aCol)
     {
     if (r < 1) r = 1;
+    if (Smooth())
+        {
+        // same box as the gc's ellipse: 2r+1 pixels across, centred on the pixel
+        AaPath path;
+        path.addCircle(Fc(cx), Fc(cy), Fx(r) + yt::kAaOne / 2);
+        if (Fill(path, aCol)) return;
+        }
     iGc.SetPenStyle(CGraphicsContext::ESolidPen);
     iGc.SetPenSize(TSize(1, 1));
     iGc.SetPenColor(UiRgb(aCol));
@@ -126,6 +325,14 @@ void TUiPainter::Circle(TInt cx, TInt cy, TInt r, TUint32 aCol)
 
 void TUiPainter::Ring(TInt cx, TInt cy, TInt r, TUint32 aCol, TInt aW)
     {
+    if (aW < 1) aW = 1;
+    if (Smooth())
+        {
+        // the gc's pen sits across the circle's edge: half in, half out
+        AaPath path;
+        path.addRing(Fc(cx), Fc(cy), Fx(r) + yt::kAaOne / 2 + Fx(aW) / 2, Fx(aW));
+        if (Fill(path, aCol)) return;
+        }
     iGc.SetPenStyle(CGraphicsContext::ESolidPen);
     iGc.SetPenSize(TSize(aW, aW));
     iGc.SetPenColor(UiRgb(aCol));
@@ -136,6 +343,15 @@ void TUiPainter::Ring(TInt cx, TInt cy, TInt r, TUint32 aCol, TInt aW)
 
 void TUiPainter::Poly(const TPoint* aPts, TInt aN, TUint32 aCol)
     {
+    if (aN < 3) return;
+    if (Smooth() && aN <= 16)
+        {
+        AaPath path;
+        path.moveTo(Fc(aPts[0].iX), Fc(aPts[0].iY));
+        for (TInt i = 1; i < aN; i++) path.lineTo(Fc(aPts[i].iX), Fc(aPts[i].iY));
+        path.close(0);
+        if (Fill(path, aCol)) return;
+        }
     iGc.SetPenStyle(CGraphicsContext::ESolidPen);
     iGc.SetPenSize(TSize(1, 1));
     iGc.SetPenColor(UiRgb(aCol));
@@ -146,6 +362,15 @@ void TUiPainter::Poly(const TPoint* aPts, TInt aN, TUint32 aCol)
 
 void TUiPainter::Lines(const TPoint* aPts, TInt aN, TUint32 aCol, TInt aW)
     {
+    if (aN < 1) return;
+    if (Smooth() && aN <= 16)
+        {
+        TInt xy[32];
+        for (TInt i = 0; i < aN; i++) { xy[2 * i] = Fc(aPts[i].iX); xy[2 * i + 1] = Fc(aPts[i].iY); }
+        AaPath path;
+        path.addStroke(xy, aN, Fx(Max(1, aW)));
+        if (Fill(path, aCol)) return;
+        }
     iGc.SetPenStyle(CGraphicsContext::ESolidPen);
     iGc.SetPenSize(TSize(aW, aW));
     iGc.SetPenColor(UiRgb(aCol));
@@ -240,19 +465,47 @@ TInt TUiPainter::Wrap(const TDesC& aText, TInt x, TInt y, TInt aMaxW, TInt aSize
     }
 
 // ------------------------------------------------------------------ icons
-// Icon shapes in 1/1000 of the half size h, as in pys60/ui.py icon().
+// Icon shapes in 1/1000 of the half size h, as in pys60/ui.py icon(). On a
+// smooth canvas the points keep their sub-pixel positions (1/256 px), so
+// small icons keep their true shape instead of snapping to whole pixels.
 void TUiPainter::IconPoly(const TInt* aPm, TInt aN, TInt cx, TInt cy, TInt h, TUint32 aCol, TInt aDir)
     {
+    if (aN > 12) aN = 12;
+    if (Smooth() && aN >= 3)
+        {
+        AaPath path;
+        for (TInt i = 0; i < aN; i++)
+            {
+            TInt x = Fc(cx) + (TInt)((TInt64)aPm[2 * i] * h * yt::kAaOne / 1000);
+            TInt y = Fc(cy) + aDir * (TInt)((TInt64)aPm[2 * i + 1] * h * yt::kAaOne / 1000);
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+        path.close(0);
+        if (Fill(path, aCol)) return;
+        }
     TPoint pts[12];
-    for (TInt i = 0; i < aN && i < 12; i++)
+    for (TInt i = 0; i < aN; i++)
         pts[i] = TPoint(cx + aPm[2 * i] * h / 1000, cy + aDir * aPm[2 * i + 1] * h / 1000);
     Poly(pts, aN, aCol);
     }
 
 void TUiPainter::IconLines(const TInt* aPm, TInt aN, TInt cx, TInt cy, TInt h, TUint32 aCol, TInt aW, TInt aDir)
     {
+    if (aN > 12) aN = 12;
+    if (Smooth() && aN >= 1)
+        {
+        TInt xy[24];
+        for (TInt i = 0; i < aN; i++)
+            {
+            xy[2 * i] = Fc(cx) + (TInt)((TInt64)aPm[2 * i] * h * yt::kAaOne / 1000);
+            xy[2 * i + 1] = Fc(cy) + aDir * (TInt)((TInt64)aPm[2 * i + 1] * h * yt::kAaOne / 1000);
+            }
+        AaPath path;
+        path.addStroke(xy, aN, Fx(Max(1, aW)));
+        if (Fill(path, aCol)) return;
+        }
     TPoint pts[12];
-    for (TInt i = 0; i < aN && i < 12; i++)
+    for (TInt i = 0; i < aN; i++)
         pts[i] = TPoint(cx + aPm[2 * i] * h / 1000, cy + aDir * aPm[2 * i + 1] * h / 1000);
     Lines(pts, aN, aCol, aW);
     }
@@ -264,6 +517,20 @@ void TUiPainter::IconRect(TInt x1, TInt y1, TInt x2, TInt y2, TInt cx, TInt cy, 
 
 void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
     {
+    if (Smooth() && !iBatch && aIcon != EIcLogo)
+        {
+        // one smooth fill for the whole icon (its parts overlap)
+        AaPath batch;
+        iBatch = &batch;
+        IconParts(aIcon, cx, cy, s, aCol);
+        iBatch = NULL;
+        if (Fill(batch, aCol)) return;
+        }
+    IconParts(aIcon, cx, cy, s, aCol);
+    }
+
+void TUiPainter::IconParts(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
+    {
     TInt h = s / 2;
     if (h < 1) h = 1;
     TInt w9 = Max(2, s / 9), w10 = Max(2, s / 10), w11 = Max(2, s / 11), w12 = Max(2, s / 12);
@@ -274,8 +541,8 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
     case EIcPause:
         {
         TInt bw = s * 22 / 100;
-        Rect(cx - h * 65 / 100, cy - h * 8 / 10, cx - h * 65 / 100 + bw, cy + h * 8 / 10, aCol);
-        Rect(cx + h * 65 / 100 - bw, cy - h * 8 / 10, cx + h * 65 / 100, cy + h * 8 / 10, aCol);
+        RRect(cx - h * 65 / 100, cy - h * 8 / 10, cx - h * 65 / 100 + bw, cy + h * 8 / 10, bw / 3, aCol);
+        RRect(cx + h * 65 / 100 - bw, cy - h * 8 / 10, cx + h * 65 / 100, cy + h * 8 / 10, bw / 3, aCol);
         break;
         }
     case EIcNext:
@@ -385,7 +652,7 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         for (TInt k = 0; k < 3; k++)
             {
             TInt y = cy - h * 6 / 10 + k * h * 55 / 100;
-            Rect(cx - h * 8 / 10, y, cx + h * 3 / 10, y + Max(2, s * 9 / 100), aCol);
+            Pill(cx - h * 8 / 10, y, cx + h * 3 / 10, y + Max(2, s * 9 / 100), aCol);
             }
         static const TInt p[] = {450, 50, 950, 400, 450, 750};
         IconPoly(p, 3, cx, cy, h, aCol, 1);
@@ -407,9 +674,9 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
     case EIcMinus:
         {
         TInt w = Max(2, s * 12 / 100);
-        Rect(cx - h * 75 / 100, cy - w / 2, cx + h * 75 / 100, cy + w - w / 2, aCol);
+        Pill(cx - h * 75 / 100, cy - w / 2, cx + h * 75 / 100, cy + w - w / 2, aCol);
         if (aIcon == EIcPlus)
-            Rect(cx - w / 2, cy - h * 75 / 100, cx + w - w / 2, cy + h * 75 / 100, aCol);
+            Pill(cx - w / 2, cy - h * 75 / 100, cx + w - w / 2, cy + h * 75 / 100, aCol);
         break;
         }
     case EIcRepeat:
@@ -477,6 +744,19 @@ void TUiPainter::Icon(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         IconLines(c, 2, cx, cy, h, aCol, Max(1, s / 9), 1);
         break;
         }
+    case EIcRadio:
+        // a dot inside two rings (a broadcast)
+        Circle(cx, cy, Max(2, h * 22 / 100), aCol);
+        Ring(cx, cy, h * 56 / 100, aCol, w12);
+        Ring(cx, cy, h * 92 / 100, aCol, w12);
+        break;
+    case EIcClock:
+        {
+        Ring(cx, cy, h * 85 / 100, aCol, w11);
+        static const TInt a[] = {0, -520, 0, 0, 380, 220};
+        IconLines(a, 3, cx, cy, h, aCol, w11, 1);
+        break;
+        }
     default:
         break;
         }
@@ -492,12 +772,25 @@ CUiCanvas* CUiCanvas::NewL(const TSize& aSize, TDisplayMode aMode, TBool aWs)
     User::LeaveIfError(self->iBmp->Create(aSize, aMode));
     self->iDev = CFbsBitmapDevice::NewL(self->iBmp);
     User::LeaveIfError(self->iDev->CreateContext(self->iGc));
+    // known to the painters drawing into it (smooth shapes)
+    self->iState.iGc = self->iGc;
+    self->iState.iBmp = self->iBmp;
+    self->iState.iOrigin = TPoint(0, 0);
+    self->iState.iClipOn = EFalse;
+    self->iState.iNext = gUiGcStates;
+    gUiGcStates = &self->iState;
+    self->iListed = ETrue;
     CleanupStack::Pop(self);
     return self;
     }
 
 CUiCanvas::~CUiCanvas()
     {
+    if (iListed)
+        {
+        for (TUiGcState** p = &gUiGcStates; *p; p = &(*p)->iNext)
+            if (*p == &iState) { *p = iState.iNext; break; }
+        }
     delete iGc;
     delete iDev;
     delete iBmp;

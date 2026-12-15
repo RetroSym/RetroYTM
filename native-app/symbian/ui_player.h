@@ -46,6 +46,8 @@ private:
     void RenderLand(TUiPainter& aP, const CUiItem* aIt, const TDesC& aTitle, const TDesC& aArtist);
     TBool HitLand(const TPoint& aPt, TUiAction& aAct);
     TBool HitList(const TPoint& aPt, TUiAction& aAct);
+    TBool EqButton(TUiPainter& aP);              // draws it; EFalse = no equaliser
+    TBool HitEq(const TPoint& aPt, TUiAction& aAct);
     TUint32 Grad(TInt y) const;
     void UpdateTint();
     void RenderStaticL();

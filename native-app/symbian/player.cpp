@@ -89,7 +89,7 @@ private:
 // ------------------------------------------------------------------ setup
 CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentFetcher* aFetch)
     : iObs(aObs), iFs(aFs), iSrc(aSrc), iFetch(aFetch), iTagger(NULL), iQ(NULL), iCache(NULL),
-      iHistory(NULL), iVol(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL), iState(EPlayIdle),
+      iHistory(NULL), iVol(NULL), iFx(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
       iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
@@ -126,6 +126,7 @@ void CPlayer::ConstructL(const TDesC& aDataDir)
     TRAPD(e, iVol = CVolKeys::NewL(*this));
     if (e != KErrNone) { LogF("boot: player volkeys failed %d", e); iVol = NULL; }
     LogLine("boot: player timer");
+    iFx = CSoundFx::NewL();
     iTimer = CPeriodic::NewL(CActive::EPriorityStandard);
     p.Copy(iDataDir);
     p.Append(_L("downloads.txt"));
@@ -141,6 +142,7 @@ CPlayer::~CPlayer()
     delete iTimer;
     CloseAudio();
     delete iDead;
+    delete iFx;
     DeleteDl(iDl);
     DeleteDl(iPre);
     DeleteDl(iBg);
@@ -629,6 +631,7 @@ void CPlayer::CloseAudio()
     iOpening = EFalse;
     iAudioReady = EFalse;
     if (iAudio) {
+        if (iFx) iFx->Detach();      // the effects go before their player
         iAudio->Close();
         delete iDead;                // closed inside a callback is not safe to delete at once
         iDead = iAudio;
@@ -650,6 +653,7 @@ void CPlayer::MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& aDu
     const TQItem* c = iQ->Current();
     if (c && IsLocal(*c)) iLocalDurMs = iAudioDurMs;
     ApplyVolume();
+    if (iFx) iFx->Attach(*iAudio);
     if (iPosMs > 0) iAudio->SetPosition(TTimeIntervalMicroSeconds((TInt64)iPosMs * 1000));
     if (!iWantPlay) {                     // paused while it was opening
         SetState(EPlayPaused);

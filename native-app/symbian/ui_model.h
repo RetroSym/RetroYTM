@@ -6,6 +6,7 @@
 #ifndef UI_MODEL_H
 #define UI_MODEL_H
 #include <e32base.h>
+#include <bamdesca.h>
 
 enum TUiKind { EKindSong = 0, EKindVideo, EKindAlbum, EKindPlaylist, EKindArtist, EKindMood };
 
@@ -97,7 +98,38 @@ enum TUiChange
     EChgPosition = 4,     // position only (1 s ticks)
     EChgQueue = 8,
     EChgLyrics = 16,
-    EChgLibrary = 32
+    EChgLibrary = 32,
+    EChgEq = 64           // equaliser / sound effects state
+    };
+
+// ---- equaliser (MUiModel::Eq / SetEq): 8 bands at fixed frequencies, levels in mB
+enum { KUiEqBands = 8 };
+enum TUiEqHas { EUiEqBands = 1, EUiEqBass = 2, EUiEqWide = 4, EUiEqLoud = 8 };
+class TUiEq
+    {
+public:
+    TBool iOn;                  // master switch
+    TInt iPreset;               // index into Strings(EStrEqPresets)
+    TInt iLevel[KUiEqBands];    // what plays now, mB
+    TInt iHz[KUiEqBands];       // the bands' frequencies
+    TInt iMinMb, iMaxMb;        // slider range
+    TBool iBass;                // bass boost on
+    TInt iWide;                 // stereo widening 0..100
+    TBool iLoud;                // loudness on
+    TInt iHas;                  // TUiEqHas bits the phone offers, -1 = not known yet (no song opened)
+    TInt iPhoneBands;           // the phone's own band count, 0 = not known yet
+    };
+// MUiModel::SetEq: what to change
+enum TUiEqSet
+    {
+    EEqSetOn = 0,       // aValue 0/1
+    EEqSetPreset,       // aValue = preset index
+    EEqSetBand,         // aArg = band, aValue = mB
+    EEqSetBass,         // aValue 0/1
+    EEqSetWide,         // aValue 0..100, aArg 1 = still dragging (no save yet)
+    EEqSetLoud,         // aValue 0/1
+    EEqSetReset,        // everything back to flat, effects off (the switch stays)
+    EEqCommit           // a drag ended: save the settings now
     };
 
 class MUiHost;
@@ -154,9 +186,12 @@ public:
     virtual TInt DownloadMark(const CUiItem& /*aItem*/) { return 0; }
     // an operation on many songs (TUiBulk); the model toasts the outcome
     virtual void Bulk(TInt /*aOp*/, const RPointerArray<CUiItem>& /*aItems*/) {}
+    // the equaliser: EFalse = this model has none (the screens stay hidden)
+    virtual TBool Eq(TUiEq& /*aOut*/) { return EFalse; }
+    virtual void SetEq(TInt /*aWhat*/, TInt /*aArg*/, TInt /*aValue*/) {}
     };
 
-enum TUiStrings { EStrRecent = 0, EStrSuggest, EStrChips };
+enum TUiStrings { EStrRecent = 0, EStrSuggest, EStrChips, EStrEqPresets };
 
 // What the model may ask of the view (CUiView implements it).
 class MUiHost
@@ -173,6 +208,9 @@ public:
     virtual void HostExit() = 0;
     virtual TInt HostPageType() = 0;         // TUiPageType of the page on top
     virtual TInt HostPageKey() = 0;          // key of a list page from HostListL, else 0
+    // a menu (dark bottom sheet): the option picked, -1 when dismissed,
+    // KErrNotSupported when it can't be shown (the model then uses a dialog)
+    virtual TInt HostChoose(const TDesC& aTitle, const MDesCArray& aOptions) = 0;
     };
 
 // Where thumbnails come from: the UI asks for a URL, the source later calls

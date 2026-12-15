@@ -17,7 +17,8 @@ build_with() {   # label epocroot pathprefix
   cp -r group "build/$label/"
   cp src/*.cpp "build/$label/src/"
   cp "$APP"/player.h "$APP"/player.cpp "$APP"/player_io.h "$APP"/queue.h "$APP"/queue.cpp \
-     "$APP"/cache.h "$APP"/cache.cpp "$APP"/volkeys.h "$APP"/volkeys.cpp "$APP"/log.h "build/$label/src/"
+     "$APP"/cache.h "$APP"/cache.cpp "$APP"/volkeys.h "$APP"/volkeys.cpp "$APP"/log.h \
+     "$APP"/soundfx.h "$APP"/soundfx.cpp "$APP"/../core/eq.h "$APP"/../core/eq.cpp "build/$label/src/"
   (
     export EPOCROOT=$2
     export PATH=$3:$PATH

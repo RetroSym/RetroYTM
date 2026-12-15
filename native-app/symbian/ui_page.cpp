@@ -8,9 +8,10 @@ const TInt KTileH = 256;
 const TInt KTileSlots = 18;       // 18 x 256 px = 4608 px of content kept painted
 const TInt KMaxRowItems = 20;
 const TInt KMaxLikes = 2000;      // Liked music: load at most this many before a time sort
-const TUint32 KUiGreen = 0x3DDC97;
-const TUint32 KUiCardTint = 0x1F3D33;
-const TUint32 KUiSelTint = 0x173326;
+// one accent: what was green (select, saved, sort) is amber now
+const TUint32 KUiGreen = KUiAcc;
+const TUint32 KUiCardTint = 0x211A10;
+const TUint32 KUiSelTint = 0x2E2210;
 
 _LIT(KSep, " \x2022 ");
 
@@ -784,8 +785,8 @@ void CUiPage::DrawSelBar(TUiPainter& aP)
     TBuf<24> dl;
     dl.Format(_L("Download %d"), iSelN);
     TInt py1 = r.iTl.iY + iView.U(7), py2 = r.iBr.iY - iView.U(7);
-    aP.RRect(d1, py1, r.iBr.iX - iView.U(7), py2, (py2 - py1) / 2, iSelN ? KUiGreen : 0x2E5A4A);
-    aP.TextCentre((d1 + r.iBr.iX - iView.U(7)) / 2, ty, dl, 0x0A0A0A, iView.U(14), ETrue);
+    aP.RRect(d1, py1, r.iBr.iX - iView.U(7), py2, (py2 - py1) / 2, iSelN ? KUiGreen : 0x4A3A20);
+    aP.TextCentre((d1 + r.iBr.iX - iView.U(7)) / 2, ty, dl, KUiAccInk, iView.U(14), ETrue);
     }
 
 void CUiPage::SetSelect(TBool aOn)
@@ -854,8 +855,8 @@ void CUiPage::DrawCardHead(TUiPainter& aP, const TUiBlock& aB)
     TInt a = iView.U(74), ax = iView.U(24), ay = y + iView.U(21);
     if (LikedPage())
         {
-        aP.RRect(ax, ay, ax + a, ay + a, iView.U(12), 0x2E6B55);
-        aP.Icon(EIcHeartOn, ax + a / 2, ay + a / 2, iView.U(34), KUiFg);
+        aP.RRect(ax, ay, ax + a, ay + a, iView.U(12), KUiAccTint);
+        aP.Icon(EIcHeartOn, ax + a / 2, ay + a / 2, iView.U(34), KUiAcc);
         }
     else if (iSorted.Count())
         iView.Art(aP, iSorted[0], ax, ay, a);
@@ -863,7 +864,7 @@ void CUiPage::DrawCardHead(TUiPainter& aP, const TUiBlock& aB)
         iView.Art(aP, NULL, ax, ay, a);
     TInt tx = ax + a + iView.U(14);
     if (aB.iText) aP.TextFit(tx, y + iView.U(18), *aB.iText, KUiFg, iView.U(20), w - tx - iView.U(24), ETrue);
-    if (aB.iText2) aP.TextFit(tx, y + iView.U(46), *aB.iText2, 0xB5CFC5, iView.U(13), w - tx - iView.U(24));
+    if (aB.iText2) aP.TextFit(tx, y + iView.U(46), *aB.iText2, 0xD8C8AE, iView.U(13), w - tx - iView.U(24));
     if (Tracks())
         {
         DrawRoundBtn(aP, w - iView.U(48), y + iView.U(80), iView.U(44), EIcPlay, ETrue);
@@ -921,8 +922,8 @@ void CUiPage::DrawRoundBtn(TUiPainter& aP, TInt cx, TInt cy, TInt aSize, TInt aI
     {
     if (aFilled)
         {
-        aP.Circle(cx, cy, aSize / 2, KUiFg);
-        aP.Icon(aIcon, cx + (aIcon == EIcPlay ? aSize * 4 / 100 : 0), cy, aSize * 42 / 100, 0x111111);
+        aP.Circle(cx, cy, aSize / 2, KUiAcc);
+        aP.Icon(aIcon, cx + (aIcon == EIcPlay ? aSize * 4 / 100 : 0), cy, aSize * 42 / 100, KUiAccInk);
         }
     else
         {
@@ -940,17 +941,21 @@ void CUiPage::DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt
     TInt x0 = iView.U(16);
     if (aSel >= 0)
         {
-        // select mode: a check circle on the left, chosen rows tinted green fading to the background
+        // select mode: a check circle on the left, chosen rows tinted amber fading to the background
         if (aSel)
-            for (TInt k = 0; k < 6; k++)
-                aP.Rect(w * k / 6, y, w * (k + 1) / 6, y + bh, UiBlend(KUiSelTint, KUiBg, k * 170));
+            {
+            // a smooth fade (narrow strips: no visible steps)
+            TInt st = Max(1, iView.U(2));
+            for (TInt x = 0; x < w; x += st)
+                aP.Rect(x, y, Min(w, x + st), y + bh, UiBlend(KUiSelTint, KUiBg, x * 1000 / w));
+            }
         TInt cx = iView.U(28), cy = y + bh / 2, r = iView.U(11);
         if (aSel)
             {
             aP.Circle(cx, cy, r, KUiGreen);
             TPoint tick[3] = { TPoint(cx - r * 45 / 100, cy + r / 20), TPoint(cx - r / 10, cy + r * 40 / 100),
                                TPoint(cx + r * 48 / 100, cy - r * 35 / 100) };
-            aP.Lines(tick, 3, 0x0A1F16, Max(2, iView.U(3)));
+            aP.Lines(tick, 3, KUiAccInk, Max(2, iView.U(3)));
             }
         else
             aP.Ring(cx, cy, r, 0x555555, Max(2, iView.U(2)));
@@ -960,7 +965,7 @@ void CUiPage::DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt
     TInt tx = x0 + a + iView.U(12);
     TInt tw = w - tx - iView.U(aSel >= 0 ? 16 : 44);
     aP.TextFit(tx, y + (bh - iView.U(36)) / 2, *aIt.iTitle, playing ? KUiAcc : KUiFg, iView.U(15), tw);
-    // saved for offline (download done: green; still loading: grey)
+    // saved for offline (download done: amber; still loading: grey)
     TInt dm = iSortable && aIt.IsTrack() ? iView.Model().DownloadMark(aIt) : 0;
     if (dm)
         {
@@ -995,13 +1000,12 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
         TInt tw = w - iView.U(32);
         if (aB.iShelf)
             {
-            _LIT(KMore, "More");
-            TInt mw = aP.Width(KMore, iView.U(12)) + iView.U(24);
-            aP.Frame(w - iView.U(16) - mw, y + iView.U(10), w - iView.U(16), y + iView.U(36), 0x3A3A3A);
-            aP.Text(w - iView.U(16) - mw + iView.U(12), y + iView.U(16), KMore, KUiFg, iView.U(12));
-            tw -= mw + iView.U(8);
+            _LIT(KMore, "See all");
+            TInt mw = aP.Width(KMore, iView.U(13));
+            aP.Text(w - iView.U(16) - mw, y + iView.U(15), KMore, KUiSub, iView.U(13));
+            tw -= mw + iView.U(12);
             }
-        if (aB.iText) aP.TextFit(iView.U(16), y + iView.U(10), *aB.iText, KUiFg, iView.U(22), tw, ETrue);
+        if (aB.iText) aP.TextFit(iView.U(16), y + iView.U(11), *aB.iText, KUiFg, iView.U(20), tw, ETrue);
         break;
         }
     case EBStrap:
@@ -1033,9 +1037,9 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
             ActPill(i, x1, x2);
             TInt py1 = y + iView.U(6), py2 = y + iView.U(38);
             TBool on = i == 0 && iSelect;
-            aP.RRect(x1, py1, x2, py2, iView.U(16), on ? KUiGreen : 0x3A3A3A);
-            if (!on) aP.RRect(x1 + 1, py1 + 1, x2 - 1, py2 - 1, iView.U(16) - 1, KUiBg);
-            aP.TextCentre((x1 + x2) / 2, py1 + (py2 - py1 - iView.U(15)) / 2, ActName(i), on ? 0x0A0A0A : KUiFg, iView.U(13), on);
+            aP.RRect(x1, py1, x2, py2, iView.U(16), on ? KUiGreen : KUiChipLine);
+            if (!on) aP.RRect(x1 + 1, py1 + 1, x2 - 1, py2 - 1, iView.U(16) - 1, KUiChip);
+            aP.TextCentre((x1 + x2) / 2, py1 + (py2 - py1 - iView.U(15)) / 2, ActName(i), on ? KUiAccInk : KUiFg, iView.U(13), on);
             }
         break;
     case EBRecent:
@@ -1060,15 +1064,16 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
     case EBSkel:
         {
         TInt d = aB.iArg;
-        aP.RRect(iView.U(16), y + iView.U(6), iView.U(64), y + iView.U(54), iView.U(4), KUiCard2);
+        aP.RRect(iView.U(16), y + iView.U(6), iView.U(64), y + iView.U(54), iView.U(8), KUiCard2);
         aP.RRect(iView.U(76), y + iView.U(14), w - iView.U(60 + 18 * (d % 3)), y + iView.U(26), iView.U(5), KUiChip);
         aP.RRect(iView.U(76), y + iView.U(34), w - iView.U(140 + 14 * (d % 2)), y + iView.U(44), iView.U(5), KUiCard2);
         break;
         }
     case EBLib:
         {
-        aP.RRect(iView.U(16), y + iView.U(8), iView.U(64), y + iView.U(56), iView.U(4), KUiChip);
-        aP.Icon(aB.iIcon, iView.U(40), y + iView.U(32), iView.U(22), aB.iArg == ELibLiked && aB.iAct == EActLib ? KUiAcc : KUiFg);
+        TBool liked = aB.iArg == ELibLiked && aB.iAct == EActLib;
+        aP.RRect(iView.U(16), y + iView.U(8), iView.U(64), y + iView.U(56), iView.U(12), liked ? KUiAccTint : KUiChip);
+        aP.Icon(aB.iIcon, iView.U(40), y + iView.U(32), iView.U(22), liked ? KUiAcc : KUiFg);
         aP.TextFit(iView.U(78), y + iView.U(12), *aB.iText, KUiFg, iView.U(16), w - iView.U(100));
         if (aB.iText2 && aB.iText2->Length())
             aP.TextFit(iView.U(78), y + iView.U(34), *aB.iText2, KUiSub, iView.U(13), w - iView.U(100));
@@ -1082,9 +1087,11 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
         for (TInt k = 0; k < 2; k++)
             {
             if (!its[k]) continue;
-            aP.RRect(x, y + iView.U(4), x + cw, y + bh - iView.U(4), iView.U(8), KUiChip);
-            aP.Rect(x, y + iView.U(12), x + iView.U(4), y + bh - iView.U(12), its[k]->iColor ? its[k]->iColor : KUiAcc);
-            aP.TextFit(x + iView.U(16), y + iView.U(17), *its[k]->iTitle, KUiFg, iView.U(14), cw - iView.U(24), ETrue);
+            // a tile tinted with the mood's colour, a small dot of the colour itself
+            TUint32 mc = its[k]->iColor ? its[k]->iColor : KUiAcc;
+            aP.RRect(x, y + iView.U(4), x + cw, y + bh - iView.U(4), iView.U(12), UiBlend(mc, KUiChip, 780));
+            aP.Circle(x + iView.U(18), y + bh / 2, iView.U(5), mc);
+            aP.TextFit(x + iView.U(32), y + iView.U(17), *its[k]->iTitle, KUiFg, iView.U(14), cw - iView.U(40), ETrue);
             x += cw + iView.U(10);
             }
         break;
@@ -1152,12 +1159,19 @@ void CUiPage::PaintStrip(TUiPainter& aP, TInt aId, TInt aW, TInt aH)
             TBool on = i == sel;
             if (iSortChips)
                 {
-                aP.RRect(x1, iView.U(7), x2, aH - iView.U(7), iView.U(16), on ? KUiGreen : 0x202020);
-                aP.TextCentre((x1 + x2) / 2, (aH - iView.U(13)) / 2 - iView.U(1), ChipName(i), on ? 0x0A0A0A : 0xE6E6E6, iView.U(13), on);
+                aP.RRect(x1, iView.U(7), x2, aH - iView.U(7), iView.U(16), on ? KUiGreen : KUiChip);
+                aP.TextCentre((x1 + x2) / 2, (aH - iView.U(13)) / 2 - iView.U(1), ChipName(i), on ? KUiAccInk : 0xE6E6E6, iView.U(13), on);
                 continue;
                 }
-            aP.RRect(x1, iView.U(8), x2, aH - iView.U(8), iView.U(8), on ? KUiFg : KUiChip);
-            aP.Text(x1 + iView.U(12), (aH - iView.U(13)) / 2 - iView.U(1), ChipName(i), on ? 0x000000 : KUiFg, iView.U(13));
+            TInt pr = (aH - iView.U(16)) / 2;           // full pill
+            if (on)
+                aP.RRect(x1, iView.U(8), x2, aH - iView.U(8), pr, KUiAcc);
+            else
+                {
+                aP.RRect(x1, iView.U(8), x2, aH - iView.U(8), pr, KUiChipLine);
+                aP.RRect(x1 + 1, iView.U(8) + 1, x2 - 1, aH - iView.U(8) - 1, pr - 1, KUiChip);
+                }
+            aP.Text(x1 + iView.U(12), (aH - iView.U(13)) / 2 - iView.U(1), ChipName(i), on ? KUiAccInk : KUiFg, iView.U(13));
             }
         return;
         }
@@ -1184,8 +1198,8 @@ void CUiPage::PaintStrip(TUiPainter& aP, TInt aId, TInt aW, TInt aH)
         if (it.iKind == EKindAlbum || it.iKind == EKindPlaylist)
             {
             TInt bx = x + card - iView.U(22), by = iView.U(4) + card - iView.U(22);
-            aP.Circle(bx, by, iView.U(15), 0x000000);
-            aP.Icon(EIcPlay, bx + iView.U(1), by, iView.U(13), KUiFg);
+            aP.Circle(bx, by, iView.U(15), KUiAcc);
+            aP.Icon(EIcPlay, bx + iView.U(1), by, iView.U(13), KUiAccInk);
             }
         aP.TextFit(x, card + iView.U(12), *it.iTitle, KUiFg, iView.U(14), card, ETrue);
         const TDesC& sub = it.iSub->Length() ? *it.iSub : (it.iArtist->Length() ? *it.iArtist : KindName(it.iKind));
@@ -1200,7 +1214,7 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
     iArea = aArea;
     UpdateMax();
     CFbsBitGc& gc = aP.Gc();
-    gc.SetClippingRect(aArea);
+    UiGcSetClip(gc, aArea);
     TInt scroll = iScroll.Pos();
     iTiles->Blit(gc, scroll, aArea);
     TInt vh = aArea.Height();
@@ -1226,7 +1240,7 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
         TInt bar = Max(iView.U(30), vh * vh / (iTotal + 1));
         TInt by = aArea.iTl.iY + (TInt)((TInt64)(vh - bar) * scroll / mx);
         TBool fast = iTotal > 3 * vh;       // long list: the bar can be dragged
-        aP.Rect(aArea.iBr.iX - iView.U(fast ? 6 : 3), by, aArea.iBr.iX, by + bar, iBarDrag ? KUiFg : KUiCard2);
+        aP.Pill(aArea.iBr.iX - iView.U(fast ? 6 : 3), by, aArea.iBr.iX, by + bar, iBarDrag ? KUiFg : KUiCard2);
         if (iBarDrag)
             {
             // first letter of the row at the top of the view
@@ -1244,7 +1258,7 @@ void CUiPage::Draw(TUiPainter& aP, const TRect& aArea)
                 }
             }
         }
-    gc.CancelClippingRect();
+    UiGcNoClip(gc);
     }
 
 // ------------------------------------------------------------------ input

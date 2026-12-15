@@ -7,11 +7,13 @@
 #define UI_VIEW_H
 #include <coecntrl.h>
 #include <f32file.h>
+#include <bamdesca.h>
 #include "ui_engine.h"
 #include "ui_thumbs.h"
 
 class CUiPage;
 class CUiPlayer;
+class CUiEq;
 class CIdle;
 
 enum TUiTab { ETabHome = 0, ETabExplore, ETabLibrary, ETabCount };
@@ -43,8 +45,10 @@ public:
     void DoAction(const TUiAction& aAct);
     void Toast(const TDesC& aText);
     // thumbnail or placeholder in an s x s square
+    // artwork with smooth round corners; aRound EFalse draws it as a circle (artists)
     void Art(TUiPainter& aP, const CUiItem* aItem, TInt x, TInt y, TInt s, TBool aRound = ETrue);
-    void ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s);
+    void ArtUrl(TUiPainter& aP, const TDesC8& aUrl, TUint32 aColor, TInt x, TInt y, TInt s, TInt aR = -1);
+    TInt ArtRadius(TInt aSize) const;     // corner radius for artwork of that size
     // painting far from the view: draw cached thumbnails only, note what was left out
     void SetThumbFetch(TBool aFetch) { iThumbFetch = aFetch; if (aFetch) iThumbMissed = EFalse; }
     void BeginThumbScope(TBool aFetch) { iThumbFetch = aFetch; iThumbMissed = EFalse; }
@@ -64,6 +68,10 @@ public:
     void HostExit();
     TInt HostPageType();
     TInt HostPageKey();
+    // a menu as a dark bottom sheet over the dimmed screen; returns the option
+    // picked or -1. Waits (nested scheduler) like the dialog it replaces.
+    // KErrNotSupported when a sheet is already up (the caller then uses a dialog).
+    TInt HostChoose(const TDesC& aTitle, const MDesCArray& aOptions);
     void PushL(CUiPage* aPage);      // takes ownership
     void Back();
     void Exit();
@@ -89,10 +97,26 @@ private:
     void RenderTop();
     void RenderBottom();
     void RenderBottomLand(TUiPainter& p);
+    void DrawTab(TUiPainter& p, TInt i, TInt x1, TInt x2, TInt ty);
+    void DrawMini(TUiPainter& p, const CUiItem* it, TInt x1, TInt y1, TInt x2, TInt y2);
+    // the menu sheet (HostChoose)
+    TRect SheetRect() const;            // where the sheet sits when fully up
+    TInt SheetHeadH() const { return U(60); }
+    TInt SheetRowH() const { return U(48); }
+    TRect SheetList() const;            // the rows' area (fully up)
+    TInt SheetRowAt(const TPoint& aPt) const;
+    void RenderSheet(TUiPainter& p);
+    TBool SheetAnimate(TInt64 aNow);
+    void SheetPointer(const TPointerEvent& aEvent);
+    TBool SheetKey(TUint aCode);
+    void SheetClose(TInt aResult);
+    void DimScreen();
     TBool ChromeHit(const TPoint& aPt, TUiAction& aAct);
     TInt SelPillX();
     void SetTab(TInt aTab);
     void OpenPlayer(TBool aOpen);
+    void OpenEq(TInt aMode);         // TUiEqMode
+    void CloseEqQuiet();             // the equaliser goes away with the player
     void QueryL();
     void Stats(TInt64 aNow, TInt64 aRenderUs);
     void StatsFlush(TInt64 aNow, TBool aFinal);
@@ -114,6 +138,8 @@ private:
     CUiCanvas* iBottom;
     CUiCanvas* iVeilWhite;
     CUiCanvas* iVeilMask;       // EGray256 at 0x40
+    CUiCanvas* iDimBlack;       // black, the size of the veils
+    CUiCanvas* iDimMask;        // EGray256 at 0xA0 (black veil under a sheet)
     TBool iTopDirty;
     TBool iBottomDirty;
     CUiThumbs* iThumbs;
@@ -125,6 +151,9 @@ private:
     RPointerArray<CUiPage> iStack;
     CUiPlayer* iPlayer;
     TBool iPlayerOpen;
+    CUiEq* iEq;
+    TInt iEqMode;               // TUiEqMode
+    TBool iEqFromSheet;         // Back from the full screen returns to the sheet
     TInt iTab;
 
     // chrome touch
@@ -151,5 +180,24 @@ private:
     TInt64 iStatGapSum;
     TInt iStatGaps;
     TBool iAnimating;
+
+    // menu sheet
+    CActiveSchedulerWait iSheetWait;
+    const MDesCArray* iSheetOpts;   // not owned (lives for the HostChoose call)
+    HBufC* iSheetTitle;
+    TBool iSheetOpen;
+    TBool iSheetBase;           // the dimmed screen is in the back buffer
+    TBool iSheetIcons;          // some row has an icon (text then starts after the icon column)
+    TInt64 iSheetT0;            // slide-in start
+    TInt iSheetSlide;           // px still below its place (0 = fully up)
+    TInt iSheetScroll;
+    TInt iSheetMaxScroll;
+    TInt iSheetFocus;           // row chosen with the keys, -1 none
+    TInt iSheetPress;           // row under the finger, -1 none
+    TBool iSheetDown;           // finger went down while the sheet was up
+    TPoint iSheetDownPt;
+    TInt iSheetDownScroll;
+    TBool iSheetMoved;
+    TInt iSheetResult;
     };
 #endif

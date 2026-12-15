@@ -131,6 +131,7 @@ void CSettings::LoadL()
         else if (KeyIs(k, "rotation")) iRotation = Max(-1, Min(2, n));
         else if (KeyIs(k, "resume_id")) { iResumeId.Zero(); tc::ToUtf16(v.Left(24), iResumeId); }
         else if (KeyIs(k, "download_dir")) { iDownloadDir.Zero(); tc::ToUtf16(v, iDownloadDir); }
+        else if (KeyIs(k, "eq")) iEq = v.Left(iEq.MaxLength());
         else if (KeyIs(k, "lb_token")) iLbToken = tc::Str8(v);
         else if (KeyIs(k, "visitor")) iVisitor = tc::Str8(v);
         else if (KeyIs(k, "client_version")) iClientVersion = tc::Str8(v);
@@ -164,9 +165,12 @@ void CSettings::SaveL()
     PUTN("sort_liked", iSortLiked); PUTN("sort_other", iSortOther); PUTN("rotation", iRotation);
     #undef PUTN
     yt::Str u = tc::ToUtf8(iDownloadDir);
-    out.ReAllocL(out.Length() + u.size() + iLbToken.size() + iVisitor.size() + iClientVersion.size() + 128);
+    // room for every line up to the resume id (ReAllocL can also shrink the buffer, so one call)
+    out.ReAllocL(out.Length() + u.size() + iLbToken.size() + iVisitor.size() + iClientVersion.size()
+                 + iEq.Length() + 160);
     AddLine(out, "download_dir", tc::Ptr8(u));
     AddLine(out, "lb_token", tc::Ptr8(iLbToken));
+    AddLine(out, "eq", iEq);
     AddLine(out, "visitor", tc::Ptr8(iVisitor));
     AddLine(out, "client_version", tc::Ptr8(iClientVersion));
     {
