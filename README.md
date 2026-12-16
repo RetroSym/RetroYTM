@@ -218,6 +218,10 @@ UIDs: app + SIS `0xE7A3D501`, `kf_retrotls.pyd` `0xE7A3D502`.
 Capabilities: LocalServices, NetworkServices, ReadUserData, WriteUserData,
 UserEnvironment.
 
+## Credit
+
+If you build on this, a link back to this repository is appreciated.
+
 ## Licence
 
 MIT (own code, see `LICENSE`). RetroTLS / BearSSL: MIT.
