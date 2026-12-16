@@ -4,10 +4,10 @@ A music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch) in 
 
 | Version | What it is | Install |
 |---|---|---|
-| **RetroYTM (native)**, `native-app/` | The main app: a fast C++ app, no Python, no relay. Current release **0.2.17**. | `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) tagged `native-v...` |
+| **RetroYTM (native)**, `native-app/` | The main app: a fast C++ app, no Python, no relay. Current release **0.2.17**. | `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) tagged `native-v...` |
 | RetroYTM (PyS60), `pys60/` | The older Python for S60 app (0.7.x), kept as a fallback. | `RetroYTM.sis` from the releases tagged `v...`; needs the Python for S60 runtime |
 
-Both talk HTTPS straight to the music service with [RetroTLS](https://github.com/manojanasuri16/retrotls-s60) (BearSSL), with no relay or PC in between. Inspired by the desktop client ytm-rs.
+Both talk HTTPS straight to the music service with [RetroTLS](https://github.com/RetroSym/retrotls-s60) (BearSSL), with no relay or PC in between. Inspired by the desktop client ytm-rs.
 
 ## RetroYTM (native)
 
@@ -46,7 +46,7 @@ Only the **Nokia 808 PureView** is tested. The rest is reasoning, not testing:
 If you try it on another phone, please open an issue and say what happened.
 
 ### Install
-1. Download `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/manojanasuri16/RetroYTM/releases) (tag `native-v...`) and copy it to the phone.
+1. Download `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tag `native-v...`) and copy it to the phone.
 2. Open it in the file manager and accept the self-signed warning.
 3. Start **RetroYTM** from the menu. Pick your music folders in Library > Settings if yours are not `E:\Music` or `F:\Music`.
 
@@ -62,7 +62,7 @@ Tested by hand on a real Nokia 808 (2026-12-13 to 2026-12-14): local and streame
 - Nokia 808 only (360x640 touch).
 
 ### Build (native)
-`native-app/build.sh` builds `dist/RetroYTMn.sis` with the owner's toolchain ([symbian-s60v3-toolchain](https://github.com/manojanasuri16/symbian-s60v3-toolchain)), S60 3.2 SDK, gcce. The portable parsers are published on their own as [ytm-core-cpp](https://github.com/manojanasuri16/ytm-core-cpp) (373 host tests). UID `0xE7A3D505`. See `native-app/ARCH.md`.
+`native-app/build.sh` builds `dist/RetroYTMn.sis` with the owner's toolchain ([symbian-s60v3-toolchain](https://github.com/RetroSym/symbian-s60v3-toolchain)), S60 3.2 SDK, gcce. The portable parsers are published on their own as [ytm-core-cpp](https://github.com/RetroSym/ytm-core-cpp) (373 host tests). UID `0xE7A3D505`. See `native-app/ARCH.md`.
 
 **Unofficial.** RetroYTM is a hobby client for personal use. It is not made,
 endorsed or supported by the music service or its owner, uses none of their
@@ -176,12 +176,12 @@ logs `E:\retroytm_log.txt` and `E:\retroytm_tls_log.txt`.
 
 ## Source code of components
 
-- HTTPS: [RetroTLS](https://github.com/manojanasuri16/retrotls-s60) 0.2.0
+- HTTPS: [RetroTLS](https://github.com/RetroSym/retrotls-s60) 0.2.0
   (`kf_retrotls.pyd`, BearSSL), MIT.
 - `rjson.py`, `adts.py` and `check_py25.py` are also published on their own in
-  [pys60-toolbox](https://github.com/manojanasuri16/pys60-toolbox) (`py25/`).
-- Toolchain: [symbian-s60v3-toolchain](https://github.com/manojanasuri16/symbian-s60v3-toolchain)
-  and the PyS60 2.0 packager from [SymbioLink](https://github.com/manojanasuri16/SymbioLink)
+  [pys60-toolbox](https://github.com/RetroSym/pys60-toolbox) (`py25/`).
+- Toolchain: [symbian-s60v3-toolchain](https://github.com/RetroSym/symbian-s60v3-toolchain)
+  and the PyS60 2.0 packager from [SymbioLink](https://github.com/RetroSym/SymbioLink)
   (`scripts/ensymble20.py`).
 
 ## Build
@@ -210,7 +210,7 @@ depends only on platform 0x101F7961.
 1. Python for S60 2.0.0 runtime (package 0x20022EE8) and Open C (`pips.sis`)
    must be on the phone. They are not inside this SIS.
 2. Install `RetroYTM.sis` from the
-   [releases](https://github.com/manojanasuri16/RetroYTM/releases)
+   [releases](https://github.com/RetroSym/RetroYTM/releases)
    (self-signed; open it from the file manager).
 3. At the first start pick the access point (Wi-Fi) to use.
 
