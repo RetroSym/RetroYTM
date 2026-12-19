@@ -1,0 +1,20 @@
+// Hi-res 808: DevSound capabilities probe exe (not part of the app).
+// UID 0xE7A3D511 (registered in nokia_n79/UIDS.md). Writes E:\hires_caps.txt.
+TARGET          hirescaps.exe
+TARGETTYPE      exe
+UID             0x100039CE 0xE7A3D511
+SECUREID        0xE7A3D511
+VENDORID        0
+CAPABILITY      NetworkServices LocalServices ReadUserData WriteUserData UserEnvironment ReadDeviceData SwEvent
+EPOCSTACKSIZE   0x8000
+EPOCHEAPSIZE    0x10000 0x1000000
+
+SOURCEPATH      ..\src
+SOURCE          hirescaps.cpp
+
+USERINCLUDE     ..\src
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\stdapis
+
+LIBRARY         euser.lib efsrv.lib estlib.lib libc.lib libm.lib
+LIBRARY         mmfdevsound.lib
