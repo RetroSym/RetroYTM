@@ -10,6 +10,10 @@
 #include "flac.h"
 #include "resample.h"
 #include "flac_file.h"
+#include "omtp.h"
+
+// OMTP jack phase fix switch (set from the UI thread, read once per buffer)
+void PcmSetOmtpFix(TBool aOn);
 
 class MPcmAudioObserver
 {
@@ -108,6 +112,7 @@ private:
     TInt iNotifyErr;
 
     // decode-ahead: keeps FLAC decode out of the DevSound callback so UI input stays smooth
+    yt::OmtpFix iOmtp;
     CIdle* iPrefill;
     TBool iPlayPending;                     // PlayInitL waits for the first decoded data
     TBool iSkipping;                        // seek skip still running (sliced)

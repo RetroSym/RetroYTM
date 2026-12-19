@@ -34,6 +34,9 @@ static unsigned int ChooseOutRate(unsigned int aInRate)
     return aInRate < 44100 ? 44100 : 48000;
 }
 
+static volatile TInt gOmtpFix = 0;
+void PcmSetOmtpFix(TBool aOn) { gOmtpFix = aOn ? 1 : 0; }
+
 CPcmAudio* CPcmAudio::NewL(MPcmAudioObserver& aObs, RFs& aFs)
 {
     CPcmAudio* p = new (ELeave) CPcmAudio(aObs, aFs);
@@ -564,6 +567,7 @@ void CPcmAudio::BufferToBeFilled(CMMFBuffer* aBuffer)
         ConsumeQ(samples);
         gotFrames += take;
     }
+    if (iChannels == 2) iOmtp.Process((short*)data.Ptr(), gotFrames, gOmtpFix != 0);
     TInt totalBytes = gotFrames * frameBytes;
     data.SetLength(totalBytes);
     if (iEof && iQCount == 0) buf->SetLastBuffer(ETrue);

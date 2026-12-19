@@ -23,7 +23,7 @@ SOURCE          ui_eq.cpp
 
 SOURCEPATH      ..\core
 SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
-SOURCE          flac.cpp resample.cpp webp_cover.cpp
+SOURCE          flac.cpp resample.cpp omtp.cpp webp_cover.cpp
 
 // libwebp decoder (BSD-3-Clause, see core\webp\COPYING), minimal decoder set
 SOURCEPATH      ..\core\webp\src\dec

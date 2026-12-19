@@ -24,6 +24,7 @@ public:
     TBool iAutoplay;
     TBool iRomanize;
     TBool iHighQuality;
+    TBool iOmtpFix;                    // phase fix: CTIA headset in an OMTP jack (own PCM player only)
     TInt iSleepMin;        // default sleep timer minutes, 0 = off
     TInt iIap;             // 0 = default
     RPointerArray<HBufC> iMusicDirs;   // "F:\\Music\\" ...; defaults filled when empty

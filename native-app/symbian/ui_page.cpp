@@ -492,6 +492,8 @@ void CUiPage::BuildL()
                 m.Setting(ESetAutoplay) ? _L("On: related songs after the queue") : _L("Off"), EIcQueue);
         LibRowL(EActSetting, ESetHighQuality, _L("High quality"),
                 m.Setting(ESetHighQuality) ? _L("On") : _L("Off"), EIcGear);
+        LibRowL(EActSetting, ESetOmtpFix, _L("OMTP jack phase fix"),
+                m.Setting(ESetOmtpFix) ? _L("On: mono, for CTIA headsets in an OMTP jack") : _L("Off: normal stereo"), EIcGear);
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("App"));
         LibRowL(EActSetting, KSetBench, _L("Scroll test"), _L("60 rows, frame stats in the log"), EIcQueue);
         LibRowL(EActSetting, KSetExit, _L("Exit"), _L("Close RetroYTM"), EIcClose);

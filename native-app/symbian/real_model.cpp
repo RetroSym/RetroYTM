@@ -137,6 +137,7 @@ void CRealModel::StartL()
     CSettings& st = iSvc->Settings();
     if (st.iRotation >= 0) YtmApplyRotation(st.iRotation);   // the default was set at app start
     UiSetRomanize(st.iRomanize);
+    PcmSetOmtpFix(st.iOmtpFix);
     iPlayer->SetVolume(st.iVolumeStep);
     iPlayer->SetRepeat(st.iRepeat);
     if (st.iShuffle) TRAP_IGNORE(iPlayer->SetShuffleL(ETrue));
@@ -1234,6 +1235,7 @@ TInt CRealModel::Setting(TInt aKey)
         case ESetRomanize: return st.iRomanize;
         case ESetAutoplay: return st.iAutoplay;
         case ESetHighQuality: return st.iHighQuality;
+        case ESetOmtpFix: return st.iOmtpFix;
         case ESetSortLiked: return st.iSortLiked;
         case ESetSortOther: return st.iSortOther;
         default: return 0;
@@ -1257,6 +1259,10 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
         break;
     case ESetHighQuality:
         st.iHighQuality = aValue != 0;
+        break;
+    case ESetOmtpFix:
+        st.iOmtpFix = aValue != 0;
+        PcmSetOmtpFix(st.iOmtpFix);
         break;
     case ESetSortLiked:
     case ESetSortOther:
