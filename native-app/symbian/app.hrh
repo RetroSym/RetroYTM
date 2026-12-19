@@ -1,4 +1,4 @@
 #ifndef RETROYTMN_HRH
 #define RETROYTMN_HRH
-#define RYTMN_VERSION "0.2.29"
+#define RYTMN_VERSION "0.2.31"
 #endif

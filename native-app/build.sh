@@ -18,6 +18,17 @@ cp -r group symbian core data "$B/"
 rm -rf "$B/symbian/service_test"
 cp "$NOKIA/retrotls/core/rtls.h" "$B/symbian/"
 EPOCROOT=$SDK/s60_32/
+# minimp3 with the hardware FPU (VFP, softfp ABI): C compiled directly, linked as mp3vfp.lib
+(
+  export PATH=$SDK/csl-gcc/bin:$PATH
+  gccinc=$(dirname "$(arm-none-symbianelf-gcc -print-libgcc-file-name)")/include
+  vo="$B/vfp"; mkdir -p "$vo"
+  arm-none-symbianelf-gcc -std=gnu99 -O3 -fno-unit-at-a-time -mcpu=arm1136jf-s -mfpu=vfp -mfloat-abi=softfp \
+    -pipe -Wall -nostdinc -include "$EPOCROOT/epoc32/include/gcce/gcce.h" -I"$EPOCROOT/epoc32/include" -I"$EPOCROOT/epoc32/include/stdapis" -I"$gccinc" -Icore/mp3 -DNDEBUG \
+    -D__SYMBIAN32__ -D__GCCE__ -D__EPOC32__ -D__MARM__ -D__EABI__ -D__MARM_ARMV5__ \
+    -c core/mp3/minimp3_vfp.c -o "$vo/minimp3_vfp.o"
+  arm-none-symbianelf-ar rcs "${EPOCROOT}epoc32/release/armv5/urel/mp3vfp.lib" "$vo/minimp3_vfp.o"
+)
 (
   export EPOCROOT
   export PATH=$SDK/gnupoc-bin:$SDK/csl-gcc/bin:$PATH

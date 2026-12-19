@@ -3,6 +3,13 @@
 #include <stdlib.h>
 #include "mp3/minimp3.h"
 
+#ifdef YT_MP3_VFP
+extern "C" {
+void mp3dec_init_vfp(mp3dec_t* dec);
+int mp3dec_decode_frame_vfp(mp3dec_t* dec, const uint8_t* mp3, int mp3_bytes, mp3d_sample_t* pcm, mp3dec_frame_info_t* info);
+}
+#endif
+
 namespace yt {
 
 namespace {
@@ -27,8 +34,21 @@ struct Mp3Decoder::Impl {
     unsigned char toc[100];
     const char* err;
     short pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+    bool hard;
+    void Init() {
+#ifdef YT_MP3_VFP
+        if (hard) { mp3dec_init_vfp(&dec); return; }
+#endif
+        mp3dec_init(&dec);
+    }
+    int Decode(const unsigned char* a, int n, mp3dec_frame_info_t* fi) {
+#ifdef YT_MP3_VFP
+        if (hard) return mp3dec_decode_frame_vfp(&dec, a, n, pcm, fi);
+#endif
+        return mp3dec_decode_frame(&dec, a, n, pcm, fi);
+    }
     Impl() : in(0), buf(0), start(0), len(0), eof(false), audioStart(0), audioEnd(0),
-             decoded(0), frames(0), bytes(0), spf(1152), pend(0), pendCh(0), haveToc(false), err("") {
+             decoded(0), frames(0), bytes(0), spf(1152), pend(0), pendCh(0), haveToc(false), err(""), hard(false) {
         memset(&dec, 0, sizeof(dec)); memset(toc, 0, sizeof(toc));
     }
     ~Impl() { delete[] buf; }
@@ -45,7 +65,7 @@ struct Mp3Decoder::Impl {
     bool GoTo(unsigned long long aPos) {
         if (!in->Seek(aPos)) return false;
         start = len = 0; eof = false;
-        mp3dec_init(&dec);
+        Init();
         Fill();
         return true;
     }
@@ -53,6 +73,7 @@ struct Mp3Decoder::Impl {
 
 Mp3Decoder::Mp3Decoder() : iImpl(new Impl) {}
 Mp3Decoder::~Mp3Decoder() { delete iImpl; }
+void Mp3Decoder::SetHardFloat(bool aOn) { iImpl->hard = aOn; }
 const FlacInfo& Mp3Decoder::Info() const { return iImpl->info; }
 unsigned long long Mp3Decoder::DecodedFrames() const { return iImpl->decoded; }
 const char* Mp3Decoder::Error() const { return iImpl->err; }
@@ -81,7 +102,7 @@ bool Mp3Decoder::Open(FlacInput* aIn)
     int s = 0;
     for (int tries = 0; ; tries++) {
         if (d.len == 0 || tries > 4000) { d.err = "no mp3 frame"; return false; }
-        s = mp3dec_decode_frame(&d.dec, d.buf + d.start, d.len, d.pcm, &fi);
+        s = d.Decode(d.buf + d.start, d.len, &fi);
         if (fi.frame_bytes == 0) {
             if (d.eof) { d.err = "no mp3 frame"; return false; }
             int before = d.len;
@@ -125,7 +146,7 @@ bool Mp3Decoder::Open(FlacInput* aIn)
     if (tag) {                                  // skip the tag frame
         d.start += fi.frame_bytes; d.len -= fi.frame_bytes;
         d.audioStart += (unsigned long long)fi.frame_bytes;
-        mp3dec_init(&d.dec);
+        d.Init();
     } else {
         d.GoTo(d.audioStart);                   // decode it again from the start
     }
@@ -153,7 +174,7 @@ int Mp3Decoder::DecodeFrame(int* aOut)
         if (d.len <= 0) return 0;
         mp3dec_frame_info_t fi;
         memset(&fi, 0, sizeof(fi));
-        int s = mp3dec_decode_frame(&d.dec, d.buf + d.start, d.len, d.pcm, &fi);
+        int s = d.Decode(d.buf + d.start, d.len, &fi);
         if (fi.frame_bytes == 0) {
             if (d.eof) return 0;                // trailing bytes that are no frame
             int before = d.len;
@@ -208,7 +229,7 @@ bool Mp3Decoder::SeekSample(unsigned long long aSample)
         if (d.len <= 0) return false;
         mp3dec_frame_info_t fi;
         memset(&fi, 0, sizeof(fi));
-        int s = mp3dec_decode_frame(&d.dec, d.buf + d.start, d.len, d.pcm, &fi);
+        int s = d.Decode(d.buf + d.start, d.len, &fi);
         if (fi.frame_bytes == 0) {
             if (d.eof) return false;
             int before = d.len;

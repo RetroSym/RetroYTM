@@ -11,6 +11,8 @@ class Mp3Decoder {
 public:
     Mp3Decoder();
     ~Mp3Decoder();
+    // Call before Open: use the hardware-FPU build of the decoder (Symbian build only).
+    void SetHardFloat(bool aOn);
     bool Open(FlacInput* aIn);                 // skips ID3v2, finds the first frame
     const FlacInfo& Info() const;              // 16-bit, maxBlockSize = 1152
     // Next frame into aOut (>= 1152 * channels ints). Returns samples per

@@ -1859,7 +1859,7 @@ void CRealModel::PlayerMenuL()
         break;
     case 2:
         SetSetting(ESetOmtpFix, !st.iOmtpFix);
-        Toast(st.iOmtpFix ? _L("Mono on (FLAC only)") : _L("Stereo"));
+        Toast(st.iOmtpFix ? _L("Mono on (FLAC, MP3)") : _L("Stereo"));
         break;
     case 3: if (cur) PlayRadioL(*cur); break;
     case 4: if (cur) AddToPlaylistL(*cur); break;
@@ -2529,7 +2529,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     ROW(ESkLb, _L("ListenBrainz token"), sub, EIcQueue);
     TITLE(_L("Playback"));
     ROW(ESkAutoplay, _L("Autoplay"), st.iAutoplay ? _L("On: related songs after the queue") : _L("Off"), EIcShuffle);
-    ROW(ESkOmtp, _L("Mono for OMTP jack"), st.iOmtpFix ? _L("On: for a CTIA headset in an OMTP jack (FLAC only)") : _L("Off: normal stereo"), EIcGear);
+    ROW(ESkOmtp, _L("Mono for OMTP jack"), st.iOmtpFix ? _L("On: for a CTIA headset in an OMTP jack (FLAC, MP3)") : _L("Off: normal stereo"), EIcGear);
     SleepSub(sub);
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);

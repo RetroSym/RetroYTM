@@ -34,6 +34,32 @@ static unsigned int ChooseOutRate(unsigned int aInRate)
     return aInRate < 44100 ? 44100 : 48000;
 }
 
+#ifdef YT_MP3_VFP
+extern "C" int mp3_vfp_probe(void);
+static TInt VfpProbeThread(TAny*) { return mp3_vfp_probe() ? 1 : 0; }
+
+// Runs one hardware-FPU instruction in a throw-away thread: when user-mode VFP is off the thread
+// panics (only that thread), and the MP3 decoder stays on its soft-float build.
+static TBool VfpWorks()
+{
+    static TInt state = -1;                       // -1 not tried, 0 no, 1 yes
+    if (state >= 0) return state == 1;
+    RThread t;
+    TInt e = t.Create(_L("rytm_vfp_probe"), VfpProbeThread, 8192, 4096, 65536, NULL);
+    if (e != KErrNone) { LogF("vfp probe: thread create %d", e); state = 0; return EFalse; }
+    TRequestStatus st;
+    t.Logon(st);
+    t.Resume();
+    User::WaitForRequest(st);
+    TExitType ex = t.ExitType();
+    TInt reason = t.ExitReason();
+    t.Close();
+    state = (ex == EExitKill && reason == 1) ? 1 : 0;
+    LogF("vfp probe: exit type %d reason %d -> %s", (TInt)ex, reason, state ? "hardware FPU works" : "not usable");
+    return state == 1;
+}
+#endif
+
 static volatile TInt gOmtpFix = 0;
 void PcmSetOmtpFix(TBool aOn) { gOmtpFix = aOn ? 1 : 0; }
 TBool PcmOmtpOn() { return gOmtpFix != 0; }
@@ -100,6 +126,13 @@ void CPcmAudio::Open(const TDesC& aPath)
     }
     TInt dotAt = aPath.LocateReverse('.');
     iIsMp3 = dotAt >= 0 && aPath.Mid(dotAt).CompareF(_L(".mp3")) == 0;
+#ifdef YT_MP3_VFP
+    if (iIsMp3) {
+        TBool hw = VfpWorks();
+        iMp3.SetHardFloat(hw ? true : false);
+        LogF("pcm mp3 decoder: %s", hw ? "hardware FPU" : "soft float");
+    }
+#endif
     if (!DecOpen()) {
         LogF("pcm open failed (%s): %s", iIsMp3 ? "mp3" : "flac", DecError());
         iInput.Close();
@@ -134,6 +167,7 @@ void CPcmAudio::Open(const TDesC& aPath)
     }
 
     iOutRate = (TInt)ChooseOutRate((unsigned int)iSrcRate);
+    iOmtp.SetRate(iOutRate);
     iUseRes = ETrue;
     if (iSrcBits == 16 && iOutRate == iSrcRate) iUseRes = EFalse;
     if (iUseRes && !iRes.Init((unsigned int)iSrcRate, (unsigned int)iOutRate, iChannels, iSrcBits)) {
