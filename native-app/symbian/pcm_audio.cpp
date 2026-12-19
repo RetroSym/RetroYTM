@@ -167,7 +167,6 @@ void CPcmAudio::Open(const TDesC& aPath)
     }
 
     iOutRate = (TInt)ChooseOutRate((unsigned int)iSrcRate);
-    iOmtp.SetRate(iOutRate);
     iUseRes = ETrue;
     if (iSrcBits == 16 && iOutRate == iSrcRate) iUseRes = EFalse;
     if (iUseRes && !iRes.Init((unsigned int)iSrcRate, (unsigned int)iOutRate, iChannels, iSrcBits)) {
