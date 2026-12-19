@@ -35,7 +35,7 @@ enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp
     };
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
@@ -1834,6 +1834,7 @@ void CRealModel::PlayerMenuL()
     t.Append(sl);
     o->AppendL(t);
     o->AppendL(st.iAutoplay ? _L("Autoplay: on") : _L("Autoplay: off"));
+    o->AppendL(st.iOmtpFix ? _L("Mono (OMTP fix): on") : _L("Stereo (OMTP fix: off)"));
     CUiItem* cur = iCurrent ? iCurrent->CloneL() : NULL;
     CleanupStack::PushL(cur);
     TBool canDl = cur && !yt::IsLocalId(tc::Str8(*cur->iId));
@@ -1856,9 +1857,13 @@ void CRealModel::PlayerMenuL()
         SetSetting(ESetAutoplay, !st.iAutoplay);
         Toast(st.iAutoplay ? _L("Autoplay on") : _L("Autoplay off"));
         break;
-    case 2: if (cur) PlayRadioL(*cur); break;
-    case 3: if (cur) AddToPlaylistL(*cur); break;
-    case 4: if (canDl) ToggleDownload(*cur); break;
+    case 2:
+        SetSetting(ESetOmtpFix, !st.iOmtpFix);
+        Toast(st.iOmtpFix ? _L("Mono on (FLAC only)") : _L("Stereo"));
+        break;
+    case 3: if (cur) PlayRadioL(*cur); break;
+    case 4: if (cur) AddToPlaylistL(*cur); break;
+    case 5: if (canDl) ToggleDownload(*cur); break;
     default: break;
         }
     CleanupStack::PopAndDestroy(2);    // cur, o
@@ -2524,6 +2529,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     ROW(ESkLb, _L("ListenBrainz token"), sub, EIcQueue);
     TITLE(_L("Playback"));
     ROW(ESkAutoplay, _L("Autoplay"), st.iAutoplay ? _L("On: related songs after the queue") : _L("Off"), EIcShuffle);
+    ROW(ESkOmtp, _L("Mono for OMTP jack"), st.iOmtpFix ? _L("On: for a CTIA headset in an OMTP jack (FLAC only)") : _L("Off: normal stereo"), EIcGear);
     SleepSub(sub);
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
@@ -2779,6 +2785,7 @@ void CRealModel::SettingL(TInt aArg)
         }
     case ESkAutoplay: SetSetting(ESetAutoplay, !st.iAutoplay); break;
     case ESkSleep: SleepMenuL(); break;
+    case ESkOmtp: SetSetting(ESetOmtpFix, !st.iOmtpFix); break;
     case ESkRomanize:
         SetSetting(ESetRomanize, !st.iRomanize);
         Toast(st.iRomanize ? _L("Romanised titles on") : _L("Romanised titles off"));
