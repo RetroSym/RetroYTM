@@ -11,9 +11,11 @@
 #include "resample.h"
 #include "flac_file.h"
 #include "omtp.h"
+#include "mp3dec.h"
 
 // OMTP jack phase fix switch (set from the UI thread, read once per buffer)
 void PcmSetOmtpFix(TBool aOn);
+TBool PcmOmtpOn();
 
 class MPcmAudioObserver
 {
@@ -80,6 +82,18 @@ private:
     RFs& iFs;
     RFlacInput iInput;
     yt::FlacDecoder iDec;
+    yt::Mp3Decoder iMp3;      // own MP3 decode (only when the OMTP fix is on)
+    TBool iIsMp3;
+    TInt iPerfFrames;
+    TUint iPerfTicks;
+    // the two decoders behind one interface
+    TBool DecOpen();
+    const yt::FlacInfo& DecInfo() const;
+    int DecDecode(int* aOut);
+    TBool DecSeek(unsigned long long aSample);
+    TBool DecRewind();
+    unsigned long long DecFrames() const;
+    const char* DecError() const;
     yt::Resampler iRes;
     CMMFDevSound* iDs;
 

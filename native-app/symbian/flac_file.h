@@ -42,6 +42,7 @@ public:
         const_cast<RFile&>(iFile).Seek(ESeekCurrent, pos);
         return (unsigned long long)pos;
     }
+    virtual unsigned long long SizeBytes() const { return (unsigned long long)Size(); }
     TInt Size() const
     {
         TInt sz = 0;

@@ -45,6 +45,7 @@ public:
     virtual size_t Read(unsigned char* aDst, size_t aLen) = 0;
     virtual bool Seek(unsigned long long aPos) = 0;
     virtual unsigned long long Tell() const = 0;
+    virtual unsigned long long SizeBytes() const { return 0; }   // 0 = unknown
 };
 
 // In-memory input (host tests, small buffers).
@@ -68,6 +69,7 @@ public:
         return true;
     }
     virtual unsigned long long Tell() const { return (unsigned long long)iPos; }
+    virtual unsigned long long SizeBytes() const { return (unsigned long long)iLen; }
 private:
     const unsigned char* iData;
     size_t iLen;

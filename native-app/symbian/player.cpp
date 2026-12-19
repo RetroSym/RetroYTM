@@ -630,6 +630,7 @@ TBool CPlayer::IsPcmPath(const TDesC& aPath)
 {
     TInt dot = aPath.LocateReverse('.');
     if (dot >= 0 && aPath.Mid(dot).CompareF(_L(".flac")) == 0) return ETrue;
+    if (dot >= 0 && PcmOmtpOn() && aPath.Mid(dot).CompareF(_L(".mp3")) == 0) return ETrue;   // own MP3 decode so the OMTP fix reaches MP3
     RFile f;
     TBool pcm = EFalse;
     if (f.Open(iFs, aPath, EFileRead | EFileShareAny) == KErrNone) {
