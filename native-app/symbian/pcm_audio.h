@@ -16,6 +16,7 @@
 // OMTP jack phase fix switch (set from the UI thread, read once per buffer)
 void PcmSetOmtpFix(TBool aOn);
 TBool PcmOmtpOn();
+void PcmUiActive();     // the UI calls this on every touch and drawn frame: decode-ahead then waits
 
 class MPcmAudioObserver
 {

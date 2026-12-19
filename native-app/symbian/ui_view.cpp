@@ -1112,8 +1112,11 @@ void CUiView::Redraw()
     if (iTimer && !iTimer->Running()) iTimer->Start();
     }
 
+void PcmUiActive();
+
 void CUiView::Render()
     {
+    PcmUiActive();
     if (!iBack || !iTop || !iBottom) return;     // buffers lost (no memory after a rotation)
     CFbsBitGc& gc = iBack->Gc();
     TUiPainter p(gc, *iFonts, W());
@@ -1313,6 +1316,7 @@ void CUiView::HandleResourceChange(TInt aType)
 
 void CUiView::HandlePointerEventL(const TPointerEvent& aEvent)
     {
+    PcmUiActive();
     HB_STAGE("pointer");
     TInt64 t = UiNowUs();
     TPoint pt = aEvent.iPosition;

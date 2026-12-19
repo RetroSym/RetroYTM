@@ -63,6 +63,8 @@ static TBool VfpWorks()
 static volatile TInt gOmtpFix = 0;
 void PcmSetOmtpFix(TBool aOn) { gOmtpFix = aOn ? 1 : 0; }
 TBool PcmOmtpOn() { return gOmtpFix != 0; }
+static volatile TUint gUiTick = 0;
+void PcmUiActive() { gUiTick = User::NTickCount(); }
 
 CPcmAudio* CPcmAudio::NewL(MPcmAudioObserver& aObs, RFs& aFs)
 {
@@ -330,7 +332,7 @@ void CPcmAudio::BeginDevSound()
 
 TInt CPcmAudio::PrefillTarget() const
 {
-    return iOutRate * iChannels / 2;     // 0.5 s of PCM
+    return iOutRate * iChannels * 2;     // 2 s of PCM decoded ahead
 }
 
 void CPcmAudio::StartPrefill()
@@ -352,6 +354,9 @@ TBool CPcmAudio::PrefillStep()
     }
     if (iEof) return EFalse;
     if (!iPlayPending && iQCount >= PrefillTarget()) return EFalse;
+    // while the finger is on the screen or it is scrolling, one decoded frame (7-30 ms) would
+    // stall a drawn frame: coast on the queued audio and let BufferToBeFilled restart us later
+    if (!iPlayPending && iQCount >= PrefillTarget() / 5 && (User::NTickCount() - gUiTick) < 300) return EFalse;
     StepDecode();                        // one FLAC frame (or one skip frame) per slice
     return ETrue;
 }
