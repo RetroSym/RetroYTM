@@ -23,6 +23,7 @@ SOURCE          ui_eq.cpp
 
 SOURCEPATH      ..\core
 SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
+SOURCE          flac.cpp resample.cpp
 
 SOURCEPATH      ..\data
 START RESOURCE  retroytmn.rss
