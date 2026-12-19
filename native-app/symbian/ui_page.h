@@ -18,11 +18,18 @@ enum TUiPageType
 enum TUiLibKey
     {
     ELibLiked = 1, ELibHistory, ELibLocal, ELibDownloads, ELibCached, ELibMyPlaylists, ELibNewPlaylist,
-    ELibSettings, ELibBench
+    ELibSettings, ELibBench, ELibHires
     };
 const TInt KSetBench = 100;
 const TInt KSetExit = 101;
 const TInt KListKeyLiked = 1;      // list page key of the phone's Liked songs (real_model EKeyLiked)
+const TInt KListKeyLocal = 3;      // real_model EKeyLocal / EKeyDownloads / EKeyCached / local sublists
+const TInt KListKeyDownloads = 4;
+const TInt KListKeyCached = 5;
+const TInt KListKeyLocalHub = 10;
+const TInt KListKeyLocalSel = 11;
+const TInt KListKeyHires = 12;
+const TInt KListKeyHiresHub = 13;
 const TInt KBulkAll = 100;         // EActBulk arg: download the whole list
 
 // track list sort chips
@@ -122,6 +129,7 @@ private:
     void DrawItem(TUiPainter& aP, const CUiItem& aIt, TInt y, TInt bh, TInt aSel = -1);
     // sort + select
     TBool LikedPage() const;
+    TBool NoDownload() const;        // local/offline lists: no Download pills or selection button
     const TDesC& SortName(TInt i) const;
     TBool SortBlocksL(const RPointerArray<CUiItem>& aSrc);   // EFalse: rows wait (loading all likes)
     void PrepareSortL(const RPointerArray<CUiItem>& aSrc);

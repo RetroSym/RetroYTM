@@ -44,6 +44,12 @@ void CService::ConstructL(const TDesC& aDataDir, const TDesC8& aVersion)
         LogLine("boot: service localscan index");
         TInt r = iLocal->LoadIndex();
         LogF("boot: service localscan index %d, %d songs", r, iLocal->Count());
+        // an older cache without FLAC audio specs (hi-res detection): rebuild now
+        if (r != KErrNone && iSettings->iMusicDirs.Count() > 0)
+            {
+            LogLine("boot: localscan old index, rescan");
+            RescanLocal();
+            }
     }
     LogLine("boot: service thumbs");
     p.Copy(iDataDir);

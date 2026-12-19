@@ -378,6 +378,211 @@ bool FlacDecoder::Rewind()
     return true;
 }
 
+bool FlacDecoder::SeekSample(unsigned long long aSample)
+{
+    Impl& d = *iImpl;
+    if (!d.in || d.audioOffset == 0) return false;
+    unsigned long long pos = 0;
+    unsigned long long off = d.audioOffset;
+    for (size_t i = 0; i < d.seek.size(); i++) {
+        const FlacSeekPoint& pt = d.seek[i];
+        if (pt.sample <= aSample && pt.sample >= pos) {
+            pos = pt.sample;
+            off = d.audioOffset + pt.streamOffset;
+        }
+    }
+    if (!d.in->Seek(off)) return false;
+    d.ResetBitReader();
+    d.decodedFrames = pos;
+    d.lastBlock = d.lastBits = d.lastRate = 0;
+    d.error = 0;
+    return true;
+}
+
+static bool ReadExact(FlacInput* aIn, unsigned char* aDst, size_t aLen)
+{
+    size_t done = 0;
+    while (done < aLen) {
+        size_t n = aIn->Read(aDst + done, aLen - done);
+        if (n == 0) return false;
+        done += n;
+    }
+    return true;
+}
+
+static bool SkipExact(FlacInput* aIn, unsigned long long aLen)
+{
+    unsigned char tmp[1024];
+    while (aLen > 0) {
+        size_t take = aLen < sizeof(tmp) ? (size_t)aLen : sizeof(tmp);
+        if (!ReadExact(aIn, tmp, take)) return false;
+        aLen -= take;
+    }
+    return true;
+}
+
+static unsigned int Be32(const unsigned char* aP)
+{
+    return ((unsigned int)aP[0] << 24) | ((unsigned int)aP[1] << 16) |
+           ((unsigned int)aP[2] << 8) | (unsigned int)aP[3];
+}
+
+static unsigned int Le32(const unsigned char* aP)
+{
+    return (unsigned int)aP[0] | ((unsigned int)aP[1] << 8) |
+           ((unsigned int)aP[2] << 16) | ((unsigned int)aP[3] << 24);
+}
+
+static bool KeyEq(const unsigned char* aP, size_t aLen, const char* aKey)
+{
+    size_t i = 0;
+    for (; i < aLen && aKey[i]; i++) {
+        unsigned char c = aP[i];
+        if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 'a' + 'A');
+        if (c != (unsigned char)aKey[i]) return false;
+    }
+    return i == aLen && aKey[i] == 0;
+}
+
+static void ParseVorbisComment(const unsigned char* aB, size_t aN, Tags& aTags)
+{
+    if (aN < 8) return;
+    size_t pos = 0;
+    unsigned int vlen = Le32(aB + pos);
+    pos += 4;
+    if (vlen > aN - pos) return;
+    pos += vlen;
+    if (pos + 4 > aN) return;
+    unsigned int count = Le32(aB + pos);
+    pos += 4;
+    for (unsigned int i = 0; i < count && pos + 4 <= aN; i++) {
+        unsigned int clen = Le32(aB + pos);
+        pos += 4;
+        if (clen > aN - pos) break;
+        const unsigned char* c = aB + pos;
+        pos += clen;
+        size_t eq = 0;
+        while (eq < clen && c[eq] != '=') eq++;
+        if (eq == clen) continue;
+        const char* val = (const char*)(c + eq + 1);
+        size_t vlen2 = clen - eq - 1;
+        if (KeyEq(c, eq, "TITLE")) { if (aTags.title.empty()) aTags.title = Str(val, vlen2); }
+        else if (KeyEq(c, eq, "ARTIST")) { if (aTags.artist.empty()) aTags.artist = Str(val, vlen2); }
+        else if (KeyEq(c, eq, "ALBUM")) { if (aTags.album.empty()) aTags.album = Str(val, vlen2); }
+    }
+}
+
+static bool ParsePicture(const unsigned char* aB, size_t aN, Vec<unsigned char>& aOut)
+{
+    if (aN < 32) return false;
+    size_t pos = 0;
+    unsigned int picType = Be32(aB + pos);
+    pos += 4;
+    if (pos + 4 > aN) return false;
+    unsigned int mimeLen = Be32(aB + pos);
+    pos += 4;
+    if (mimeLen > aN - pos) return false;
+    pos += mimeLen;
+    if (pos + 4 > aN) return false;
+    unsigned int descLen = Be32(aB + pos);
+    pos += 4;
+    if (descLen > aN - pos) return false;
+    pos += descLen;
+    if (pos + 16 + 4 > aN) return false;
+    pos += 16;   // width, height, depth, colors
+    unsigned int dataLen = Be32(aB + pos);
+    pos += 4;
+    if (dataLen > aN - pos) return false;
+    if (dataLen < 8) return false;
+    aOut.clear();
+    aOut.reserve(dataLen);
+    for (unsigned int i = 0; i < dataLen; i++) aOut.push_back(aB[pos + i]);
+    return picType == 3;   // front cover
+}
+
+bool FlacReadTags(FlacInput* aIn, Tags& aTags, Vec<unsigned char>* aPictureOut, FlacInfo* aInfoOut)
+{
+    if (!aIn) return false;
+    if (aPictureOut) aPictureOut->clear();
+    unsigned char hdr[4];
+    if (!ReadExact(aIn, hdr, 4)) return false;
+    if (hdr[0] == 'I' && hdr[1] == 'D' && hdr[2] == '3') {
+        unsigned char id3[6];
+        if (!ReadExact(aIn, id3, 6)) return false;
+        unsigned long long sz = ((unsigned long long)(id3[2] & 0x7F) << 21) |
+                                ((unsigned long long)(id3[3] & 0x7F) << 14) |
+                                ((unsigned long long)(id3[4] & 0x7F) << 7) |
+                                (unsigned long long)(id3[5] & 0x7F);
+        if ((id3[1] & 0x10) != 0) sz += 10;
+        if (!SkipExact(aIn, sz)) return false;
+        if (!ReadExact(aIn, hdr, 4)) return false;
+    }
+    if (!(hdr[0] == 'f' && hdr[1] == 'L' && hdr[2] == 'a' && hdr[3] == 'C')) return false;
+    bool any = false;
+    bool havePicture = false;
+    for (;;) {
+        unsigned char mh[4];
+        if (!ReadExact(aIn, mh, 4)) return any;
+        bool last = (mh[0] & 0x80) != 0;
+        int type = mh[0] & 0x7F;
+        unsigned long long len = ((unsigned long long)mh[1] << 16) |
+                                 ((unsigned long long)mh[2] << 8) | mh[3];
+        if (type == 0 && aInfoOut && len >= 34) {
+            unsigned char b[34];
+            if (!ReadExact(aIn, b, 34)) return any;
+            aInfoOut->sampleRate = ((unsigned int)b[10] << 12) | ((unsigned int)b[11] << 4) | (b[12] >> 4);
+            aInfoOut->channels = ((b[12] >> 1) & 7) + 1;
+            aInfoOut->bitsPerSample = ((((unsigned int)(b[12] & 1)) << 4) | (b[13] >> 4)) + 1;
+            aInfoOut->totalSamples = ((unsigned long long)(b[13] & 0x0F) << 32) |
+                                     ((unsigned long long)b[14] << 24) |
+                                     ((unsigned long long)b[15] << 16) |
+                                     ((unsigned long long)b[16] << 8) | b[17];
+            if (len > 34 && !SkipExact(aIn, len - 34)) return any;
+        } else if (type == 4 && len <= 4 * 1024 * 1024) {
+            Vec<unsigned char> body;
+            body.reserve((size_t)len);
+            bool ok = true;
+            unsigned char tmp[256];
+            unsigned long long rem = len;
+            while (rem > 0 && ok) {
+                size_t take = rem < sizeof(tmp) ? (size_t)rem : sizeof(tmp);
+                if (!ReadExact(aIn, tmp, take)) { ok = false; break; }
+                for (size_t i = 0; i < take; i++) body.push_back(tmp[i]);
+                rem -= take;
+            }
+            if (!ok) return any;
+            Tags before = aTags;
+            ParseVorbisComment(body.empty() ? 0 : &body[0], body.size(), aTags);
+            if (!(aTags.title == before.title && aTags.artist == before.artist && aTags.album == before.album)) any = true;
+        } else if (type == 6 && aPictureOut && !havePicture && len <= 8 * 1024 * 1024) {
+            Vec<unsigned char> body;
+            body.reserve((size_t)len);
+            bool ok = true;
+            unsigned char tmp[256];
+            unsigned long long rem = len;
+            while (rem > 0 && ok) {
+                size_t take = rem < sizeof(tmp) ? (size_t)rem : sizeof(tmp);
+                if (!ReadExact(aIn, tmp, take)) { ok = false; break; }
+                for (size_t i = 0; i < take; i++) body.push_back(tmp[i]);
+                rem -= take;
+            }
+            if (!ok) return any;
+            if (ParsePicture(body.empty() ? 0 : &body[0], body.size(), *aPictureOut)) {
+                havePicture = true;
+                any = true;
+            } else if (aPictureOut->empty()) {
+                // keep looking for the front cover
+            } else {
+                any = true;   // a non-front picture is still usable until a front one appears
+            }
+        } else {
+            if (!SkipExact(aIn, len)) return any;
+        }
+        if (last) break;
+    }
+    return any;
+}
+
 bool FlacDecoder::Open(FlacInput* aIn)
 {
     Impl& d = *iImpl;

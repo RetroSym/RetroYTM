@@ -15,7 +15,10 @@ public:
     HBufC* iPath; HBufC* iTitle; HBufC* iArtist; HBufC* iAlbum;
     TBuf<16> iId;                // "loc:%08x"
     TInt iSize, iMtime;          // change detection
-    CLocalSong() : iPath(NULL), iTitle(NULL), iArtist(NULL), iAlbum(NULL), iSize(0), iMtime(0) {}
+    TInt iRate, iBits, iChannels; // FLAC STREAMINFO (0 when unknown)
+    TBool HiRes() const { return iBits > 16 || iRate > 48000; }
+    CLocalSong() : iPath(NULL), iTitle(NULL), iArtist(NULL), iAlbum(NULL), iSize(0), iMtime(0),
+                   iRate(0), iBits(0), iChannels(0) {}
 };
 
 class MLocalScanObserver

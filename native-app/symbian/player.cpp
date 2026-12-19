@@ -89,7 +89,8 @@ private:
 // ------------------------------------------------------------------ setup
 CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentFetcher* aFetch)
     : iObs(aObs), iFs(aFs), iSrc(aSrc), iFetch(aFetch), iTagger(NULL), iQ(NULL), iCache(NULL),
-      iHistory(NULL), iVol(NULL), iFx(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL), iState(EPlayIdle),
+      iHistory(NULL), iVol(NULL), iFx(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL),
+      iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
       iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
@@ -142,6 +143,7 @@ CPlayer::~CPlayer()
     delete iTimer;
     CloseAudio();
     delete iDead;
+    delete iPcmDead;
     delete iFx;
     DeleteDl(iDl);
     DeleteDl(iPre);
@@ -405,7 +407,10 @@ void CPlayer::PrepareAt(TInt aMs)
 void CPlayer::Pause()
 {
     if (iState == EPlayPlaying) {
-        if (iAudio) {
+        if (iPcm) {
+            iPosMs = iPcm->PositionMs();
+            iPcm->Pause();
+        } else if (iAudio) {
             TTimeIntervalMicroSeconds p(0);
             if (iAudio->GetPosition(p) == KErrNone) iPosMs = (TInt)(p.Int64() / 1000);
             iAudio->Pause();
@@ -422,7 +427,11 @@ void CPlayer::Resume()
 {
     if (iState != EPlayPaused) return;
     iWantPlay = ETrue;
-    if (iAudio && iAudioReady) {
+    if (iPcm && iPcmReady) {
+        iPcm->Play();
+        if (iVol) iVol->Start();
+        SetState(EPlayPlaying);
+    } else if (iAudio && iAudioReady) {
         iAudio->SetPosition(TTimeIntervalMicroSeconds((TInt64)iPosMs * 1000));
         iAudio->Play();
         if (iVol) iVol->Start();       // re-register: the newest target gets the keys
@@ -450,7 +459,9 @@ void CPlayer::Seek(TInt aMs)
     if (aMs > avail - 1000) aMs = avail - 1000;
     if (aMs < 0) aMs = 0;
     iPosMs = aMs;
-    if (iAudio && iAudioReady) {
+    if (iPcm && iPcmReady) {
+        iPcm->SetPositionMs(aMs);
+    } else if (iAudio && iAudioReady) {
         if (aMs >= iOpenedMs - 500 && CurDl() && iDl->iState != EDlDone) {
             // beyond what the open file holds: reopen once it has grown
             CloseAudio();
@@ -465,7 +476,9 @@ void CPlayer::Seek(TInt aMs)
 
 TInt CPlayer::PositionMs()
 {
-    if (iState == EPlayPlaying && iAudio && iAudioReady) {
+    if (iState == EPlayPlaying && iPcm && iPcmReady) {
+        iPosMs = iPcm->PositionMs();
+    } else if (iState == EPlayPlaying && iAudio && iAudioReady) {
         TTimeIntervalMicroSeconds p(0);
         if (iAudio->GetPosition(p) == KErrNone) iPosMs = (TInt)(p.Int64() / 1000);
     }
@@ -515,7 +528,8 @@ TInt CPlayer::LoudnessCb()
 // ------------------------------------------------------------------ volume
 void CPlayer::ApplyVolume()
 {
-    if (iAudio && iAudioReady) iAudio->SetVolume(iVolStep * iAudio->MaxVolume() / 10);
+    if (iPcm) iPcm->SetVolume(iVolStep);
+    else if (iAudio && iAudioReady) iAudio->SetVolume(iVolStep * iAudio->MaxVolume() / 10);
 }
 
 void CPlayer::SetVolume(TInt aStep)
@@ -612,12 +626,41 @@ void CPlayer::MaybeOpen()
     OpenAudio(path, secs);
 }
 
+TBool CPlayer::IsPcmPath(const TDesC& aPath)
+{
+    TInt dot = aPath.LocateReverse('.');
+    if (dot >= 0 && aPath.Mid(dot).CompareF(_L(".flac")) == 0) return ETrue;
+    RFile f;
+    TBool pcm = EFalse;
+    if (f.Open(iFs, aPath, EFileRead | EFileShareAny) == KErrNone) {
+        TBuf8<4> h;
+        if (f.Read(h) == KErrNone && h.Length() == 4 &&
+            h[0] == 'f' && h[1] == 'L' && h[2] == 'a' && h[3] == 'C')
+            pcm = ETrue;
+        f.Close();
+    }
+    return pcm;
+}
+
 void CPlayer::OpenAudio(const TDesC& aPath, TInt aSecsMs)
 {
-    CloseAudio();                    // iDead may be the player whose callback we are in: Tick()/CloseAudio() free it later
+    CloseAudio();                    // iDead/iPcmDead may be the player whose callback we are in: Tick()/CloseAudio() free them later
     iOpening = ETrue;
     iOpenedMs = aSecsMs;
     LogF("player open %d ms avail", aSecsMs);
+    if (IsPcmPath(aPath)) {
+        LogLine("player pcm backend");
+        TRAPD(pe, iPcm = CPcmAudio::NewL(*this, iFs));
+        if (pe != KErrNone) {
+            iOpening = EFalse;
+            iPcm = NULL;
+            HandleOpenFail(pe);
+            return;
+        }
+        iPcmReady = EFalse;
+        iPcm->Open(aPath);
+        return;
+    }
     TRAPD(e, iAudio = CMdaAudioPlayerUtility::NewFilePlayerL(aPath, *this));
     if (e != KErrNone) {
         iOpening = EFalse;
@@ -630,12 +673,19 @@ void CPlayer::CloseAudio()
 {
     iOpening = EFalse;
     iAudioReady = EFalse;
+    iPcmReady = EFalse;
     if (iAudio) {
         if (iFx) iFx->Detach();      // the effects go before their player
         iAudio->Close();
         delete iDead;                // closed inside a callback is not safe to delete at once
         iDead = iAudio;
         iAudio = NULL;
+    }
+    if (iPcm) {
+        iPcm->Close();
+        delete iPcmDead;
+        iPcmDead = iPcm;
+        iPcm = NULL;
     }
 }
 
@@ -665,6 +715,48 @@ void CPlayer::MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& aDu
     LogF("player playing dur %d ms, volume keys seen %d", iAudioDurMs, iVol ? iVol->Seen() : -1);
     SetState(EPlayPlaying);
     Changed();
+}
+
+void CPlayer::PcmOpened(TInt aError, TInt aDurMs)
+{
+    if (!iPcm || !iOpening) return;
+    iOpening = EFalse;
+    if (aError != KErrNone) {
+        LogF("player pcm init failed %d", aError);
+        HandleOpenFail(aError);
+        return;
+    }
+    iPcmReady = ETrue;
+    iAudioDurMs = aDurMs;
+    const TQItem* c = iQ->Current();
+    if (c && IsLocal(*c)) iLocalDurMs = iAudioDurMs;
+    ApplyVolume();
+    if (iPosMs > 0) iPcm->SetPositionMs(iPosMs);
+    if (!iWantPlay) {
+        SetState(EPlayPaused);
+        return;
+    }
+    iPcm->Play();
+    if (iVol) iVol->Start();
+    iFails = 0;
+    LogF("player pcm playing dur %d ms, volume keys seen %d", iAudioDurMs, iVol ? iVol->Seen() : -1);
+    SetState(EPlayPlaying);
+    Changed();
+}
+
+void CPlayer::PcmCompleted(TInt aError)
+{
+    if (!iPcm || iState != EPlayPlaying) return;
+    TInt pm = iPcm->PositionMs();
+    if (pm > iPosMs) iPosMs = pm;
+    const TQItem* c = iQ->Current();
+    if (!c) return;
+    LogF("player pcm complete err %d pos %d", aError, iPosMs);
+    if (aError != KErrNone && iPosMs + 3000 < DurationMs()) {
+        HandleOpenFail(aError);
+        return;
+    }
+    EndOfTrack();
 }
 
 void CPlayer::HandleOpenFail(TInt aErr)
@@ -777,9 +869,12 @@ void CPlayer::Tick()
             }
         } else if (iState == EPlayLoading) {
             MaybeOpen();
-        } else if (iState == EPlayPlaying && iAudio && iAudioReady) {
-            TTimeIntervalMicroSeconds p(0);
-            if (iAudio->GetPosition(p) == KErrNone) iPosMs = (TInt)(p.Int64() / 1000);
+        } else if (iState == EPlayPlaying && ((iPcm && iPcmReady) || (iAudio && iAudioReady))) {
+            if (iPcm && iPcmReady) iPosMs = iPcm->PositionMs();
+            else {
+                TTimeIntervalMicroSeconds p(0);
+                if (iAudio->GetPosition(p) == KErrNone) iPosMs = (TInt)(p.Int64() / 1000);
+            }
             iObs.PlayerPosition(iPosMs, DurationMs(), AvailableMs());
             // stuck-playback watchdog: position frozen for 3 s while "playing" (seen on Bluetooth sinks)
             if (iPosMs != iStallPos) {
@@ -789,8 +884,8 @@ void CPlayer::Tick()
                 if (iStallStage == 0) {
                     LogF("player stalled at %d ms: pause/play kick", iPosMs);
                     iStallStage = 1;
-                    iAudio->Pause();
-                    iAudio->Play();
+                    if (iPcm && iPcmReady) { iPcm->Pause(); iPcm->Play(); }
+                    else { iAudio->Pause(); iAudio->Play(); }
                 } else {
                     LogF("player stalled at %d ms: reopen", iPosMs);
                     iStallStage = 0;

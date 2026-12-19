@@ -229,6 +229,69 @@ static void SynthTest(int aBits, int aRate, int aLevel, const char* aTag)
     delete[] expected;
 }
 
+// Vorbis comment parsing + seek-to-sample check on real files.
+static void TagAndSeekTest(const char* aPath)
+{
+    if (access(aPath, R_OK) != 0) return;
+    size_t len = 0;
+    unsigned char* data = ReadAll(aPath, len);
+    if (!data) return;
+    yt::FlacMemoryInput mem(data, len);
+    yt::Tags tags;
+    yt::Vec<unsigned char> pic;
+    bool ok = yt::FlacReadTags(&mem, tags, &pic);
+    CHECK_MSG(ok, "%s: FlacReadTags failed", aPath);
+    CHECK_MSG(!tags.title.empty() || !tags.artist.empty(), "%s: no vorbis tags found", aPath);
+    CHECK_MSG(pic.size() >= 8, "%s: no picture bytes", aPath);
+    if (pic.size() >= 4) {
+        bool jpg = pic[0] == 0xFF && pic[1] == 0xD8, png = pic[0] == 0x89 && pic[1] == 'P';
+        bool riff = pic[0] == 'R' && pic[1] == 'I' && pic[2] == 'F' && pic[3] == 'F';
+        CHECK_MSG(jpg || png || riff, "%s: picture has unknown signature", aPath);
+    }
+
+    yt::FlacMemoryInput mem2(data, len);
+    yt::FlacDecoder dec;
+    if (!dec.Open(&mem2)) { delete[] data; return; }
+    int ch = (int)dec.Info().channels;
+    int block = (int)dec.Info().maxBlockSize ? (int)dec.Info().maxBlockSize : 4096;
+    int* buf = new int[(size_t)block * ch];
+    int* sk = new int[(size_t)4096 * 2];
+    unsigned long long total = dec.Info().totalSamples;
+    unsigned long long target = total / 2;
+    if (target < 20000) target = 20000;
+    // seek points: prefer a position mid-file; DecodeFrame from SeekSample
+    if (!dec.SeekSample(target)) { CHECK_MSG(false, "%s: SeekSample failed", aPath); }
+    int n1 = dec.DecodeFrame(buf);
+    CHECK_MSG(n1 > 0, "%s: decode after seek failed", aPath);
+    if (n1 > 0) {
+        unsigned long long gotAt = dec.DecodedFrames() - (unsigned long long)n1;
+        for (int i = 0; i < n1 * ch && i < 4096 * 2; i++) sk[i] = buf[i];
+        // sequential decode from the start up to the same sample
+        yt::FlacMemoryInput mem3(data, len);
+        yt::FlacDecoder dec2;
+        if (dec2.Open(&mem3)) {
+            int n2 = 0, bad = 0;
+            for (;;) {
+                unsigned long long before = dec2.DecodedFrames();
+                if (before == gotAt) { n2 = dec2.DecodeFrame(buf); break; }
+                if (before > gotAt) { bad = 1; break; }
+                int n = dec2.DecodeFrame(buf);
+                if (n <= 0) { bad = 1; break; }
+            }
+            if (n2 != n1 || n2 <= 0) bad = 1;
+            else {
+                int cnt = n1 * ch;
+                if (cnt > 4096 * 2) cnt = 4096 * 2;
+                for (int i = 0; i < cnt; i++) if (sk[i] != buf[i]) bad++;
+            }
+            CHECK_MSG(bad == 0, "%s: seek sample mismatch (%d)", aPath, bad);
+        }
+    }
+    delete[] buf;
+    delete[] sk;
+    delete[] data;
+}
+
 static void RealTest(const char* aPath, int aBits, const char* aTag)
 {
     if (access(aPath, R_OK) != 0) {
@@ -255,6 +318,7 @@ int main()
     RealTest("/home/manoja/Music/replay mix 2026/01 - Somewhere Only We Know.flac", 24, "real24_44");
     RealTest("/home/manoja/Music/replay mix 2026/01 - Pal Pal (Official Music Video) Prod. @AliSoomroMusic.flac",
              24, "real24_96");
+    TagAndSeekTest("/home/manoja/Music/replay mix 2026/01 - Somewhere Only We Know.flac");
 
     std::printf("test_flac: %d checks, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;

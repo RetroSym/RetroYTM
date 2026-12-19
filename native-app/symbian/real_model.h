@@ -131,6 +131,7 @@ private:
     void ToggleLike(const CUiItem& aItem);
     void Dislike(const CUiItem& aItem);
     void ItemMenuL(const CUiItem& aItem);
+    void SongInfoL(const CUiItem& aItem);
     void QueueMenuL(TInt aIndex);
     void PlayerMenuL();
     void AppMenuL();

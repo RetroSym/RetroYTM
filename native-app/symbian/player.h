@@ -15,6 +15,7 @@
 #include "player_io.h"
 #include "volkeys.h"
 #include "soundfx.h"
+#include "pcm_audio.h"
 
 enum TPlayerState { EPlayIdle = 0, EPlayLoading, EPlayPlaying, EPlayPaused, EPlayError };
 enum TDownloadState { EDlsNone = 0, EDlsQueued, EDlsLoading, EDlsDone, EDlsPartial, EDlsError };
@@ -40,6 +41,7 @@ class CDownload;
 
 class CPlayer : public CBase,
                 public MMdaAudioPlayerCallback,
+                public MPcmAudioObserver,
                 public MResolveObserver,
                 public MSegmentObserver,
                 public MVolKeyObserver
@@ -121,6 +123,10 @@ private:
     // MMF callbacks
     virtual void MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& aDuration);
     virtual void MapcPlayComplete(TInt aError);
+    // PCM backend callbacks
+    virtual void PcmOpened(TInt aError, TInt aDurMs);
+    virtual void PcmCompleted(TInt aError);
+    TBool IsPcmPath(const TDesC& aPath);
     // network
     virtual void ResolveDone(TInt aTag, TInt aErr, const CStreamInfo* aInfo);
     virtual void SegmentDone(TInt aTag, TInt aErr, const TDesC8& aAdts);
@@ -173,6 +179,9 @@ private:
     CPeriodic* iTimer;
     CMdaAudioPlayerUtility* iAudio;
     CMdaAudioPlayerUtility* iDead;   // closed in a callback, deleted later
+    CPcmAudio* iPcm;
+    CPcmAudio* iPcmDead;             // closed in a callback, deleted later
+    TBool iPcmReady;
     TFileName iDataDir, iExportDir;
     TPlayerState iState;
     TBuf<96> iMessage;

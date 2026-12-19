@@ -584,6 +584,14 @@ const TDesC& CUiPage::SortName(TInt i) const
         }
     }
 
+TBool CUiPage::NoDownload() const
+    {
+    if (iType != EPageList) return EFalse;
+    return iKey == KListKeyLocal || iKey == KListKeyDownloads || iKey == KListKeyCached ||
+            iKey == KListKeyLocalHub || iKey == KListKeyLocalSel || iKey == KListKeyHires ||
+            iKey == KListKeyHiresHub;
+    }
+
 const TDesC& CUiPage::ActName(TInt aI) const
     {
     _LIT(KSelect, "Select"); _LIT(KDone, "Done"); _LIT(KDlAll, "Download all");
@@ -765,7 +773,7 @@ void CUiPage::SelZones(TInt& aQ2, TInt& aP2, TInt& aD1)
     TBuf<24> dl;
     dl.Format(_L("Download %d"), iSelN);
     TInt qw = iView.Fonts().Font(iView.U(14), ETrue)->TextWidthInPixels(_L("+ Queue"));
-    TInt dw = iView.Fonts().Font(iView.U(14), ETrue)->TextWidthInPixels(dl) + iView.U(32);
+    TInt dw = NoDownload() ? 0 : iView.Fonts().Font(iView.U(14), ETrue)->TextWidthInPixels(dl) + iView.U(32);
     aQ2 = r.iTl.iX + iView.U(20) + qw + iView.U(11);
     aD1 = r.iBr.iX - iView.U(7) - dw;
     aP2 = aD1;
@@ -782,11 +790,14 @@ void CUiPage::DrawSelBar(TUiPainter& aP)
     TInt ty = r.iTl.iY + (r.Height() - iView.U(16)) / 2;
     aP.Text(r.iTl.iX + iView.U(20), ty, _L("+ Queue"), KUiFg, iView.U(14), ETrue);
     aP.TextFit(q2 + iView.U(11), ty, _L("+ Playlist"), KUiFg, iView.U(14), Max(0, d1 - q2 - iView.U(16)), ETrue);
-    TBuf<24> dl;
-    dl.Format(_L("Download %d"), iSelN);
-    TInt py1 = r.iTl.iY + iView.U(7), py2 = r.iBr.iY - iView.U(7);
-    aP.RRect(d1, py1, r.iBr.iX - iView.U(7), py2, (py2 - py1) / 2, iSelN ? KUiGreen : 0x4A3A20);
-    aP.TextCentre((d1 + r.iBr.iX - iView.U(7)) / 2, ty, dl, KUiAccInk, iView.U(14), ETrue);
+    if (!NoDownload())
+        {
+        TBuf<24> dl;
+        dl.Format(_L("Download %d"), iSelN);
+        TInt py1 = r.iTl.iY + iView.U(7), py2 = r.iBr.iY - iView.U(7);
+        aP.RRect(d1, py1, r.iBr.iX - iView.U(7), py2, (py2 - py1) / 2, iSelN ? KUiGreen : 0x4A3A20);
+        aP.TextCentre((d1 + r.iBr.iX - iView.U(7)) / 2, ty, dl, KUiAccInk, iView.U(14), ETrue);
+        }
     }
 
 void CUiPage::SetSelect(TBool aOn)
@@ -1031,7 +1042,7 @@ void CUiPage::DrawBlock(TUiPainter& aP, const TUiBlock& aB)
         DrawItem(aP, *aB.iItem, y, bh, iSelect && aB.iAct == 1 && aB.iArg < iSel.Count() ? iSel[aB.iArg] : -1);
         break;
     case EBActions:
-        for (TInt i = 0; i < 2; i++)
+        for (TInt i = 0; i < (NoDownload() ? 1 : 2); i++)
             {
             TInt x1, x2;
             ActPill(i, x1, x2);
@@ -1290,7 +1301,8 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
             aAct.iType = EActBulk;
             if (aPt.iX < q2) { aAct.iArg = EBulkQueue; aAct.iBox = TRect(bar.iTl.iX, bar.iTl.iY, q2, bar.iBr.iY); }
             else if (aPt.iX < p2) { aAct.iArg = EBulkPlaylist; aAct.iBox = TRect(q2, bar.iTl.iY, p2, bar.iBr.iY); }
-            else { aAct.iArg = EBulkDownload; aAct.iBox = TRect(d1, bar.iTl.iY, bar.iBr.iX, bar.iBr.iY); }
+            else if (!NoDownload()) { aAct.iArg = EBulkDownload; aAct.iBox = TRect(d1, bar.iTl.iY, bar.iBr.iX, bar.iBr.iY); }
+            else return EFalse;
             return ETrue;
             }
         }
@@ -1376,7 +1388,7 @@ TBool CUiPage::HitTest(const TPoint& aPt, TUiAction& aAct)
         return ETrue;
         }
     case EBActions:
-        for (TInt k = 0; k < 2; k++)
+        for (TInt k = 0; k < (NoDownload() ? 1 : 2); k++)
             {
             TInt x1, x2;
             ActPill(k, x1, x2);

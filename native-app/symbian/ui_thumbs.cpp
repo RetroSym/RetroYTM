@@ -1,5 +1,6 @@
 // ui_thumbs: see ui_thumbs.h
 #include <imageconversion.h>
+#include <f32file.h>
 #include <bitdev.h>
 #include <bitstd.h>
 #include "ui_thumbs.h"
@@ -216,7 +217,26 @@ void CUiThumbs::StartDecodeL(TInt aIdx)
         if (e.iWant[k] > want) want = e.iWant[k];
     delete iDecoder;
     iDecoder = NULL;
-    iDecoder = CImageDecoder::FileNewL(iFs, *e.iPath, CImageDecoder::EOptionAlwaysThread);
+    // Cache files are named .jpg even when an extracted cover is PNG
+    // (FLAC/ID3): CImageDecoder::FileNewL picks the codec from the extension
+    // unless given the MIME type, so sniff the PNG signature first.
+    TBool isPng = EFalse;
+        {
+        RFile f;
+        if (f.Open(iFs, *e.iPath, EFileRead | EFileShareAny) == KErrNone)
+            {
+            TBuf8<8> h;
+            f.Read(h);
+            f.Close();
+            isPng = h.Length() == 8 && h[0] == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G';
+            }
+        }
+    if (isPng)
+        {
+        TRAPD(err, iDecoder = CImageDecoder::FileNewL(iFs, *e.iPath, _L8("image/png"), CImageDecoder::EOptionAlwaysThread));
+        (void)err;
+        }
+    if (!iDecoder) iDecoder = CImageDecoder::FileNewL(iFs, *e.iPath, CImageDecoder::EOptionAlwaysThread);
     TSize orig = iDecoder->FrameInfo().iOverallSizeInPixels;
     TInt side = Min(orig.iWidth, orig.iHeight);
     TInt red = 0;

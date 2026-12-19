@@ -7,6 +7,7 @@
 #define YT_FLAC_H
 
 #include "ytstr.h"
+#include "id3.h"
 #include <stddef.h>
 
 namespace yt {
@@ -100,6 +101,11 @@ public:
     unsigned long long AudioOffset() const;
 
     bool Rewind();
+    // Positions the decoder at or before aSample using the SEEKTABLE when
+    // present (else restarts at the first audio frame). DecodedFrames() then
+    // tells the actual start sample; the caller decodes and drops frames up
+    // to aSample.
+    bool SeekSample(unsigned long long aSample);
     const char* Error() const;
 
 private:
@@ -108,6 +114,11 @@ private:
     struct Impl;
     Impl* iImpl;
 };
+
+// Reads VORBIS_COMMENT tags (title/artist/album) and, when aPictureOut is
+// non-null, the first PICTURE block (front cover preferred) into it as raw
+// JPEG/PNG bytes. aPictureOut is cleared first.
+bool FlacReadTags(FlacInput* aIn, Tags& aTags, Vec<unsigned char>* aPictureOut, FlacInfo* aInfoOut = 0);
 
 }  // namespace yt
 

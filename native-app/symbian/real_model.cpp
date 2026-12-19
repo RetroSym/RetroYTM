@@ -1,10 +1,12 @@
 // real_model: see real_model.h
 #include <aknlistquerydialog.h>
+#include <aknmessagequerydialog.h>
 #include <aknquerydialog.h>
 #include <aknpopupheadingpane.h>
 #include <commdb.h>
 #include <e32math.h>
 #include <retroytmn.rsg>
+#include <avkon.rsg>
 #include "real_model.h"
 #include "ui_page.h"
 #include "ui_thumbs.h"
@@ -12,6 +14,8 @@
 #include "app.hrh"
 #include "textconv.h"
 #include "id3.h"
+#include "flac.h"
+#include "flac_file.h"
 #include "log.h"
 #include "ui_log.h"
 #include "auth.h"
@@ -23,7 +27,7 @@ enum TListKey
     {
     EKeyLiked = KListKeyLiked, EKeyHistory, EKeyLocal, EKeyDownloads, EKeyCached,
     EKeyYtPlaylists, EKeyYtAlbums, EKeyYtArtists, EKeyYtSongs,
-    EKeyLocalHub, EKeyLocalSel
+    EKeyLocalHub, EKeyLocalSel, EKeyHires, EKeyHiresHub
     };
 // extra library rows (beside TUiLibKey)
 enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
@@ -35,6 +39,7 @@ enum TSetKey
     };
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
+_LIT(KTechSep, " \x2022 ");
 
 static void ResetShelves(TAny* aPtr) { static_cast<RPointerArray<CUiShelf>*>(aPtr)->ResetAndDestroy(); }
 static void ResetItems(TAny* aPtr) { static_cast<RPointerArray<CUiItem>*>(aPtr)->ResetAndDestroy(); }
@@ -1445,6 +1450,7 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
         return;
         }
     TBool liked = Liked(aIt);
+    TBool isLocal = yt::IsLocalId(tc::Str8(*aIt.iId));
     TBuf<32> dl;
     DlLabel(aIt, dl);
     o->AppendL(_L("Play now"));
@@ -1453,9 +1459,13 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     o->AppendL(_L("Start radio"));
     o->AppendL(liked ? _L("Remove from Liked songs") : _L("Like"));
     o->AppendL(_L("Add to playlist..."));
-    o->AppendL(dl);
+    if (!isLocal) o->AppendL(dl);
+    o->AppendL(_L("Song info"));
+    TInt infoIdx = o->Count() - 1;
     TInt i = Choose(*aIt.iTitle, *o);
     CleanupStack::PopAndDestroy(o);
+    if (i < 0) { SyncPlayer(EFalse); return; }
+    if (i == infoIdx) { TRAPD(err, SongInfoL(aIt)); if (err != KErrNone) LogF("song info: %d", err); SyncPlayer(EFalse); return; }
     TQItem q;
     ToQ(aIt, q);
     switch (i)
@@ -1474,10 +1484,252 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     case 3: PlayRadioL(aIt); break;
     case 4: ToggleLike(aIt); break;
     case 5: AddToPlaylistL(aIt); break;
-    case 6: ToggleDownload(aIt); break;
+    case 6: if (!isLocal) ToggleDownload(aIt); break;
     default: break;
         }
     SyncPlayer(EFalse);
+    }
+
+static void InfoLine(TDes& aOut, const TDesC& aLabel, const TDesC& aValue)
+    {
+    if (aOut.Length() + aLabel.Length() + aValue.Length() + 2 >= aOut.MaxLength()) return;
+    aOut.Append(aLabel);
+    aOut.Append(aValue);
+    aOut.Append('\n');
+    }
+
+static void FmtDur(TInt aSecs, TDes& aOut)
+    {
+    if (aSecs < 0) aSecs = 0;
+    TInt m = aSecs / 60, s = aSecs % 60;
+    aOut.Format(_L("%d:%02d"), m, s);
+    }
+
+static void SizeText(TInt aBytes, TDes& aOut)
+    {
+    if (aBytes < 1024) { aOut.Format(_L("%d bytes"), aBytes); return; }
+    if (aBytes < 1024 * 1024) { aOut.Format(_L("%d KB"), aBytes / 1024); return; }
+    TInt whole = aBytes / (1024 * 1024);
+    TInt frac = (aBytes % (1024 * 1024)) * 10 / (1024 * 1024);
+    aOut.Format(_L("%d.%d MB"), whole, frac);
+    }
+
+// Parse the first MPEG audio frame header of an MP3 file (skipping ID3v2).
+// Returns ETrue and fills the outputs on success.
+static TBool Mp3Info(RFs& aFs, const TDesC& aPath, TInt& aRate, TInt& aChannels, TInt& aKbps, TInt& aId3Size)
+    {
+    aRate = 0; aChannels = 0; aKbps = 0; aId3Size = 0;
+    RFile f;
+    if (f.Open(aFs, aPath, EFileRead | EFileShareAny) != KErrNone) return EFalse;
+    TInt size = 0;
+    f.Size(size);
+    TBuf8<16384> buf;
+    TInt rd = f.Read(buf, Min(16384, size));
+    if (rd != KErrNone) { f.Close(); return EFalse; }
+    rd = buf.Length();
+    if (rd < 4) { f.Close(); return EFalse; }
+    // skip ID3v2
+    TInt pos = 0;
+    if (rd >= 10 && buf[0] == 'I' && buf[1] == 'D' && buf[2] == '3')
+        {
+        TInt sz = ((buf[6] & 0x7F) << 21) | ((buf[7] & 0x7F) << 14) | ((buf[8] & 0x7F) << 7) | (buf[9] & 0x7F);
+        aId3Size = sz + 10;
+        pos = aId3Size;
+        }
+    // find sync
+    for (TInt i = pos; i + 4 <= rd; i++)
+        {
+        if (buf[i] != (TUint8)0xFF) continue;
+        if ((buf[i + 1] & 0xE0) != 0xE0) continue;
+        TUint b1 = buf[i], b2 = buf[i + 1], b3 = buf[i + 2], b4 = buf[i + 3];
+        TInt version = (b2 >> 3) & 3;   // 3=MPEG1, 2=MPEG2, 0=MPEG2.5
+        TInt layer = (b2 >> 1) & 3;      // 1=III
+        if (version == 1 || layer == 0) continue;
+        TInt bitrateIdx = (b3 >> 4) & 0xF;
+        TInt srIdx = (b3 >> 2) & 3;
+        if (bitrateIdx == 0 || bitrateIdx == 15 || srIdx == 3) continue;
+        static const TInt sr1[] = { 44100, 48000, 32000 };
+        static const TInt sr2[] = { 22050, 24000, 16000 };
+        static const TInt sr25[] = { 11025, 12000, 8000 };
+        const TInt* sr = version == 3 ? sr1 : (version == 2 ? sr2 : sr25);
+        aRate = sr[srIdx];
+        // bitrate tables for layer III
+        static const TInt br1[] = { 0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0 };
+        static const TInt br2[] = { 0,8,16,24,32,40,48,56,64,80,96,112,128,144,160,0 };
+        const TInt* br = version == 3 ? br1 : br2;
+        aKbps = br[bitrateIdx];
+        TInt mode = (b4 >> 6) & 3;
+        aChannels = (mode == 3) ? 1 : 2;
+        f.Close();
+        return ETrue;
+        }
+    f.Close();
+    return EFalse;
+    }
+
+void CRealModel::SongInfoL(const CUiItem& aItem)
+    {
+    HBufC* msg = HBufC::NewLC(1800);
+    TPtr out = msg->Des();
+    TBool local = yt::IsLocalId(tc::Str8(*aItem.iId));
+    InfoLine(out, _L("Title: "), aItem.iTitle ? *aItem.iTitle : TPtrC());
+    const TDesC* artist = aItem.iArtist && aItem.iArtist->Length() ? aItem.iArtist : NULL;
+    InfoLine(out, _L("Artist: "), artist ? *artist : TPtrC(_L("Unknown")));
+    if (aItem.iAlbum && aItem.iAlbum->Length()) InfoLine(out, _L("Album: "), *aItem.iAlbum);
+    if (local)
+        {
+        TBuf<24> id;
+        tc::ToUtf16(*aItem.iId, id);
+        const CLocalSong* s = (iSvc->HasLocal()) ? iSvc->Local().FindId(id) : NULL;
+        if (s && s->iPath)
+            {
+            TPtrC path = *s->iPath;
+            TInt dot = path.LocateReverse('.');
+            TBuf<16> ext;
+            if (dot >= 0) { ext.Copy(path.Mid(dot + 1).Left(8)); ext.UpperCase(); }
+            if (ext.Length()) InfoLine(out, _L("Format: "), ext);
+            // FLAC: read STREAMINFO for exact specs + duration
+            TInt rate = s->iRate, bits = s->iBits, ch = s->iChannels;
+            unsigned long long totalSamples = 0;
+            TInt mp3Rate = 0, mp3Ch = 0, mp3Kbps = 0, mp3Id3 = 0;
+            TBool isFlac = ext == _L("FLAC");
+            TBool isMp3 = ext == _L("MP3");
+            if (isFlac)
+                {
+                RFlacInput in;
+                if (in.Open(iFs, path) == KErrNone)
+                    {
+                    yt::Tags tg;
+                    yt::FlacInfo fi;
+                    yt::FlacReadTags(&in, tg, NULL, &fi);
+                    in.Close();
+                    if (rate <= 0) rate = (TInt)fi.sampleRate;
+                    if (bits <= 0) bits = (TInt)fi.bitsPerSample;
+                    if (ch <= 0) ch = (TInt)fi.channels;
+                    totalSamples = fi.totalSamples;
+                    }
+                }
+            if (isMp3)
+                {
+                TBool ok = Mp3Info(iFs, path, mp3Rate, mp3Ch, mp3Kbps, mp3Id3);
+                if (ok)
+                    {
+                    if (rate <= 0) rate = mp3Rate;
+                    if (ch <= 0) ch = mp3Ch;
+                    }
+                }
+            if (rate > 0 || bits > 0 || ch > 0)
+                {
+                TBuf<80> q;
+                q.Zero();
+                if (bits > 0) { q.Format(_L("%d-bit"), bits); q.Append(_L(" / ")); }
+                if (rate > 0)
+                    {
+                    TInt khz = rate / 1000, frac = (rate / 100) % 10;
+                    if (frac) q.AppendFormat(_L("%d.%d kHz"), khz, frac);
+                    else q.AppendFormat(_L("%d kHz"), khz);
+                    }
+                if (ch > 0)
+                    {
+                    q.Append(_L(", "));
+                    q.Append(ch == 1 ? _L("Mono") : _L("Stereo"));
+                    }
+                InfoLine(out, _L("Quality: "), q);
+                }
+            TInt durSecs = 0;
+            if (isFlac && totalSamples > 0 && rate > 0) durSecs = (TInt)(totalSamples / (unsigned long long)rate);
+            else if (isMp3 && mp3Kbps > 0)
+                {
+                TInt audioBytes = s->iSize - mp3Id3;
+                if (audioBytes > 0) durSecs = (TInt)(((TInt64)audioBytes * 8) / ((TInt64)mp3Kbps * 1000));
+                }
+            if (durSecs > 0)
+                {
+                TBuf<16> d;
+                FmtDur(durSecs, d);
+                InfoLine(out, _L("Duration: "), d);
+                }
+            if (isMp3 && mp3Kbps > 0)
+                {
+                TBuf<32> b;
+                b.Format(_L("~%d kbps"), mp3Kbps);
+                InfoLine(out, _L("Bitrate: "), b);
+                }
+            else if (durSecs > 0 && s->iSize > 0)
+                {
+                TInt kbps = (TInt)(((TInt64)s->iSize * 8) / ((TInt64)durSecs * 1000));
+                TBuf<32> b;
+                b.Format(_L("%d kbps (average)"), kbps);
+                InfoLine(out, _L("Bitrate: "), b);
+                }
+            TBuf<24> hr;
+            hr.Copy(s->HiRes() ? _L("Yes") : _L("No"));
+            if (rate > 0 || bits > 0) InfoLine(out, _L("Hi-Res: "), hr);
+            if (s->iSize > 0)
+                {
+                TBuf<24> sz;
+                SizeText(s->iSize, sz);
+                InfoLine(out, _L("Size: "), sz);
+                }
+            InfoLine(out, _L("File: "), *s->iPath);
+            }
+        else
+            {
+            TQItem q; ToQ(aItem, q);
+            if (q.iPath.Length()) InfoLine(out, _L("File: "), q.iPath);
+            }
+        }
+    else
+        {
+        TQItem q;
+        ToQ(aItem, q);
+        InfoLine(out, _L("Type: "), aItem.iKind == EKindVideo ? _L("Video") : _L("Song"));
+        TInt dur = q.iDurSecs > 0 ? q.iDurSecs : aItem.iDurSecs;
+        if (dur > 0)
+            {
+            TBuf<16> d;
+            FmtDur(dur, d);
+            InfoLine(out, _L("Duration: "), d);
+            }
+        if (aItem.iId && aItem.iId->Length())
+            {
+            TBuf<64> idt;
+            tc::ToUtf16(*aItem.iId, idt);
+            InfoLine(out, _L("ID: "), idt);
+            }
+        if (q.iPath.Length())
+            {
+            InfoLine(out, _L("File: "), q.iPath);
+            TEntry e;
+            if (iFs.Entry(q.iPath, e) == KErrNone && e.iSize > 0)
+                {
+                TBuf<24> sz;
+                SizeText((TInt)e.iSize, sz);
+                InfoLine(out, _L("Size: "), sz);
+                }
+            }
+        else
+            {
+            InfoLine(out, _L("Source: "), _L("YouTube Music (streamed)"));
+            TBuf<24> id;
+            tc::ToUtf16(*aItem.iId, id);
+            if (iPlayer->IsDownload(id))
+                {
+                TDownloadState st = iPlayer->DownloadState(id);
+                TBuf<16> ds;
+                if (st == EDlsQueued || st == EDlsLoading) ds.Copy(_L("Downloading"));
+                else ds.Copy(_L("Downloaded"));
+                InfoLine(out, _L("Offline: "), ds);
+                }
+            else if (iPlayer->IsCached(id))
+                InfoLine(out, _L("Offline: "), _L("Kept on the phone"));
+            }
+        }
+    CAknMessageQueryDialog* dlg = CAknMessageQueryDialog::NewL(*msg);
+    dlg->PrepareLC(R_AVKON_MESSAGE_QUERY_DIALOG);
+    if (dlg->QueryHeading()) dlg->QueryHeading()->SetTextL(_L("Song info"));
+    dlg->RunLD();
+    CleanupStack::PopAndDestroy(msg);
     }
 
 void CRealModel::QueueMenuL(TInt aI)
@@ -1578,15 +1830,19 @@ void CRealModel::PlayerMenuL()
     o->AppendL(st.iAutoplay ? _L("Autoplay: on") : _L("Autoplay: off"));
     CUiItem* cur = iCurrent ? iCurrent->CloneL() : NULL;
     CleanupStack::PushL(cur);
+    TBool canDl = cur && !yt::IsLocalId(tc::Str8(*cur->iId));
     if (cur)
         {
         TBuf<32> dl;
         DlLabel(*cur, dl);
         o->AppendL(_L("Start radio"));
         o->AppendL(_L("Add to playlist..."));
-        o->AppendL(dl);
+        if (canDl) o->AppendL(dl);
+        o->AppendL(_L("Song info"));
         }
+    TInt infoIdx = cur ? o->Count() - 1 : -1;
     TInt i = Choose(_L("Player"), *o);
+    if (cur && i == infoIdx) { TRAPD(err, SongInfoL(*cur)); if (err != KErrNone) LogF("song info: %d", err); CleanupStack::PopAndDestroy(2); return; }
     switch (i)
         {
     case 0: SleepMenuL(); break;
@@ -1596,7 +1852,7 @@ void CRealModel::PlayerMenuL()
         break;
     case 2: if (cur) PlayRadioL(*cur); break;
     case 3: if (cur) AddToPlaylistL(*cur); break;
-    case 4: if (cur) ToggleDownload(*cur); break;
+    case 4: if (canDl) ToggleDownload(*cur); break;
     default: break;
         }
     CleanupStack::PopAndDestroy(2);    // cur, o
@@ -1729,12 +1985,13 @@ static TBool LocKey(const CLocalSong& s, TInt aKind, TDes& aKey)
     return aKey.Length() > 0;
     }
 
-static void BuildLocGroupsL(CLocalScan& aLs, TInt aKind, RArray<TLocGroup>& aOut)
+static void BuildLocGroupsL(CLocalScan& aLs, TInt aKind, RArray<TLocGroup>& aOut, TBool aHiRes = EFalse)
     {
     TLinearOrder<TLocGroup> ord(CmpLocGroup);
     TFileName key;
     for (TInt i = 0; i < aLs.Count(); i++)
         {
+        if (aHiRes && !aLs.At(i).HiRes()) continue;
         if (!LocKey(aLs.At(i), aKind, key)) continue;
         TLocGroup g;
         g.iName = key.AllocL();
@@ -1752,6 +2009,42 @@ static void BuildLocGroupsL(CLocalScan& aLs, TInt aKind, RArray<TLocGroup>& aOut
     }
 
 static const TUint32 KLocColors[] = { 0x2E7D6B, 0x7B4FA3, 0xC4572F, 0x3A6EA5, 0x9C8A2E, 0xA33F5B, 0x4F7F3A };
+
+static void TechText(const CLocalSong& aS, TDes& aOut)
+    {
+    aOut.Zero();
+    if (aS.iRate <= 0) return;
+    TInt khz = aS.iRate / 1000, frac = (aS.iRate / 100) % 10;
+    if (aS.iBits > 0 && frac) aOut.Format(_L("%d-bit / %d.%d kHz"), aS.iBits, khz, frac);
+    else if (aS.iBits > 0) aOut.Format(_L("%d-bit / %d kHz"), aS.iBits, khz);
+    else if (frac) aOut.Format(_L("%d.%d kHz"), khz, frac);
+    else aOut.Format(_L("%d kHz"), khz);
+    }
+
+static void HiresCounts(CLocalScan& aLs, TInt& aSongs, TInt& aArtists)
+    {
+    aSongs = 0; aArtists = 0;
+    RArray<TLocGroup> g;
+    CleanupStack::PushL(TCleanupItem(FreeLocGroups, &g));
+    TLinearOrder<TLocGroup> ord(CmpLocGroup);
+    TFileName key;
+    for (TInt i = 0; i < aLs.Count(); i++)
+        {
+        const CLocalSong& s = aLs.At(i);
+        if (!s.HiRes()) continue;
+        aSongs++;
+        if (!LocKey(s, 0, key)) continue;
+        TLocGroup gr;
+        gr.iName = key.AllocL();
+        gr.iCount = 1;
+        gr.iFirst = i;
+        TInt e = g.InsertInOrder(gr, ord);
+        if (e == KErrAlreadyExists) delete gr.iName;
+        else if (e != KErrNone) { delete gr.iName; User::Leave(e); }
+        }
+    aArtists = g.Count();
+    CleanupStack::PopAndDestroy();
+    }
 
 CUiItem* CRealModel::LocRowL(TInt aKind, const char* aId, const TDesC& aTitle, const TDesC& aSub, const char* aThumb, TUint32 aColor)
     {
@@ -1777,6 +2070,13 @@ void CRealModel::LocalHubL(RPointerArray<CUiItem>& aItems)
     HUB("lx:shuffle", "Shuffle all", _L("Play everything in random order"), "ico:4", 0x2F9E6E);
     sub.Format(_L("%d songs"), n);
     HUB("lx:songs", "All songs", sub, "ico:0", 0x2E7D6B);
+    TInt hs = 0, ha = 0;
+    HiresCounts(ls, hs, ha);
+    if (hs > 0)
+        {
+        sub.Format(_L("%d songs, %d artists"), hs, ha);
+        HUB("lx:hires", "Hi-Res Audio", sub, "ico:0", 0x9C8A2E);
+        }
     BuildLocGroupsL(ls, 0, g);
     sub.Format(_L("%d artists"), g.Count());
     HUB("lx:artists", "Artists", sub, "ico:1", 0x7B4FA3);
@@ -1799,6 +2099,39 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
     aTitle.Copy(_L("On this phone"));
     if (!iSvc->HasLocal() || !iLocalSel) return;
     CLocalScan& ls = iSvc->Local();
+    if (*iLocalSel == _L8("hx:artists") || *iLocalSel == _L8("hx:albums"))
+        {
+        TInt kind = *iLocalSel == _L8("hx:artists") ? 0 : 1;
+        aTitle.Copy(kind == 0 ? _L("Hi-Res artists") : _L("Hi-Res albums"));
+        RArray<TLocGroup> g;
+        CleanupStack::PushL(TCleanupItem(FreeLocGroups, &g));
+        BuildLocGroupsL(ls, kind, g, ETrue);
+        for (TInt i = 0; i < g.Count(); i++)
+            {
+            const TLocGroup& gr = g[i];
+            yt::Str id("lx:");
+            id += kind == 0 ? "ha:" : "hb:";
+            id += tc::ToUtf8(*gr.iName);
+            TBuf<100> sub;
+            if (kind == 1)
+                {
+                const CLocalSong& f = ls.At(gr.iFirst);
+                sub.Format(_L("%d songs"), gr.iCount);
+                if (f.iArtist && f.iArtist->Length()) { TBuf<60> a; a.Copy(f.iArtist->Left(50)); sub.Copy(a); TBuf<24> c; c.Format(_L(", %d songs"), gr.iCount); sub.Append(c); }
+                }
+            else sub.Format(_L("%d songs"), gr.iCount);
+            TBuf8<24> cov;
+            cov.Copy(ls.At(gr.iFirst).iId);
+            TUint32 col = KLocColors[(gr.iName->Length() + (*gr.iName)[0]) % 7];
+            yt::Str cs = tc::Str8(cov);
+            CUiItem* it = LocRowL(kind == 0 ? EKindArtist : EKindAlbum, id.c_str(), *gr.iName, sub, cs.c_str(), col);
+            CleanupStack::PushL(it);
+            aItems.AppendL(it);
+            CleanupStack::Pop(it);
+            }
+        CleanupStack::PopAndDestroy();
+        return;
+        }
     TBuf8<8> p3;
     p3.Copy(iLocalSel->Left(5));
     if (*iLocalSel == _L8("lx:artists") || *iLocalSel == _L8("lx:albums") || *iLocalSel == _L8("lx:folders"))
@@ -1846,11 +2179,14 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
         }
     // songs: a recent list, or one artist / album / folder
     TBool recent = *iLocalSel == _L8("lx:recent");
+    TBool hires = EFalse;
     TInt kind = -1;
     TFileName want;
     if (iLocalSel->Left(5) == _L8("lx:a:")) kind = 0;
     else if (iLocalSel->Left(5) == _L8("lx:b:")) kind = 1;
     else if (iLocalSel->Left(5) == _L8("lx:d:")) kind = 2;
+    else if (iLocalSel->Left(5) == _L8("lx:ha:")) { kind = 0; hires = ETrue; }
+    else if (iLocalSel->Left(5) == _L8("lx:hb:")) { kind = 1; hires = ETrue; }
     if (kind >= 0) tc::ToUtf16(iLocalSel->Mid(5), want);
     if (recent) aTitle.Copy(_L("Recently added"));
     else if (kind == 2)
@@ -1883,6 +2219,7 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
     TFileName key;
     for (TInt i = 0; i < ls.Count(); i++)
         {
+        if (hires && !ls.At(i).HiRes()) continue;
         if (!LocKey(ls.At(i), kind, key) || key != want) continue;
         TQItem q;
         ls.ToItem(i, q);
@@ -1894,6 +2231,15 @@ void CRealModel::LocalOpenL(const CUiItem& aItem)
     {
     if (!iSvc->HasLocal()) return;
     if (*aItem.iId == _L8("lx:songs")) { OpenListL(EKeyLocal, EFalse); return; }
+    if (*aItem.iId == _L8("lx:hires")) { OpenListL(EKeyHiresHub, EFalse); return; }
+    if (*aItem.iId == _L8("lx:hires:songs")) { OpenListL(EKeyHires, EFalse); return; }
+    if (*aItem.iId == _L8("lx:hires:artists") || *aItem.iId == _L8("lx:hires:albums"))
+        {
+        delete iLocalSel;
+        iLocalSel = (*aItem.iId == _L8("lx:hires:artists")) ? (HBufC8*)_L8("hx:artists").AllocL() : (HBufC8*)_L8("hx:albums").AllocL();
+        OpenListL(EKeyLocalSel, EFalse);
+        return;
+        }
     if (*aItem.iId == _L8("lx:shuffle"))
         {
         CLocalScan& ls = iSvc->Local();
@@ -1972,6 +2318,64 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         empty.Set(emptyBuf);
         break;
         }
+    case EKeyHiresHub:
+        {
+        title.Set(_L("Hi-Res Audio"));
+        if (!iSvc->HasLocal()) { empty.Set(_L("Local music is not available (see the log).")); break; }
+        CLocalScan& ls = iSvc->Local();
+        TInt hs = 0, ha = 0, hal = 0;
+        HiresCounts(ls, hs, ha);
+        // count hi-res albums
+        {
+        RArray<TLocGroup> g;
+        CleanupStack::PushL(TCleanupItem(FreeLocGroups, &g));
+        BuildLocGroupsL(ls, 1, g, ETrue);
+        hal = g.Count();
+        CleanupStack::PopAndDestroy();
+        }
+        TBuf<80> sub;
+        CUiItem* it;
+#define HUB2(id, ttl, sb, ico, col) { it = LocRowL(EKindPlaylist, id, _L(ttl), sb, ico, col); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it); }
+        sub.Format(_L("%d songs"), hs);
+        HUB2("lx:hires:songs", "All hi-res tracks", sub, "ico:0", 0x9C8A2E);
+        sub.Format(_L("%d artists"), ha);
+        HUB2("lx:hires:artists", "Artists with hi-res tracks", sub, "ico:1", 0x7B4FA3);
+        sub.Format(_L("%d albums"), hal);
+        HUB2("lx:hires:albums", "Albums with hi-res tracks", sub, "ico:2", 0xC4572F);
+#undef HUB2
+        empty.Set(_L("No hi-res tracks found. Hi-res means 24-bit or above 48 kHz FLAC."));
+        break;
+        }
+    case EKeyHires:
+        {
+        title.Set(_L("Hi-Res tracks"));
+        if (!iSvc->HasLocal()) { empty.Set(_L("Local music is not available (see the log).")); break; }
+        CLocalScan& ls = iSvc->Local();
+        for (TInt i = 0; i < ls.Count(); i++)
+            {
+            const CLocalSong& s = ls.At(i);
+            if (!s.HiRes()) continue;
+            TQItem q;
+            ls.ToItem(i, q);
+            CUiItem* it = ItemL(q);
+            CleanupStack::PushL(it);
+            TBuf<40> tech;
+            TechText(s, tech);
+            TBuf<160> sub2;
+            if (s.iArtist && s.iArtist->Length()) sub2.Copy(s.iArtist->Left(80));
+            if (tech.Length())
+                {
+                if (sub2.Length()) sub2.Append(KTechSep);
+                sub2.Append(tech);
+                }
+            delete it->iSub;
+            it->iSub = sub2.AllocL();
+            items.AppendL(it);
+            CleanupStack::Pop(it);
+            }
+        empty.Set(_L("No hi-res tracks found. Hi-res means 24-bit or above 48 kHz FLAC."));
+        break;
+        }
     case EKeyLocalHub:
         LocalHubL(items);
         title.Set(_L("On this phone"));
@@ -2017,6 +2421,10 @@ void CRealModel::LibraryL(TInt aArg)
         if (iSvc->HasLocal() && iSvc->Local().Count() == 0 && !iSvc->Local().Scanning()) { iScanLoud = EFalse; iSvc->RescanLocal(); }
         OpenListL(EKeyLocalHub, EFalse);
         break;
+    case ELibHires:
+        if (iSvc->HasLocal() && iSvc->Local().Count() == 0 && !iSvc->Local().Scanning()) { iScanLoud = EFalse; iSvc->RescanLocal(); }
+        OpenListL(EKeyHiresHub, EFalse);
+        break;
     case ELibMyPlaylists: YtLibrary(ELibPlaylists); break;
     case ELibYtAlbums: YtLibrary(ELibAlbums); break;
     case ELibYtArtists: YtLibrary(ELibArtists); break;
@@ -2058,6 +2466,17 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
         ROW(ELibHistory, _L("History"), _L("Recently played"), EIcQueue);
         LocalSub(sub);
         ROW(ELibLocal, _L("On this phone"), sub, EIcNote);
+        if (iSvc->HasLocal() && iSvc->Local().Scanning()) sub.Copy(_L("Scanning..."));
+        else if (iSvc->HasLocal())
+            {
+            TInt hs = 0, ha = 0;
+            TRAPD(he, HiresCounts(iSvc->Local(), hs, ha));
+            if (he != KErrNone) { hs = 0; ha = 0; }
+            if (hs > 0) sub.Format(_L("%d songs, %d artists"), hs, ha);
+            else sub.Copy(_L("24-bit or above 48 kHz tracks"));
+            }
+        else sub.Copy(_L("Local music not available"));
+        ROW(ELibHires, _L("Hi-Res Audio"), sub, EIcLibrary);
         sub.Format(_L("%d songs"), iPlayer->Downloads().Count());
         ROW(ELibDownloads, _L("Downloads"), sub, EIcDl);
         ROW(ELibCached, _L("Kept on the phone"), _L("Played songs, ready offline"), EIcNote);
@@ -2499,16 +2918,18 @@ void CRealModel::ThumbPump()
         iThumbQ.Remove(0);
         TFileName path;
         if (!iSvc->HasThumbs()) { if (iUiThumbs) iUiThumbs->FileFailed(*u); }
-        else if (iSvc->Thumbs().FilePath(*u, path)) { if (iUiThumbs) iUiThumbs->FileReady(*u, path); }
         else if (u->Left(4) == _L8("loc:"))
             {
-            // a song on the phone: cut its embedded cover out of the file into the thumbnail cache
+            // a song on the phone: cut its embedded cover out of the file into the thumbnail cache,
+            // always overwriting any cached file left by an older version
+            iSvc->Thumbs().FilePath(*u, path);              // fills path (hash.jpg) even if missing
             TBuf<24> id;
             id.Copy(*u);
             const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(id) : NULL;
             if (s && s->iPath && CLocalScan::ExtractCover(iFs, *s->iPath, path) && iUiThumbs) iUiThumbs->FileReady(*u, path);
             else if (iUiThumbs) iUiThumbs->FileFailed(*u);
             }
+        else if (iSvc->Thumbs().FilePath(*u, path)) { if (iUiThumbs) iUiThumbs->FileReady(*u, path); }
         else iSvc->Thumbs().Fetch(*u);
         delete u;
         }

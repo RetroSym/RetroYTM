@@ -18,12 +18,24 @@ SOURCE          app.cpp real_model.cpp
 SOURCE          ui_view.cpp ui_page.cpp ui_player.cpp ui_engine.cpp ui_gfx.cpp
 SOURCE          ui_thumbs.cpp ui_model.cpp ui_text.cpp ui_fakemodel.cpp ui_log.cpp
 SOURCE          service.cpp adapters.cpp settings.cpp localscan.cpp scrobble.cpp thumbs.cpp auth.cpp
-SOURCE          net.cpp player.cpp queue.cpp cache.cpp volkeys.cpp soundfx.cpp
+SOURCE          net.cpp player.cpp pcm_audio.cpp queue.cpp cache.cpp volkeys.cpp soundfx.cpp
 SOURCE          ui_eq.cpp
 
 SOURCEPATH      ..\core
 SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
-SOURCE          flac.cpp resample.cpp
+SOURCE          flac.cpp resample.cpp webp_cover.cpp
+
+// libwebp decoder (BSD-3-Clause, see core\webp\COPYING), minimal decoder set
+SOURCEPATH      ..\core\webp\src\dec
+SOURCE          alpha_dec.c buffer_dec.c frame_dec.c idec_dec.c io_dec.c quant_dec.c
+SOURCE          tree_dec.c vp8_dec.c vp8l_dec.c webp_dec.c
+SOURCEPATH      ..\core\webp\src\dsp
+SOURCE          alpha_processing.c cpu.c dec.c dec_clip_tables.c filters.c lossless.c
+SOURCE          rescaler.c upsampling.c yuv.c
+SOURCEPATH      ..\core\webp\src\utils
+SOURCE          bit_reader_utils.c color_cache_utils.c filters_utils.c huffman_utils.c
+SOURCE          palette.c quant_levels_dec_utils.c random_utils.c rescaler_utils.c
+SOURCE          thread_utils.c utils.c
 
 SOURCEPATH      ..\data
 START RESOURCE  retroytmn.rss
@@ -34,7 +46,7 @@ START RESOURCE  retroytmn_reg.rss
 TARGETPATH      \private\10003a3f\import\apps
 END
 
-USERINCLUDE     ..\symbian ..\core
+USERINCLUDE     ..\symbian ..\core ..\core\webp
 SYSTEMINCLUDE   \epoc32\include
 SYSTEMINCLUDE   \epoc32\include\stdapis
 
@@ -43,7 +55,7 @@ LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib eikctl.li
 LIBRARY         avkon.lib ws32.lib apgrfx.lib fbscli.lib bitgdi.lib gdi.lib efsrv.lib bafl.lib
 LIBRARY         imageconversion.lib charconv.lib hal.lib
 LIBRARY         esock.lib insock.lib commdb.lib random.lib
-LIBRARY         mediaclientaudio.lib estlib.lib libc.lib libm.lib
+LIBRARY         mediaclientaudio.lib mmfdevsound.lib estlib.lib libc.lib libm.lib
 LIBRARY         remconcoreapi.lib remconinterfacebase.lib
 // sound effects on the music player (S60 Audio Effects API)
 LIBRARY         audioequalizereffect.lib bassboosteffect.lib stereowideningeffect.lib

@@ -1,0 +1,104 @@
+// pcm_audio.h: local FLAC playback through CMMFDevSound (PCM16 stereo/mono).
+// Streams core/flac frames, resamples/dithers with core/resample when the 808
+// DevSound does not accept the native rate/depth, and feeds DevSound buffers.
+// All callbacks arrive on the UI thread's active scheduler.
+#ifndef YT_PCM_AUDIO_H
+#define YT_PCM_AUDIO_H
+#include <e32base.h>
+#include <f32file.h>
+#include <mmf/server/sounddevice.h>
+#include "flac.h"
+#include "resample.h"
+#include "flac_file.h"
+
+class MPcmAudioObserver
+{
+public:
+    virtual void PcmOpened(TInt aError, TInt aDurMs) = 0;
+    virtual void PcmCompleted(TInt aError) = 0;   // natural end or stop error
+};
+
+class CPcmAudio : public MDevSoundObserver, public CActive
+{
+public:
+    static CPcmAudio* NewL(MPcmAudioObserver& aObs, RFs& aFs);
+    ~CPcmAudio();
+
+    // Open local FLAC file. Async: calls PcmOpened once.
+    void Open(const TDesC& aPath);
+    void Close();
+    void Play();
+    void Pause();
+    void Stop();
+    void SetPositionMs(TInt aMs);
+    void SetVolume(TInt aStep);                  // 0..10
+    TInt PositionMs() const;
+    TInt DurationMs() const { return iDurationMs; }
+    TInt MaxVolume() const;
+
+private:
+    CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs);
+    void ConstructL();
+
+    // MDevSoundObserver
+    virtual void InitializeComplete(TInt aError);
+    virtual void ToneFinished(TInt) {}
+    virtual void BufferToBeFilled(CMMFBuffer* aBuffer);
+    virtual void PlayError(TInt aError);
+    virtual void BufferToBeEmptied(CMMFBuffer*) {}
+    virtual void RecordError(TInt) {}
+    virtual void ConvertError(TInt) {}
+    virtual void DeviceMessage(TUid, const TDesC8&) {}
+
+    // CActive notification delivery (keeps DevSound callbacks short and
+    // avoids deleting DevSound from inside its own callback)
+    virtual void RunL();
+    virtual void DoCancel() {}
+
+    void QueueNotify(TInt aKind, TInt aErr);
+    void ApplyVolumeNow();
+    void RestartAtMs(TInt aMs);
+    void FeedDecoded(const int* aIn, TInt aSkipFrames, TInt aFrames);
+    void FlushResampler();
+    TBool StepDecode();
+    void EnsureTmp(TInt aFrames);
+    void QReserve(TInt aSamples);
+    void QAppend(const short* aSrc, TInt aCount);
+    void ConsumeQ(TInt aSamples);
+
+    MPcmAudioObserver& iObs;
+    RFs& iFs;
+    RFlacInput iInput;
+    yt::FlacDecoder iDec;
+    yt::Resampler iRes;
+    CMMFDevSound* iDs;
+
+    TInt* iDecodeBuf;
+    TInt iMaxBlock;
+    short* iTmp;
+    TInt iTmpCapFrames;
+
+    short* iQ;
+    TInt iQCap, iQHead, iQCount;
+
+    TInt iSrcRate, iSrcBits, iChannels, iOutRate;
+    unsigned long long iTotalSamples;
+    TInt iDurationMs;
+    TBool iUseRes;
+
+    TInt iState;             // 0 idle, 1 opening, 2 ready/paused, 3 playing
+    TBool iClosing;
+    TBool iConfigured;
+    TBool iEof;
+    TInt iDecodeErr;
+    TInt iVolStep;
+    TInt iSavedMs;           // position when not playing / restart point
+    TInt iBaseOutFrame;
+    TInt iSentOutFrames;
+    TUint iPlayTick;
+
+    TRequestStatus iStatus;
+    TInt iNotifyKind;        // 0 none, 1 opened, 2 completed
+    TInt iNotifyErr;
+};
+#endif

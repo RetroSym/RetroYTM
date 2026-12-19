@@ -1,6 +1,8 @@
 #include "localscan.h"
 #include "textconv.h"
 #include "id3.h"
+#include "flac_file.h"
+#include "webp_cover.h"
 #include "log.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +16,8 @@ static TBool IsMusicExt(const TDesC& aName)
     TPtrC e = aName.Mid(dot);
     return e.CompareF(_L(".mp3")) == 0 || e.CompareF(_L(".aac")) == 0 || e.CompareF(_L(".m4a")) == 0 ||
            e.CompareF(_L(".mp4")) == 0 || e.CompareF(_L(".wma")) == 0 || e.CompareF(_L(".amr")) == 0 ||
-           e.CompareF(_L(".wav")) == 0 || e.CompareF(_L(".mid")) == 0;
+           e.CompareF(_L(".wav")) == 0 || e.CompareF(_L(".mid")) == 0 ||
+           e.CompareF(_L(".flac")) == 0;
 }
 
 static TBool SkipDir(const TDesC& aName)
@@ -63,7 +66,7 @@ const CLocalSong* CLocalScan::FindId(const TDesC& aId) const
 }
 
 // ------------------------------------------------------------------ index file
-// one line per song: path \t size \t mtime \t title \t artist \t album   (UTF-8)
+// one line per song: path \t size \t mtime \t title \t artist \t album \t rate \t bits \t channels (UTF-8)
 void CLocalScan::SaveIndex()
 {
     RFile f;
@@ -72,12 +75,14 @@ void CLocalScan::SaveIndex()
     for (TInt i = 0; i < iSongs.Count(); i++) {
         const CLocalSong& s = *iSongs[i];
         buf += tc::ToUtf8(*s.iPath); buf += '\t';
-        char n[40];
+        char n[64];
         sprintf(n, "%d\t%d\t", s.iSize, s.iMtime);
         buf += n;
         buf += tc::ToUtf8(*s.iTitle); buf += '\t';
         buf += tc::ToUtf8(*s.iArtist); buf += '\t';
-        buf += tc::ToUtf8(*s.iAlbum); buf += '\n';
+        buf += tc::ToUtf8(*s.iAlbum); buf += '\t';
+        sprintf(n, "%d\t%d\t%d\n", s.iRate, s.iBits, s.iChannels);
+        buf += n;
         if (buf.size() > 8192 || i == iSongs.Count() - 1) {
             if (f.Write(tc::Ptr8(buf)) != KErrNone) break;
             buf.clear();
@@ -113,6 +118,7 @@ TInt CLocalScan::LoadIndex()
     f.Close();
     iSongs.ResetAndDestroy();
     TInt pos = 0;
+    TBool oldIndex = EFalse;
     while (pos < p.Length()) {
         TPtrC8 rest = p.Mid(pos);
         TInt nl = rest.Locate('\n');
@@ -121,15 +127,18 @@ TInt CLocalScan::LoadIndex()
         yt::Vec<yt::Str> f6;
         SplitTabs(tc::Str8(line), f6);
         if (f6.size() < 6) continue;
+        if (f6.size() < 9) { oldIndex = ETrue; continue; }   // older cache: rescan to read audio specs
         CLocalSong* s = new CLocalSong;
         if (!s) break;
         s->iPath = U16(f6[0]); s->iTitle = U16(f6[3]); s->iArtist = U16(f6[4]); s->iAlbum = U16(f6[5]);
         s->iSize = atoi(f6[1].c_str()); s->iMtime = atoi(f6[2].c_str());
+        s->iRate = atoi(f6[6].c_str()); s->iBits = atoi(f6[7].c_str()); s->iChannels = atoi(f6[8].c_str());
         yt::Str id = yt::MakeId(f6[0]);
         tc::ToUtf16(id, s->iId);
         if (!s->iPath || !s->iTitle || !s->iArtist || !s->iAlbum || iSongs.Append(s) != KErrNone) delete s;
     }
     delete h;
+    if (oldIndex) { iSongs.ResetAndDestroy(); return KErrNotFound; }
     return KErrNone;
 }
 
@@ -236,7 +245,14 @@ void CLocalScan::AddFile(const TDesC& aDir, const TEntry& aEntry)
     if (!s) return;
     yt::Str path8 = tc::ToUtf8(path);
     yt::Tags tg;
-    if (path.Length() > 4 && path.Right(4).CompareF(_L(".mp3")) == 0) {
+    yt::FlacInfo fi;
+    if (path.Length() > 5 && path.Right(5).CompareF(_L(".flac")) == 0) {
+        RFlacInput in;
+        if (in.Open(iFs, path) == KErrNone) {
+            yt::FlacReadTags(&in, tg, NULL, &fi);
+            in.Close();
+        }
+    } else if (path.Length() > 4 && path.Right(4).CompareF(_L(".mp3")) == 0) {
         RFile f;
         if (f.Open(iFs, path, EFileRead | EFileShareAny) == KErrNone) {
             HBufC8* b = HBufC8::New(KId3Read);
@@ -272,6 +288,7 @@ void CLocalScan::AddFile(const TDesC& aDir, const TEntry& aEntry)
     s->iPath = path.Alloc();
     s->iTitle = U16(title); s->iArtist = U16(artist); s->iAlbum = U16(tg.album);
     s->iSize = aEntry.iSize; s->iMtime = secs.Int();
+    s->iRate = (TInt)fi.sampleRate; s->iBits = (TInt)fi.bitsPerSample; s->iChannels = (TInt)fi.channels;
     tc::ToUtf16(yt::MakeId(path8), s->iId);
     if (!s->iPath || !s->iTitle || !s->iArtist || !s->iAlbum || iSongs.Append(s) != KErrNone) delete s;
 }
@@ -352,6 +369,43 @@ static TUint32 SyncSafe(const TUint8* p) { return ((TUint32)(p[0] & 0x7F) << 21)
 
 TBool CLocalScan::ExtractCover(RFs& aFs, const TDesC& aSong, const TDesC& aOut)
 {
+    if (aSong.Length() > 5 && aSong.Right(5).CompareF(_L(".flac")) == 0) {
+        RFlacInput in;
+        if (in.Open(aFs, aSong) == KErrNone) {
+            yt::Tags tg;
+            yt::Vec<unsigned char> pic;
+            yt::FlacReadTags(&in, tg, &pic);
+            in.Close();
+            if (pic.size() >= 8) {
+                const unsigned char* p = &pic[0];
+                TBool jpg = p[0] == 0xFF && p[1] == 0xD8, png = p[0] == 0x89 && p[1] == 'P';
+                TBool webp = pic.size() >= 12 && p[0] == 'R' && p[1] == 'I' && p[2] == 'F' && p[3] == 'F' &&
+                             p[8] == 'W' && p[9] == 'E' && p[10] == 'B' && p[11] == 'P';
+                if (webp) {
+                    yt::Vec<unsigned char> pngv;
+                    if (yt::WebpToPng(p, pic.size(), pngv, true) && !pngv.empty()) {
+                        RFile o;
+                        if (o.Replace(aFs, aOut, EFileWrite) == KErrNone) {
+                            TInt werr = o.Write(TPtrC8(&pngv[0], (TInt)pngv.size()));
+                            o.Close();
+                            if (werr == KErrNone) return ETrue;
+                            aFs.Delete(aOut);
+                        }
+                    }
+                    return EFalse;
+                }
+                if (jpg || png) {
+                    RFile o;
+                    if (o.Replace(aFs, aOut, EFileWrite) == KErrNone) {
+                        TInt werr = o.Write(TPtrC8(p, (TInt)pic.size()));
+                        o.Close();
+                        if (werr == KErrNone) return ETrue;
+                        aFs.Delete(aOut);
+                    }
+                }
+            }
+        }
+    }
     RFile f;
     if (f.Open(aFs, aSong, EFileRead | EFileShareAny) != KErrNone) return EFalse;
     TBuf8<10> hd;

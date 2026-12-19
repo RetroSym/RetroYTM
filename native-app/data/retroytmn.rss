@@ -39,6 +39,25 @@ RESOURCE DIALOG r_rytmn_query
         };
     }
 
+// informational message query (song details)
+RESOURCE DIALOG r_rytmn_info
+    {
+    flags = EGeneralQueryFlags;
+    buttons = R_AVKON_SOFTKEYS_OK_EMPTY;
+    items =
+        {
+        DLG_LINE
+            {
+            type = EAknCtMessageQuery;
+            id = EGeneralQuery;
+            control = AVKON_MESSAGE_QUERY
+                {
+                message = "";
+                };
+            }
+        };
+    }
+
 // menus / pickers (CAknListQueryDialog, heading set at run time)
 RESOURCE AVKON_LIST_QUERY r_rytmn_list_query
     {
