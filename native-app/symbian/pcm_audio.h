@@ -61,6 +61,12 @@ private:
     void FeedDecoded(const int* aIn, TInt aSkipFrames, TInt aFrames);
     void FlushResampler();
     TBool StepDecode();
+    TBool SkipStep();                       // one frame of seek skipping
+    TBool PrefillStep();                    // CIdle slice: decode ahead / start playback
+    static TInt PrefillCb(TAny* aPtr);
+    void StartPrefill();
+    void BeginDevSound();
+    TInt PrefillTarget() const;
     void EnsureTmp(TInt aFrames);
     void QReserve(TInt aSamples);
     void QAppend(const short* aSrc, TInt aCount);
@@ -100,5 +106,11 @@ private:
     TRequestStatus iStatus;
     TInt iNotifyKind;        // 0 none, 1 opened, 2 completed
     TInt iNotifyErr;
+
+    // decode-ahead: keeps FLAC decode out of the DevSound callback so UI input stays smooth
+    CIdle* iPrefill;
+    TBool iPlayPending;                     // PlayInitL waits for the first decoded data
+    TBool iSkipping;                        // seek skip still running (sliced)
+    unsigned long long iSkipBefore, iSkipTarget;
 };
 #endif

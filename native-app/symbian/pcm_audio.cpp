@@ -51,7 +51,8 @@ CPcmAudio::CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs)
       iDurationMs(0), iUseRes(EFalse), iState(EPcmIdle), iClosing(EFalse),
       iConfigured(EFalse), iEof(ETrue), iDecodeErr(KErrNone), iVolStep(5),
       iSavedMs(0), iBaseOutFrame(0), iSentOutFrames(0), iPlayTick(0),
-      iNotifyKind(EPcmNotifyNone), iNotifyErr(KErrNone)
+      iNotifyKind(EPcmNotifyNone), iNotifyErr(KErrNone),
+      iPrefill(NULL), iPlayPending(EFalse), iSkipping(EFalse), iSkipBefore(0), iSkipTarget(0)
 {
     CActiveScheduler::Add(this);
 }
@@ -60,11 +61,13 @@ void CPcmAudio::ConstructL()
 {
     iDecodeBuf = new (ELeave) int[(size_t)4096 * 2];
     iMaxBlock = 4096;
+    iPrefill = CIdle::NewL(CActive::EPriorityLow);
 }
 
 CPcmAudio::~CPcmAudio()
 {
     Close();
+    delete iPrefill;
     Deque();
     delete[] iQ;
     delete[] iTmp;
@@ -162,6 +165,9 @@ void CPcmAudio::Close()
 {
     iClosing = ETrue;
     Cancel();
+    if (iPrefill) iPrefill->Cancel();
+    iPlayPending = EFalse;
+    iSkipping = EFalse;
     iNotifyKind = EPcmNotifyNone;
     if (iDs) {
         iDs->Stop();
@@ -258,26 +264,65 @@ void CPcmAudio::Play()
     iEof = iDecodeErr != KErrNone ? ETrue : iEof;
     iPlayTick = User::NTickCount();
     iState = EPcmPlaying;
+    iPlayPending = ETrue;      // PlayInitL runs from PrefillStep once data is ready
+    StartPrefill();
+}
+
+void CPcmAudio::BeginDevSound()
+{
+    iPlayPending = EFalse;
+    iPlayTick = User::NTickCount();
     TInt e = KErrNone;
     TRAP(e, iDs->PlayInitL());
     if (e != KErrNone) {
         LogF("pcm PlayInitL leave %d", e);
         iState = EPcmReady;
         QueueNotify(EPcmNotifyComplete, e);
-        return;
     }
+}
+
+TInt CPcmAudio::PrefillTarget() const
+{
+    return iOutRate * iChannels / 2;     // 0.5 s of PCM
+}
+
+void CPcmAudio::StartPrefill()
+{
+    if (iPrefill && !iPrefill->IsActive()) iPrefill->Start(TCallBack(PrefillCb, this));
+}
+
+TInt CPcmAudio::PrefillCb(TAny* aPtr)
+{
+    return static_cast<CPcmAudio*>(aPtr)->PrefillStep() ? 1 : 0;
+}
+
+TBool CPcmAudio::PrefillStep()
+{
+    if (iClosing || iState != EPcmPlaying || !iDs) return EFalse;
+    if (iPlayPending && (iQCount >= PrefillTarget() / 5 || iEof)) {
+        BeginDevSound();
+        if (iState != EPcmPlaying) return EFalse;
+    }
+    if (iEof) return EFalse;
+    if (!iPlayPending && iQCount >= PrefillTarget()) return EFalse;
+    StepDecode();                        // one FLAC frame (or one skip frame) per slice
+    return ETrue;
 }
 
 void CPcmAudio::Pause()
 {
     if (iState != EPcmPlaying) return;
     iSavedMs = PositionMs();
+    if (iPrefill) iPrefill->Cancel();
+    iPlayPending = EFalse;
     if (iDs) iDs->Stop();
     iState = EPcmReady;
 }
 
 void CPcmAudio::Stop()
 {
+    if (iPrefill) iPrefill->Cancel();
+    iPlayPending = EFalse;
     if (iState == EPcmPlaying) {
         if (iDs) iDs->Stop();
     }
@@ -294,13 +339,8 @@ void CPcmAudio::SetPositionMs(TInt aMs)
         iDs->Stop();
         RestartAtMs(aMs);
         iPlayTick = User::NTickCount();
-        TInt e = KErrNone;
-        TRAP(e, iDs->PlayInitL());
-        if (e != KErrNone) {
-            iState = EPcmReady;
-            QueueNotify(EPcmNotifyComplete, e);
-            return;
-        }
+        iPlayPending = ETrue;            // skip + decode happen in idle slices, UI stays live
+        StartPrefill();
     }
 }
 
@@ -327,6 +367,7 @@ void CPcmAudio::RestartAtMs(TInt aMs)
     iSavedMs = aMs;
     iBaseOutFrame = (TInt)((target * (unsigned long long)iOutRate) / (unsigned long long)iSrcRate);
     iSentOutFrames = 0;
+    iSkipping = EFalse;
     iQHead = iQCount = 0;
     iEof = EFalse;
     iDecodeErr = KErrNone;
@@ -340,24 +381,9 @@ void CPcmAudio::RestartAtMs(TInt aMs)
         iEof = ETrue;
         return;
     }
-    unsigned long long before = iDec.DecodedFrames();
-    while (before < target) {
-        int n = iDec.DecodeFrame(iDecodeBuf);
-        if (n <= 0) {
-            if (n < 0) iDecodeErr = KErrCorrupt;
-            iEof = ETrue;
-            break;
-        }
-        unsigned long long after = before + (unsigned long long)n;
-        if (after <= target) {
-            before = after;
-            continue;
-        }
-        TInt skip = (TInt)(target - before);
-        FeedDecoded(iDecodeBuf, skip, n - skip);
-        before = after;
-        break;
-    }
+    iSkipBefore = iDec.DecodedFrames();
+    iSkipTarget = target;
+    iSkipping = iSkipBefore < target;   // skipped in slices by StepDecode/SkipStep
 }
 
 void CPcmAudio::EnsureTmp(TInt aFrames)
@@ -465,9 +491,33 @@ void CPcmAudio::FlushResampler()
     }
 }
 
+TBool CPcmAudio::SkipStep()
+{
+    if (iSkipBefore >= iSkipTarget) { iSkipping = EFalse; return ETrue; }
+    int n = iDec.DecodeFrame(iDecodeBuf);
+    if (n <= 0) {
+        if (n < 0) iDecodeErr = KErrCorrupt;
+        iSkipping = EFalse;
+        iEof = ETrue;
+        return EFalse;
+    }
+    unsigned long long after = iSkipBefore + (unsigned long long)n;
+    if (after <= iSkipTarget) {
+        iSkipBefore = after;
+        if (after == iSkipTarget) iSkipping = EFalse;
+        return ETrue;
+    }
+    TInt skip = (TInt)(iSkipTarget - iSkipBefore);
+    FeedDecoded(iDecodeBuf, skip, n - skip);
+    iSkipBefore = after;
+    iSkipping = EFalse;
+    return ETrue;
+}
+
 TBool CPcmAudio::StepDecode()
 {
     if (iEof) return EFalse;
+    if (iSkipping) return SkipStep();
     int n = iDec.DecodeFrame(iDecodeBuf);
     if (n < 0) {
         LogF("pcm decode error: %s", iDec.Error());
@@ -519,6 +569,7 @@ void CPcmAudio::BufferToBeFilled(CMMFBuffer* aBuffer)
     if (iEof && iQCount == 0) buf->SetLastBuffer(ETrue);
     iSentOutFrames += gotFrames;
     iDs->PlayData();
+    if (!iEof && iQCount < PrefillTarget()) StartPrefill();
 }
 
 void CPcmAudio::PlayError(TInt aError)
