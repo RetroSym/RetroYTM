@@ -69,6 +69,7 @@ struct TNetImpl {
     volatile TInt iMaxBody;
     volatile TInt iOffline;        // 1 = the last connection start failed
     volatile TInt iRetryNow;       // UI asks: skip the back-off once
+    volatile TInt iForceOffline;   // offline mode setting: never start a connection
     TInt iLastMs;
     TBool iLastReused;
     CNet* iOwner;
@@ -276,6 +277,7 @@ TInt CWorker::PickIap(TInt aRequested, const char** aHow)
 TInt CWorker::StartNet()
 {
     iFreshConn = EFalse;
+    if (iM->iForceOffline) { StopNet(); iM->iOffline = 1; return KErrNotReady; }
     if (iConnUp && iConnIap == iJob->iIap) return KErrNone;
     StopNet();
     // offline: fail fast instead of starting (and maybe waiting on) a connection for every request
@@ -1037,6 +1039,7 @@ void CNet::SetMaxBody(TInt aBytes) { iImpl->iMaxBody = aBytes; }
 TInt CNet::LastMs() const { return iImpl->iLastMs; }
 TBool CNet::LastReused() const { return iImpl->iLastReused; }
 TBool CNet::Offline() const { return iImpl->iOffline != 0; }
+void CNet::SetOfflineMode(TBool aOn) { iImpl->iForceOffline = aOn ? 1 : 0; if (aOn) iImpl->iOffline = 1; else iImpl->iRetryNow = 1; }
 void CNet::RetryNow() { iImpl->iRetryNow = 1; iImpl->iOffline = 0; }
 
 TInt CNet::Pending() const

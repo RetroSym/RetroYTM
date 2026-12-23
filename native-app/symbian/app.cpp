@@ -158,6 +158,30 @@ CYtmAppUi::~CYtmAppUi()
     UiLogClose();
     }
 
+// Exit safety net: shutdown can hang on a worker thread (a network start with no connection never
+// returns), which leaves the app running with a frozen screen. This thread ends the process if
+// the normal exit has not finished after 4 s; it dies with the process when exit works.
+static TInt ExitKillerMain(TAny*)
+    {
+    User::After(4000000);
+    RProcess().Kill(0);
+    return KErrNone;
+    }
+
+static void StartExitKiller()
+    {
+    static TBool started = EFalse;
+    if (started) return;
+    started = ETrue;
+    RThread t;
+    TBuf<24> name;
+    name.Format(_L("RetroYTMKill%x"), (TInt)User::FastCounter() & 0xffff);
+    if (t.Create(name, ExitKillerMain, 0x1000, NULL, NULL, EOwnerProcess) != KErrNone) return;
+    t.SetPriority(EPriorityMore);
+    t.Resume();
+    t.Close();
+    }
+
 void CYtmAppUi::HandleCommandL(TInt aCommand)
     {
     switch (aCommand)
@@ -165,6 +189,8 @@ void CYtmAppUi::HandleCommandL(TInt aCommand)
     case EEikCmdExit:
     case EAknSoftkeyExit:
     case EAknCmdExit:
+        UiLog(_L("exit requested"));
+        StartExitKiller();
         Exit();
         break;
     default:

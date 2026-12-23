@@ -6,9 +6,14 @@
 #include <e32base.h>
 #include <f32file.h>
 #include "queue.h"
+#include "cache.h"
 #include "ytstr.h"
 
 _LIT(KDataDirDefault, "E:\\Data\\RetroYTMN\\");
+
+// App data folder: E:, then F:, then C: only as a last resort (phones without a card). Fills aDir,
+// returns ETrue when it is on C: (callers then keep their caches small).
+TBool YtPickDataDir(RFs& aFs, TDes& aDir);
 
 class CSettings : public CBase
 {
@@ -33,6 +38,7 @@ public:
     yt::Str iVisitor, iClientVersion;  // cached session (see CYtSession)
     TInt iSessionAt;                   // unix seconds the session was fetched
     TInt iStartOn;                     // 0 = Home, 1 = On this phone
+    TBool iOfflineMode;                // user switch: never start a network connection
     TBool iLastOffline;                // the last session found no network: start on the phone's music
     TBuf<24> iResumeId;                // last song (local id) and position, restored at start
     TInt iResumeMs;

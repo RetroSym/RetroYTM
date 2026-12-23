@@ -85,7 +85,7 @@ enum TUiCommand
     ECmdShuffle, ECmdRepeat, ECmdVolume, ECmdItemMenu, ECmdQueueMenu, ECmdPlayerMenu
     };
 
-enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetOmtpFix, ESetCount };
+enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetOmtpFix, ESetOfflineMode, ESetCount };
 
 // MUiModel::Bulk operations (multi-select on track lists)
 enum TUiBulk { EBulkDownload = 1, EBulkQueue, EBulkPlaylist };

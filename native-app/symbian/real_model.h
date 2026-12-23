@@ -170,6 +170,7 @@ private:
     CUiThumbs* iUiThumbs;
     TBool iFg;
     TBool iStarted;
+    TBuf<64> iLocalQuery;               // the phone-music search (EKeyLocalFind page)
     TBool iOfflineSwitched;             // showed the phone's music once this session
 
     // feeds

@@ -55,13 +55,36 @@ CSettings* CSettings::NewL(RFs& aFs, const TDesC& aDir)
     s->iFile.Copy(s->iDir);
     s->iFile.Append(KSettingsFile);
     s->iVolumeStep = 5; s->iRepeat = 0; s->iShuffle = EFalse; s->iAutoplay = ETrue;
-    s->iRomanize = EFalse; s->iHighQuality = ETrue; s->iOmtpFix = EFalse; s->iSleepMin = 0; s->iIap = 0; s->iSessionAt = 0;
+    s->iRomanize = EFalse; s->iHighQuality = ETrue; s->iOmtpFix = EFalse; s->iOfflineMode = EFalse; s->iSleepMin = 0; s->iIap = 0; s->iSessionAt = 0;
     s->iStartOn = 0; s->iLastOffline = EFalse; s->iResumeMs = 0;
     s->iSortLiked = 0; s->iSortOther = 0; s->iRotation = -1;
     s->LoadL();
     if (s->iMusicDirs.Count() == 0) s->SetMusicDirsDefault();
     CleanupStack::Pop();
     return s;
+}
+
+TBool YtPickDataDir(RFs& aFs, TDes& aDir)
+{
+    const TUint16 drives[] = { 'E', 'F', 'C' };
+    for (TInt i = 0; i < 3; i++) {
+        TFileName d(KDataDirDefault);
+        d[0] = drives[i];
+        TInt e = aFs.MkDirAll(d);
+        if (e != KErrNone && e != KErrAlreadyExists) continue;
+        // a drive can exist and still refuse writes (locked or read-only card): prove it
+        TFileName t(d);
+        t.Append(_L("w.tmp"));
+        RFile f;
+        if (f.Replace(aFs, t, EFileWrite) != KErrNone) continue;
+        f.Close();
+        aFs.Delete(t);
+        aDir.Copy(d);
+        gYtSmallStorage = (i == 2);
+        return gYtSmallStorage;
+    }
+    aDir.Copy(KDataDirDefault);   // nothing writable: later steps log their own errors
+    return EFalse;
 }
 
 CSettings::~CSettings() { iMusicDirs.ResetAndDestroy(); }
@@ -72,6 +95,8 @@ void CSettings::SetMusicDirsDefault()
     iMusicDirs.Append(_L("F:\\Music\\").Alloc());
     iMusicDirs.Append(_L("E:\\Music\\").Alloc());
     iMusicDirs.Append(_L("E:\\Sounds\\Digital\\").Alloc());
+    iMusicDirs.Append(_L("C:\\Music\\").Alloc());
+    iMusicDirs.Append(_L("C:\\Data\\Sounds\\Digital\\").Alloc());
 }
 
 void CSettings::AddMusicDirL(const TDesC& aDir)
@@ -121,6 +146,7 @@ void CSettings::LoadL()
         else if (KeyIs(k, "romanize")) iRomanize = n != 0;
         else if (KeyIs(k, "hq")) iHighQuality = n != 0;
         else if (KeyIs(k, "omtp")) iOmtpFix = n != 0;
+        else if (KeyIs(k, "offline_mode")) iOfflineMode = n != 0;
         else if (KeyIs(k, "sleep")) iSleepMin = Max(0, n);
         else if (KeyIs(k, "iap")) iIap = Max(0, n);
         else if (KeyIs(k, "session_at")) iSessionAt = n;
@@ -160,7 +186,7 @@ void CSettings::SaveL()
     #define PUTN(key, val) { num.Num((TInt)(val)); out.ReAllocL(out.Length() + 64 + num.Length()); AddLine(out, key, num); }
     out.ReAllocL(out.Length() + 16);
     PUTN("volume", iVolumeStep); PUTN("repeat", iRepeat); PUTN("shuffle", iShuffle ? 1 : 0);
-    PUTN("autoplay", iAutoplay ? 1 : 0); PUTN("romanize", iRomanize ? 1 : 0); PUTN("hq", iHighQuality ? 1 : 0); PUTN("omtp", iOmtpFix ? 1 : 0);
+    PUTN("autoplay", iAutoplay ? 1 : 0); PUTN("romanize", iRomanize ? 1 : 0); PUTN("hq", iHighQuality ? 1 : 0); PUTN("omtp", iOmtpFix ? 1 : 0); PUTN("offline_mode", iOfflineMode ? 1 : 0);
     PUTN("sleep", iSleepMin); PUTN("iap", iIap); PUTN("session_at", iSessionAt);
     PUTN("start_on", iStartOn); PUTN("last_offline", iLastOffline ? 1 : 0); PUTN("resume_ms", iResumeMs);
     PUTN("sort_liked", iSortLiked); PUTN("sort_other", iSortOther); PUTN("rotation", iRotation);

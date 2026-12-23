@@ -6,6 +6,7 @@
 #include "ui_thumbs.h"
 #include "../core/aa.h"
 #include "ui_log.h"
+#include "thumbs.h"
 
 CUiThumbs* CUiThumbs::NewL(RFs& aFs, MUiThumbsObserver& aObs, TDisplayMode aMode)
     {
@@ -217,26 +218,8 @@ void CUiThumbs::StartDecodeL(TInt aIdx)
         if (e.iWant[k] > want) want = e.iWant[k];
     delete iDecoder;
     iDecoder = NULL;
-    // Cache files are named .jpg even when an extracted cover is PNG
-    // (FLAC/ID3): CImageDecoder::FileNewL picks the codec from the extension
-    // unless given the MIME type, so sniff the PNG signature first.
-    TBool isPng = EFalse;
-        {
-        RFile f;
-        if (f.Open(iFs, *e.iPath, EFileRead | EFileShareAny) == KErrNone)
-            {
-            TBuf8<8> h;
-            f.Read(h);
-            f.Close();
-            isPng = h.Length() == 8 && h[0] == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G';
-            }
-        }
-    if (isPng)
-        {
-        TRAPD(err, iDecoder = CImageDecoder::FileNewL(iFs, *e.iPath, _L8("image/png"), CImageDecoder::EOptionAlwaysThread));
-        (void)err;
-        }
-    if (!iDecoder) iDecoder = CImageDecoder::FileNewL(iFs, *e.iPath, CImageDecoder::EOptionAlwaysThread);
+    // cache files have no image extension: YtNewImageDecoderL sniffs the codec
+    iDecoder = YtNewImageDecoderL(iFs, *e.iPath, CImageDecoder::EOptionAlwaysThread);
     TSize orig = iDecoder->FrameInfo().iOverallSizeInPixels;
     TInt side = Min(orig.iWidth, orig.iHeight);
     TInt red = 0;

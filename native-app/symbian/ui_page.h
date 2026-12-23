@@ -30,6 +30,7 @@ const TInt KListKeyLocalHub = 10;
 const TInt KListKeyLocalSel = 11;
 const TInt KListKeyHires = 12;
 const TInt KListKeyHiresHub = 13;
+const TInt KListKeyLocalFind = 14;   // search results on the phone (real_model EKeyLocalFind)
 const TInt KBulkAll = 100;         // EActBulk arg: download the whole list
 
 // track list sort chips

@@ -591,7 +591,7 @@ TBool CUiPage::NoDownload() const
     if (iType != EPageList) return EFalse;
     return iKey == KListKeyLocal || iKey == KListKeyDownloads || iKey == KListKeyCached ||
             iKey == KListKeyLocalHub || iKey == KListKeyLocalSel || iKey == KListKeyHires ||
-            iKey == KListKeyHiresHub;
+            iKey == KListKeyHiresHub || iKey == KListKeyLocalFind;
     }
 
 const TDesC& CUiPage::ActName(TInt aI) const

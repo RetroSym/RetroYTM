@@ -1,5 +1,6 @@
 #include "thumbs.h"
 #include "log.h"
+#include "cache.h"
 #include <bitdev.h>
 #include <gdi.h>
 
@@ -24,7 +25,38 @@ void CThumbs::ConstructL(const TDesC& aDir)
     iDir.Copy(aDir);
     if (iDir.Length() == 0 || iDir[iDir.Length() - 1] != '\\') iDir.Append('\\');
     iFs.MkDirAll(iDir);
+    // older versions named cache files .jpg: the phone's Gallery listed them as photos
+    TFileName old(iDir);
+    old.Append(_L("*.jpg"));
+    CFileMan* fm = CFileMan::NewL(iFs);
+    fm->Delete(old);
+    delete fm;
+    // no card: keep the cover cache small (oldest files go first)
+    if (gYtSmallStorage) {
+        CDir* list = NULL;
+        if (iFs.GetDir(iDir, KEntryAttNormal, ESortByDate, list) == KErrNone && list) {
+            for (TInt i = 0; i < list->Count() - 60; i++) {
+                TFileName f(iDir);
+                f.Append((*list)[i].iName);
+                iFs.Delete(f);
+            }
+        }
+        delete list;
+    }
     CActiveScheduler::Add(this);
+}
+
+// cache files have no image extension: pick the codec from the file's first bytes
+CImageDecoder* YtNewImageDecoderL(RFs& aFs, const TDesC& aPath, CImageDecoder::TOptions aOpt)
+{
+    TBuf8<8> h;
+    RFile f;
+    if (f.Open(aFs, aPath, EFileRead | EFileShareAny) == KErrNone) { f.Read(h); f.Close(); }
+    if (h.Length() >= 3 && h[0] == 0xFF && h[1] == 0xD8)
+        return CImageDecoder::FileNewL(aFs, aPath, _L8("image/jpeg"), aOpt);
+    if (h.Length() == 8 && h[0] == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G')
+        return CImageDecoder::FileNewL(aFs, aPath, _L8("image/png"), aOpt);
+    return CImageDecoder::FileNewL(aFs, aPath, aOpt);
 }
 
 CThumbs::~CThumbs()
@@ -53,7 +85,7 @@ void CThumbs::PathFor(const TDesC8& aUrl, TDes& aPath)
 {
     aPath.Copy(iDir);
     aPath.AppendNumFixedWidth(Hash(aUrl), EHex, 8);
-    aPath.Append(_L(".jpg"));
+    aPath.Append(_L(".tmb"));
 }
 
 TBool CThumbs::FilePath(const TDesC8& aUrl, TDes& aPath)
@@ -227,7 +259,7 @@ void CThumbs::StartNext()
         iWants.Remove(i);
         if (FindBmp(*url, sz) >= 0) { delete url; i = iWants.Count(); continue; }
         TRAPD(err, {
-            iDec = CImageDecoder::FileNewL(iFs, p, CImageDecoder::EOptionNone);
+            iDec = YtNewImageDecoderL(iFs, p, CImageDecoder::EOptionNone);
             iRaw = new (ELeave) CFbsBitmap;
             User::LeaveIfError(iRaw->Create(iDec->FrameInfo().iOverallSizeInPixels, EColor16M));
         });

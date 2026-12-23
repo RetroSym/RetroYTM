@@ -1,4 +1,4 @@
-// thumbs.h: thumbnail service. Disk cache E:\Data\RetroYTMN\thumbs\<hash>.jpg filled through
+// thumbs.h: thumbnail service. Disk cache E:\Data\RetroYTMN\thumbs\<hash>.tmb filled through
 // CNet (GetThumb priority) + a memory LRU of decoded, scaled CFbsBitmaps (CImageDecoder, one decode
 // at a time). Flow: Bitmap(url,size) returns the bitmap or NULL; when NULL the thumbnail is fetched /
 // decoded in the background and ThumbReady(url) fires, then call Bitmap(url,size) again.
@@ -19,6 +19,8 @@ public:
     // not fetched (offline / dropped from the wait list): may be asked again later
     virtual void ThumbDropped(const TDesC8& /*aUrl*/) {}
 };
+
+CImageDecoder* YtNewImageDecoderL(RFs& aFs, const TDesC& aPath, CImageDecoder::TOptions aOpt);
 
 class CThumbs : public CActive, public MNetClient
 {

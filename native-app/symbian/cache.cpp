@@ -1,4 +1,6 @@
 #include "cache.h"
+
+TBool gYtSmallStorage = EFalse;
 #include <utf.h>
 
 __ASSERT_COMPILE(sizeof(TCacheEntry) < 640);     // RArray<T> panics USER 129 otherwise
@@ -85,7 +87,7 @@ void CCache::TrimL(TKeepFn aKeep, TAny* aCtx, const TDesC& aPlayingId)
             if (iEntries[i].iId == aPlayingId) continue;
             if (oldest < 0 || iEntries[i].iTime < iEntries[oldest].iTime) oldest = i;
         }
-        if (n <= KMaxCache || oldest < 0) break;
+        if (n <= (gYtSmallStorage ? KMaxCacheSmall : KMaxCache) || oldest < 0) break;
         TFileName p;
         SongPath(iEntries[oldest].iId, p);
         iFs.Delete(p);

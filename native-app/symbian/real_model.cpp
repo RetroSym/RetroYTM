@@ -27,7 +27,7 @@ enum TListKey
     {
     EKeyLiked = KListKeyLiked, EKeyHistory, EKeyLocal, EKeyDownloads, EKeyCached,
     EKeyYtPlaylists, EKeyYtAlbums, EKeyYtArtists, EKeyYtSongs,
-    EKeyLocalHub, EKeyLocalSel, EKeyHires, EKeyHiresHub
+    EKeyLocalHub, EKeyLocalSel, EKeyHires, EKeyHiresHub, EKeyLocalFind
     };
 // extra library rows (beside TUiLibKey)
 enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
@@ -35,7 +35,7 @@ enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline
     };
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
@@ -89,7 +89,11 @@ CRealModel::CRealModel(RFs& aFs) : iFs(aFs), iFg(ETrue), iChip(-1), iLastSec(-1)
 void CRealModel::ConstructL()
     {
     LogLine("boot: model service");
-    iSvc = CService::NewL(iFs, KDataDirDefault, *this, _L8(RYTMN_VERSION));
+    TFileName dataDir;
+    TBool onC = YtPickDataDir(iFs, dataDir);
+    LogF("boot: data dir on %s", onC ? "C: (small caches)" : "card");
+    iSvc = CService::NewL(iFs, dataDir, *this, _L8(RYTMN_VERSION));
+    iSvc->Hub().Net().SetOfflineMode(iSvc->Settings().iOfflineMode);
     iSvc->SetThumbObserver(this);
     if (iSvc->HasLocal()) iSvc->Local().SetObserver(this);
     LogLine("boot: model player");
@@ -156,7 +160,7 @@ void CRealModel::StartL()
     if (err != KErrNone) LogF("boot: model start volkeys failed %d", err);
     LogF("model: start, volume keys %d, %d local songs", err, iSvc->HasLocal() ? iSvc->Local().Count() : -1);
     TEntry e;
-    if (iFs.Entry(KCookieFile, e) == KErrNone)
+    if (iFs.Entry(KCookieFile, e) == KErrNone && !st.iOfflineMode)
         {
         LogLine("boot: model start sign-in");
         SignIn(ETrue);
@@ -164,7 +168,7 @@ void CRealModel::StartL()
     iStarted = ETrue;
     RestoreResume();
     // start page: the phone's music when chosen, or when the last session had no network
-    if ((st.iStartOn == 1 || st.iLastOffline) && iHost)
+    if ((st.iStartOn == 1 || st.iLastOffline || st.iOfflineMode) && iHost)
         {
         LogF("boot: start on this phone's music (setting %d, last offline %d)", st.iStartOn, st.iLastOffline);
         iOfflineSwitched = ETrue;
@@ -787,7 +791,8 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
             {
             if (offline)
                 {
-                SetFeedError(f, _L("Offline: no network. "), _L("Your music is in Library > On this phone."));
+                if (iSvc->Settings().iOfflineMode) SetFeedError(f, _L("Offline mode is on. "), _L("Your music is in Library > On this phone."));
+                else SetFeedError(f, _L("Offline: no network. "), _L("Your music is in Library > On this phone."));
                 WentOffline();
                 }
             else SetFeedError(f, f == EFeedSearch ? _L("Search failed: ") : _L("Could not load: "), aMsg);
@@ -836,7 +841,7 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
     else if (aKind == EReqPlaylistAdd) t.Copy(_L("Not added: "));
     else if (aKind == EReqPlaylistCreate) t.Copy(_L("Could not make it: "));
     else return;                                  // suggestions etc.
-    if (offline) { Toast(_L("Offline: no network")); return; }   // one short line, no details
+    if (offline) { if (!iSvc->Settings().iOfflineMode) Toast(_L("Offline: no network")); return; }   // one short line, no details
     t.Append(aMsg.Left(t.MaxLength() - t.Length()));
     Toast(t);
     }
@@ -1236,6 +1241,7 @@ TInt CRealModel::Setting(TInt aKey)
         case ESetAutoplay: return st.iAutoplay;
         case ESetHighQuality: return st.iHighQuality;
         case ESetOmtpFix: return st.iOmtpFix;
+        case ESetOfflineMode: return st.iOfflineMode;
         case ESetSortLiked: return st.iSortLiked;
         case ESetSortOther: return st.iSortOther;
         default: return 0;
@@ -1263,6 +1269,10 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
     case ESetOmtpFix:
         st.iOmtpFix = aValue != 0;
         PcmSetOmtpFix(st.iOmtpFix);
+        break;
+    case ESetOfflineMode:
+        st.iOfflineMode = aValue != 0;
+        iSvc->Hub().Net().SetOfflineMode(st.iOfflineMode);
         break;
     case ESetSortLiked:
     case ESetSortOther:
@@ -2329,6 +2339,24 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         empty.Set(emptyBuf);
         break;
         }
+    case EKeyLocalFind:
+        {
+        title.Set(iLocalQuery);
+        empty.Set(_L("No match on this phone."));
+        if (!iSvc->HasLocal()) break;
+        CLocalScan& ls = iSvc->Local();
+        for (TInt i = 0; i < ls.Count(); i++)
+            {
+            const CLocalSong& s = ls.At(i);
+            if (!((s.iTitle && s.iTitle->FindF(iLocalQuery) >= 0) || (s.iArtist && s.iArtist->FindF(iLocalQuery) >= 0) ||
+                  (s.iAlbum && s.iAlbum->FindF(iLocalQuery) >= 0) || (s.iPath && s.iPath->FindF(iLocalQuery) >= 0)))
+                continue;
+            TQItem q;
+            ls.ToItem(i, q);
+            CUiItem* it = ItemL(q); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
+            }
+        break;
+        }
     case EKeyHiresHub:
         {
         title.Set(_L("Hi-Res Audio"));
@@ -2533,6 +2561,8 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     SleepSub(sub);
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
+    TITLE(_L("Network"));
+    ROW(ESkOffline, _L("Offline mode"), st.iOfflineMode ? _L("On: never connects; use Library > On this phone") : _L("Off: connects when needed"), EIcGear);
     TITLE(_L("Display"));
     {
     TInt rot = st.iRotation >= 0 && st.iRotation <= 2 ? st.iRotation : YtmRotationDefault();
@@ -2786,6 +2816,10 @@ void CRealModel::SettingL(TInt aArg)
     case ESkAutoplay: SetSetting(ESetAutoplay, !st.iAutoplay); break;
     case ESkSleep: SleepMenuL(); break;
     case ESkOmtp: SetSetting(ESetOmtpFix, !st.iOmtpFix); break;
+    case ESkOffline:
+        SetSetting(ESetOfflineMode, !st.iOfflineMode);
+        Toast(st.iOfflineMode ? _L("Offline mode on") : _L("Offline mode off"));
+        break;
     case ESkRomanize:
         SetSetting(ESetRomanize, !st.iRomanize);
         Toast(st.iRomanize ? _L("Romanised titles on") : _L("Romanised titles off"));
@@ -2878,6 +2912,20 @@ TBool CRealModel::UiAction(TInt aAct, TInt aArg, const CUiItem* aItem)
         TRAP(err, SettingL(aArg));
         break;
     case EActAppMenu: TRAP(err, AppMenuL()); break;
+    case EActSearch:
+        {
+        // on the phone's music pages the search button searches the phone, not YouTube Music
+        TInt key = iHost && iHost->HostPageType() == EPageList ? iHost->HostPageKey() : 0;
+        if (key != EKeyLocal && key != EKeyLocalHub && key != EKeyLocalSel && key != EKeyHires &&
+            key != EKeyHiresHub && key != EKeyLocalFind) return EFalse;
+        TBuf<64> q(iLocalQuery);
+        if (!QueryText(_L("Search this phone"), q)) break;
+        q.Trim();
+        if (q.Length() == 0) break;
+        iLocalQuery.Copy(q);
+        TRAP(err, OpenListL(EKeyLocalFind, key == EKeyLocalFind));
+        break;
+        }
     case EActChip:
         iChip = iChip == aArg ? -1 : aArg;
         LoadHome();

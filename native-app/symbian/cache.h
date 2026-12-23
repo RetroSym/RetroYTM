@@ -6,6 +6,8 @@
 #include <e32base.h>
 #include <f32file.h>
 
+const TInt KMaxCacheSmall = 3;  // the same on C: (no card)
+extern TBool gYtSmallStorage;   // set once at start when the app data lives on C:
 const TInt KMaxCache = 40;   // songs kept on the card (offline songs do not count)
 
 struct TCacheEntry
