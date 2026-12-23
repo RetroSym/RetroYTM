@@ -34,6 +34,15 @@ public:
     void Deactivated();
     void SizeChanged();
     TBool Busy() const;
+    // keypad (see CUiScreen)
+    TBool Probe(const TPoint& aPt, TUiAction& aAct);
+    void KeyActivate(const TUiAction& aAct);
+    TBool KeyAdjustable(const TUiAction& aAct) const { return aAct.iType == EActSeek; }
+    void KeyAdjust(const TUiAction& aAct, TInt aDx, TInt aDy);
+    TRect KeyScrollArea() const;
+    TBool KeyScroll(const TPoint& aAt, TInt aDx, TInt aDy);
+    void KeyReveal(const TRect& aBox);
+    TInt KeyFirstType() const { return EActToggle; }
     // MUiContent (the tab list)
     void PaintContent(TUiPainter& aP, TInt aY0, TInt aY1);
 private:

@@ -100,6 +100,12 @@ public:
     void Deactivated();
     void SizeChanged();
     TBool Busy() const;
+    // keypad (see CUiScreen)
+    TBool Probe(const TPoint& aPt, TUiAction& aAct) { return HitTest(aPt, aAct); }
+    void KeyActivate(const TUiAction& aAct);
+    TRect KeyScrollArea() const { return iArea; }
+    TBool KeyScroll(const TPoint& aAt, TInt aDx, TInt aDy);
+    void KeyReveal(const TRect& aBox);
     const TDesC& Title() const;
     // MUiContent
     void PaintContent(TUiPainter& aP, TInt aY0, TInt aY1);

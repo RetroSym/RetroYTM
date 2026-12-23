@@ -55,3 +55,13 @@ ui: single full-screen CCoeControl, 360x640 logical, double-buffered offscreen C
 
 ## Milestones (all agents report at the end: files, what builds/passes, what is missing)
 M1 each module compiles + host tests (core) / compiles for gcce urel (symbian). M2 coordinator integrates + installs on phone.
+
+## Keypad mode (0.2.34, S60 3rd Edition phones without touch)
+- core/kfocus.{h,cpp}: portable picker (FocusPick / FocusFirst) for the box an arrow goes to; host test tests/test_kfocus.cpp.
+- CUiScreen keypad virtuals (ui_engine.h): Probe (what a tap at a point would do), KeyActivate, KeyAdjustable /
+  KeyAdjust / KeyAdjustDone (sliders), KeyScrollArea / KeyScroll / KeyReveal, KeyFirstType. Pages, the player
+  and the equaliser implement them from their own hit tests, so no screen has separate key logic.
+- CUiView (keypad part of ui_view.cpp): probes a grid over the screen (chrome first), keeps each action once
+  (TUiKeyTarget), draws the amber frame and the softkey bar (iSize is the window minus the bar; the back
+  buffer is the whole window), and routes keys: arrows, centre, softkeys (EKeyDevice0 / 1), 5 4 6 0 *.
+- On when HAL EPen is 0 or E:\Data\RetroYTMN\keypad.txt exists; E:\Data\RetroYTMN\touch.txt forces it off.

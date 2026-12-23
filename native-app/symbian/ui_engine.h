@@ -172,6 +172,27 @@ public:
     virtual void SizeChanged() {}                  // the view has a new size (rotation)
     virtual TBool Busy() const { return EFalse; }  // finger down / moving
     virtual const TDesC& Title() const { return KNullDesC; }
+
+    // ---- keypad (phones without a touch screen: S60 3rd Edition). The view moves a
+    // highlight over the same boxes a finger taps; see CUiView's keypad part.
+    // what a tap at aPt would do, with its box (screen pixels); EFalse = nothing there
+    virtual TBool Probe(const TPoint& /*aPt*/, TUiAction& /*aAct*/) { return EFalse; }
+    // the centre key on a box found by Probe (default: the view runs the action)
+    virtual void KeyActivate(const TUiAction& aAct);
+    // a box the arrows change (a slider): the centre key grabs it, then KeyAdjust
+    // gets the arrows (aDx / aDy -1, 0 or 1) until KeyAdjustDone
+    virtual TBool KeyAdjustable(const TUiAction& /*aAct*/) const { return EFalse; }
+    virtual void KeyAdjust(const TUiAction& /*aAct*/, TInt /*aDx*/, TInt /*aDy*/) {}
+    virtual void KeyAdjustDone(const TUiAction& /*aAct*/) {}
+    // the part that scrolls (screen pixels; empty = none) and a step of it at once,
+    // without easing (aDy: the page; aDx: the card row or chip row under aAt).
+    // ETrue when something moved.
+    virtual TRect KeyScrollArea() const { return TRect(); }
+    virtual TBool KeyScroll(const TPoint& /*aAt*/, TInt /*aDx*/, TInt /*aDy*/) { return EFalse; }
+    // scroll so that aBox (a box of this screen) is wholly in view
+    virtual void KeyReveal(const TRect& /*aBox*/) {}
+    // the action the highlight starts on when the screen opens (EActNone: the first box)
+    virtual TInt KeyFirstType() const { return EActNone; }
 protected:
     CUiView& iView;
     };

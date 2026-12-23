@@ -6,6 +6,8 @@
 #include <e32keys.h>
 #include <apgtask.h>
 #include <aknquerydialog.h>
+#include <badesca.h>
+#include <hal.h>
 #include <retroytmn.rsg>
 #include "ui_view.h"
 #include "ui_page.h"
@@ -14,6 +16,7 @@
 #include "ui_text.h"
 #include "ui_log.h"
 #include "app.hrh"
+#include "../core/kfocus.h"
 
 const TInt KFramePeriodUs = 16667;     // 60 Hz
 _LIT(KSelAll, "Select all");
@@ -40,6 +43,8 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     CreateWindowL();
     CWsScreenDevice* sd = CCoeEnv::Static()->ScreenDevice();
     iSize = sd->SizeInPixels();
+    iWin = iSize;
+    KeypadInit();                // keypad phones: the softkey bar takes the bottom of the screen
     // every buffer is 32-bit whatever the screen is: smooth (anti-aliased)
     // shapes, text and artwork need it, and the window server converts on the
     // one blit to the screen
@@ -93,7 +98,7 @@ void CUiView::CreateBuffersL()
     delete iVeilMask; iVeilMask = NULL;
     delete iDimBlack; iDimBlack = NULL;
     delete iDimMask; iDimMask = NULL;
-    iBack = CUiCanvas::NewL(iSize, iMode, ETrue);
+    iBack = CUiCanvas::NewL(iWin, iMode, ETrue);       // the window: the softkey bar is under iSize
     iBack->Gc().SetBrushColor(UiRgb(KUiBg));      // the window may show it before the first frame
     iBack->Gc().Clear();
     iTop = CUiCanvas::NewL(TSize(iSize.iWidth, U(56)), iMode);
@@ -139,6 +144,7 @@ CUiView::~CUiView()
     delete iFonts;          // releases fonts on the font canvas device
     delete iFontCanvas;
     delete iToast;
+    iKeyTargets.Close();
     }
 
 // ------------------------------------------------------------------ screens
@@ -581,7 +587,7 @@ TInt CUiView::HostChoose(const TDesC& aTitle, const MDesCArray& aOptions)
     iSheetBase = EFalse;
     iSheetScroll = 0;
     iSheetMaxScroll = Max(0, n * SheetRowH() - SheetList().Height());
-    iSheetFocus = -1;
+    iSheetFocus = iKeypad && aOptions.MdcaCount() > 0 ? 0 : -1;   // keypad: the first row is chosen
     iSheetPress = -1;
     iSheetDown = EFalse;
     iSheetMoved = EFalse;
@@ -1125,6 +1131,7 @@ void CUiView::Render()
         // the dimmed screen stays as it was; only the sheet is drawn again (it only
         // ever grows upwards, so it covers whatever it drew before)
         RenderSheet(p);
+        RenderKeyBar(p);
         return;
         }
     CUiScreen* s = Active();
@@ -1146,6 +1153,7 @@ void CUiView::Render()
         if (iFingerDown && iChromeTouch && iChromeAct.iType != EActNone)
             Veil(gc, iChromeAct.iBox);
         }
+    RenderFocus(p);
     if (iToast && UiNowUs() < iToastUntil)
         {
         TInt s13 = U(13);
@@ -1162,6 +1170,18 @@ void CUiView::Render()
         DimScreen();
         iSheetBase = ETrue;
         RenderSheet(p);
+        }
+    RenderKeyBar(p);
+    // keypad: a new screen gets its highlight once it has something to stand on
+    if (iKeypad && iFocusAuto && !iSheetOpen)
+        {
+        TInt64 now = UiNowUs();
+        if (now - iFocusAutoT > 300000)
+            {
+            iFocusAutoT = now;
+            KeyShowFirst();
+            if (iFocusOn) iFocusAuto = EFalse;
+            }
         }
     }
 
@@ -1274,9 +1294,20 @@ void CUiView::SizeChanged()
     {
     if (!iBack) return;
     TSize s = Size();
-    if (s == iSize || s.iWidth == 0) return;
+    if (s.iWidth == 0) return;
+    TSize win = s;
+    if (iKeypad)
+        {
+        iKeyBarH = KeyBarHeight(win);
+        s.iHeight -= iKeyBarH;
+        }
+    if (s == iSize && win == iWin) return;
     UiLog(_L("view: size changed to %dx%d"), s.iWidth, s.iHeight);
     iSize = s;
+    iWin = win;
+    iFocusOn = EFalse;           // every box moved
+    iKeyAdjust = EFalse;
+    if (iKeypad) iFocusAuto = ETrue;
     SetUnit();
     TRAPD(err, CreateBuffersL());
     if (err != KErrNone) UiLog(_L("view: buffers for the new size failed %d"), err);
@@ -1320,6 +1351,29 @@ void CUiView::HandlePointerEventL(const TPointerEvent& aEvent)
     HB_STAGE("pointer");
     TInt64 t = UiNowUs();
     TPoint pt = aEvent.iPosition;
+    if (iKeyBarH > 0 && pt.iY >= H() && !iFingerDown && !iSheetDown)
+        {
+        // the softkey bar (keypad.txt on a touch phone): its thirds are the three keys
+        if (aEvent.iType == TPointerEvent::EButton1Up && iSheetOpen)
+            {
+            if (pt.iX < W() / 3) SheetKey(EKeyDevice3);          // Select (the row the keys chose)
+            else if (pt.iX >= W() * 2 / 3) SheetKey(EKeyDevice1); // Cancel
+            }
+        else if (aEvent.iType == TPointerEvent::EButton1Up)
+            {
+            if (pt.iX < W() / 3) KeyOptions();
+            else if (pt.iX >= W() * 2 / 3) KeyBack();
+            else KeySelect();
+            }
+        return;
+        }
+    if (aEvent.iType == TPointerEvent::EButton1Down && (iFocusOn || iKeyAdjust))
+        {
+        if (iKeyAdjust) KeyAdjustEnd();
+        iFocusOn = EFalse;          // a finger: no highlight until the next arrow key
+        Redraw();
+        }
+    iFocusAuto = EFalse;
     if (iSheetOpen) { SheetPointer(aEvent); return; }
     switch (aEvent.iType)
         {
@@ -1360,26 +1414,468 @@ void CUiView::HandlePointerEventL(const TPointerEvent& aEvent)
 TKeyResponse CUiView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
     {
     if (aType != EEventKey) return EKeyWasNotConsumed;
-    if (iSheetOpen) return SheetKey(aKey.iCode) ? EKeyWasConsumed : EKeyWasNotConsumed;
-    switch (aKey.iCode)
+    PcmUiActive();
+    TUint code = aKey.iCode;
+    if (iKeypad) UiLog(_L("key: code %d scan %d"), (TInt)code, aKey.iScanCode);
+    if (iSheetOpen)
         {
-    case EKeyUpArrow:
-    case EKeyDownArrow:
-        if (Active()->Key(aKey.iCode == EKeyUpArrow ? EStdKeyUpArrow : EStdKeyDownArrow)) return EKeyWasConsumed;
-        break;
+        if (code == EKeyDevice0) code = EKeyDevice3;     // left softkey: Select on a menu
+        return SheetKey(code) ? EKeyWasConsumed : EKeyWasNotConsumed;
+        }
+    if (iKeyAdjust)
+        {
+        // a grabbed slider takes the arrows; the centre key or a softkey lets go
+        CUiScreen* s = Active();
+        switch (code)
+            {
+        case EKeyUpArrow: s->KeyAdjust(iFocus, 0, -1); break;
+        case EKeyDownArrow: s->KeyAdjust(iFocus, 0, 1); break;
+        case EKeyLeftArrow: s->KeyAdjust(iFocus, -1, 0); break;
+        case EKeyRightArrow: s->KeyAdjust(iFocus, 1, 0); break;
+        case EKeyDevice0:
+        case EKeyDevice1:
+        case EKeyDevice3:
+        case EKeyEnter:
+        case EKeyBackspace:
+        case EKeyEscape:
+            KeyAdjustEnd();
+            break;
+        default:
+            return KeyGlobal(code) ? EKeyWasConsumed : EKeyWasNotConsumed;
+            }
+        Redraw();
+        return EKeyWasConsumed;
+        }
+    switch (code)
+        {
+    case EKeyUpArrow: KeyMove(yt::KFocusUp); return EKeyWasConsumed;
+    case EKeyDownArrow: KeyMove(yt::KFocusDown); return EKeyWasConsumed;
+    case EKeyLeftArrow: KeyMove(yt::KFocusLeft); return EKeyWasConsumed;
+    case EKeyRightArrow: KeyMove(yt::KFocusRight); return EKeyWasConsumed;
     case EKeyDevice3:
     case EKeyEnter:
-        iModel.Command(ECmdToggle, NULL, 0);
+        // a touch phone with a centre key (E6) keeps play / pause until an arrow shows the highlight
+        if (iKeypad || iFocusOn) KeySelect();
+        else iModel.Command(ECmdToggle, NULL, 0);
         return EKeyWasConsumed;
+    case EKeyDevice0:               // left softkey
+        KeyOptions();
+        return EKeyWasConsumed;
+    case EKeyDevice1:               // right softkey
     case EKeyBackspace:
     case EKeyEscape:
-        Back();
+        KeyBack();
         Redraw();
         return EKeyWasConsumed;
     default:
         break;
         }
-    return EKeyWasNotConsumed;
+    return KeyGlobal(code) ? EKeyWasConsumed : EKeyWasNotConsumed;
+    }
+
+// ------------------------------------------------------------------ keypad
+// Phones without a touch screen (S60 3rd Edition: N95, E71, N79 ...) get a highlight
+// that the arrows move over the very boxes a finger taps: every screen answers
+// Probe(point) with the action a tap there would run, the view probes a grid over the
+// screen and yt::FocusPick (core/kfocus) chooses the next box. The centre key runs the
+// box (CUiScreen::KeyActivate), the left softkey is Options, the right one Back.
+_LIT(KKeypadFlag, "E:\\Data\\RetroYTMN\\keypad.txt");      // test: keypad mode on a touch phone
+_LIT(KTouchFlag, "E:\\Data\\RetroYTMN\\touch.txt");        // escape hatch: never keypad mode
+const TInt KMaxKeyTargets = 160;
+
+void CUiScreen::KeyActivate(const TUiAction& aAct)
+    {
+    iView.DoAction(aAct);
+    }
+
+void CUiView::KeypadInit()
+    {
+    TInt pen = 1;
+    TInt err = HAL::Get(HALData::EPen, pen);
+    TEntry e;
+    TBool flag = iFs.Entry(KKeypadFlag, e) == KErrNone;
+    TBool touch = iFs.Entry(KTouchFlag, e) == KErrNone;
+    iKeypad = !touch && (flag || (err == KErrNone && pen == 0));
+    iKeyBarH = iKeypad ? KeyBarHeight(iWin) : 0;
+    iSize.iHeight -= iKeyBarH;
+    iFocusAuto = iKeypad;
+    UiLog(_L("keypad: pen %d (err %d), flag %d, touch flag %d -> keypad mode %d, softkey bar %d px"),
+          pen, err, flag, touch, iKeypad, iKeyBarH);
+    }
+
+TInt CUiView::KeyBarHeight(const TSize& aWin) const
+    {
+    return Max(18, Min(aWin.iWidth, aWin.iHeight) * 30 / 360);
+    }
+
+static TBool KeySame(const TUiAction& a, const TUiAction& b)
+    {
+    return a.iType == b.iType && a.iArg == b.iArg && a.iItem == b.iItem && a.iList == b.iList && a.iShelf == b.iShelf;
+    }
+
+static yt::FRect KeyF(const TRect& r)
+    {
+    yt::FRect f;
+    f.x1 = r.iTl.iX; f.y1 = r.iTl.iY; f.x2 = r.iBr.iX; f.y2 = r.iBr.iY;
+    return f;
+    }
+
+// every box on the screen: probe a grid (a tap's worth apart) and keep each action once
+void CUiView::KeyCollect()
+    {
+    iKeyTargets.Reset();
+    CUiScreen* s = Active();
+    TBool full = s->FullScreen();
+    TInt step = Max(4, U(10));
+    for (TInt y = step / 2; y < H(); y += step)
+        for (TInt x = step / 2; x < W(); x += step)
+            {
+            TPoint pt(x, y);
+            TUiAction a;
+            TBool chrome = EFalse;
+            if (!full && ChromeHit(pt, a))
+                {
+                if (a.iType == EActNone) continue;
+                chrome = ETrue;
+                }
+            else if (!s->Probe(pt, a))
+                continue;
+            if (a.iType == EActNone || (a.iType == EActNop && !full)) continue;
+            TRect cell(x - step / 2, y - step / 2, x + step - step / 2, y + step - step / 2);
+            TInt j = 0;
+            for (; j < iKeyTargets.Count(); j++)
+                if (iKeyTargets[j].iChrome == chrome && KeySame(iKeyTargets[j].iAct, a)) break;
+            if (j < iKeyTargets.Count())
+                {
+                if (iKeyTargets[j].iUnion) iKeyTargets[j].iAct.iBox.BoundingRect(cell);
+                continue;
+                }
+            if (iKeyTargets.Count() >= KMaxKeyTargets) continue;
+            TUiKeyTarget t;
+            t.iAct = a;
+            t.iChrome = chrome;
+            t.iUnion = a.iBox.IsEmpty();
+            if (t.iUnion) t.iAct.iBox = cell;
+            if (iKeyTargets.Append(t) != KErrNone) return;
+            }
+    }
+
+TInt CUiView::KeyFind() const
+    {
+    if (!iFocusOn) return -1;
+    for (TInt i = 0; i < iKeyTargets.Count(); i++)
+        if (iKeyTargets[i].iChrome == iFocusChrome && KeySame(iKeyTargets[i].iAct, iFocus)) return i;
+    return -1;
+    }
+
+void CUiView::SetFocus(const TUiKeyTarget& aT, CUiScreen* aScreen)
+    {
+    iFocus = aT.iAct;
+    iFocusChrome = aT.iChrome;
+    iFocusScr = aScreen;
+    iFocusOn = ETrue;
+    if (!aT.iChrome)
+        {
+        // a box half under the edge: scroll it into view, then read its new place
+        aScreen->KeyReveal(aT.iAct.iBox);
+        KeyCollect();
+        TInt i = KeyFind();
+        if (i >= 0) iFocus.iBox = iKeyTargets[i].iAct.iBox;
+        }
+    Redraw();
+    }
+
+// the highlight on a new screen: the screen's own choice (the player: play / pause), else
+// its first box, else the first of the top bar / tabs
+void CUiView::KeyShowFirst()
+    {
+    CUiScreen* s = Active();
+    iFocusOn = EFalse;
+    iKeyAdjust = EFalse;
+    KeyCollect();
+    TInt n = iKeyTargets.Count();
+    TInt want = s->KeyFirstType();
+    TInt pick = -1;
+    if (want != EActNone)
+        for (TInt i = 0; i < n && pick < 0; i++)
+            if (!iKeyTargets[i].iChrome && iKeyTargets[i].iAct.iType == want) pick = i;
+    if (pick < 0 && n > 0)
+        {
+        RArray<yt::FRect> boxes;
+        for (TInt pass = 0; pass < 2 && pick < 0; pass++)
+            {
+            boxes.Reset();
+            RArray<TInt> idx;
+            for (TInt i = 0; i < n; i++)
+                if (iKeyTargets[i].iChrome == (pass == 1))
+                    {
+                    if (boxes.Append(KeyF(iKeyTargets[i].iAct.iBox)) != KErrNone) break;
+                    if (idx.Append(i) != KErrNone) { boxes.Remove(boxes.Count() - 1); break; }
+                    }
+            TInt k = boxes.Count() ? yt::FocusFirst(&boxes[0], boxes.Count()) : -1;
+            if (k >= 0) pick = idx[k];
+            idx.Close();
+            }
+        boxes.Close();
+        }
+    if (pick < 0) { Redraw(); return; }
+    TUiKeyTarget t = iKeyTargets[pick];
+    SetFocus(t, s);
+    }
+
+void CUiView::KeyMove(TInt aDir)
+    {
+    CUiScreen* s = Active();
+    if (!iFocusOn || iFocusScr != s) { KeyShowFirst(); return; }
+    TInt dx = aDir == yt::KFocusLeft ? -1 : (aDir == yt::KFocusRight ? 1 : 0);
+    TInt dy = aDir == yt::KFocusUp ? -1 : (aDir == yt::KFocusDown ? 1 : 0);
+    KeyCollect();
+    TInt cur = KeyFind();
+    TRect box = cur >= 0 ? iKeyTargets[cur].iAct.iBox : iFocus.iBox;
+    TRect area = s->KeyScrollArea();
+    TInt best = -1;
+    RArray<yt::FRect> boxes;
+    for (TInt tries = 0; tries < 8; tries++)
+        {
+        boxes.Reset();
+        TInt n = iKeyTargets.Count();
+        TBool ok = ETrue;
+        for (TInt i = 0; i < n && ok; i++) ok = boxes.Append(KeyF(iKeyTargets[i].iAct.iBox)) == KErrNone;
+        if (!ok) break;
+        best = n ? yt::FocusPick(KeyF(box), &boxes[0], n, aDir) : -1;
+        TPoint at((box.iTl.iX + box.iBr.iX) / 2, (box.iTl.iY + box.iBr.iY) / 2);
+        TBool inArea = !iFocusChrome && !area.IsEmpty() && area.Intersects(box);
+        // up / down inside the scrolling part: scroll before leaving it (into the top bar,
+        // the tabs, the player's buttons) or when nothing is that way on the screen
+        if (dy != 0 && inArea &&
+            (best < 0 || iKeyTargets[best].iChrome || !area.Intersects(iKeyTargets[best].iAct.iBox)) &&
+            s->KeyScroll(at, 0, dy))
+            {
+            KeyCollect();
+            TInt j = KeyFind();
+            if (j >= 0) box = iKeyTargets[j].iAct.iBox;
+            else if (dy > 0) box = TRect(box.iTl.iX, area.iTl.iY - 2, box.iBr.iX, area.iTl.iY - 1);   // scrolled away: from the edge
+            else box = TRect(box.iTl.iX, area.iBr.iY + 1, box.iBr.iX, area.iBr.iY + 2);
+            continue;
+            }
+        // sideways at the end of what shows of a card row: bring the next card in
+        if (dx != 0 && best < 0 && !iFocusChrome && s->KeyScroll(at, dx, 0))
+            {
+            KeyCollect();
+            TInt j = KeyFind();
+            if (j >= 0) box = iKeyTargets[j].iAct.iBox;
+            continue;
+            }
+        break;
+        }
+    boxes.Close();
+    if (best < 0) { Redraw(); return; }
+    TUiKeyTarget t = iKeyTargets[best];
+    SetFocus(t, s);
+    }
+
+// the centre key: run the highlighted box (or grab a slider)
+void CUiView::KeySelect()
+    {
+    CUiScreen* s = Active();
+    if (!iFocusOn || iFocusScr != s) { KeyShowFirst(); return; }
+    KeyCollect();
+    TInt i = KeyFind();
+    if (i < 0) { KeyShowFirst(); return; }
+    TUiKeyTarget t = iKeyTargets[i];
+    if (!t.iChrome && s->KeyAdjustable(t.iAct))
+        {
+        iFocus = t.iAct;
+        iKeyAdjust = ETrue;
+        Toast(_L("Arrows change it, centre key when done"));
+        Redraw();
+        return;
+        }
+    if (t.iChrome) DoAction(t.iAct);
+    else s->KeyActivate(t.iAct);        // may pop (delete) the screen: s is compared only from here
+    KeyAfter(s);
+    }
+
+void CUiView::KeyAdjustEnd()
+    {
+    if (!iKeyAdjust) return;
+    iKeyAdjust = EFalse;
+    Active()->KeyAdjustDone(iFocus);
+    Redraw();
+    }
+
+// after an action: a new screen starts its own highlight; on the same one the box may
+// have moved (a rebuilt page)
+void CUiView::KeyAfter(CUiScreen* aBefore)
+    {
+    if (Active() != aBefore || iSheetOpen)
+        {
+        iFocusOn = EFalse;
+        iKeyAdjust = EFalse;
+        iFocusAuto = iKeypad || iFocusAuto;
+        iFocusAutoT = 0;
+        }
+    else if (iFocusOn)
+        {
+        KeyCollect();
+        TInt i = KeyFind();
+        if (i >= 0) iFocus.iBox = iKeyTargets[i].iAct.iBox;
+        }
+    Redraw();
+    }
+
+// the left softkey: the highlighted song's menu, the player's menu, else the app menu
+void CUiView::KeyOptions()
+    {
+    if (iKeyAdjust) { KeyAdjustEnd(); return; }
+    CUiScreen* s = Active();
+    if (iFocusOn && iFocusScr == s && !iFocusChrome)
+        {
+        KeyCollect();
+        TInt i = KeyFind();
+        if (i >= 0)
+            {
+            TUiAction a = iKeyTargets[i].iAct;
+            TBool menu = EFalse;
+            if (a.iType == EActOpen && a.iItem && (a.iItem->IsTrack() || a.iItem->iPlid)) { a.iType = EActItemMenu; menu = ETrue; }
+            else if (a.iType == EActJump) { a.iType = EActQMenu; menu = ETrue; }
+            else if (a.iType == EActItemMenu || a.iType == EActQMenu) menu = ETrue;
+            if (menu)
+                {
+                DoAction(a);
+                KeyAfter(s);
+                return;
+                }
+            }
+        }
+    if (iPlayerOpen && iEqMode == EEqClosed)
+        {
+        TUiAction a;
+        a.iType = EActPlayerMenu;
+        DoAction(a);
+        KeyAfter(s);
+        return;
+        }
+    enum { EOptSearch, EOptNow, EOptHome, EOptExplore, EOptLibrary, EOptSettings, EOptHide, EOptExit };
+    CDesCArrayFlat* opts = NULL;
+    TInt codes[8];
+    TInt n = 0;
+    TRAPD(err,
+        opts = new (ELeave) CDesCArrayFlat(8);
+        if (!iPlayerOpen && iEqMode == EEqClosed) { opts->AppendL(_L("Search")); codes[n++] = EOptSearch; }
+        if (!iPlayerOpen && HasMini()) { opts->AppendL(_L("Now playing")); codes[n++] = EOptNow; }
+        opts->AppendL(_L("Home")); codes[n++] = EOptHome;
+        opts->AppendL(_L("Explore")); codes[n++] = EOptExplore;
+        opts->AppendL(_L("Library")); codes[n++] = EOptLibrary;
+        opts->AppendL(_L("Settings")); codes[n++] = EOptSettings;
+        opts->AppendL(_L("Hide (keeps playing)")); codes[n++] = EOptHide;
+        opts->AppendL(_L("Exit")); codes[n++] = EOptExit);
+    if (err != KErrNone) { delete opts; return; }
+    TInt k = HostChoose(_L("RetroYTM"), *opts);
+    delete opts;
+    if (k < 0 || k >= n) { KeyAfter(s); return; }
+    TUiAction a;
+    switch (codes[k])
+        {
+    case EOptSearch: a.iType = EActSearch; DoAction(a); break;
+    case EOptNow: a.iType = EActNowOpen; DoAction(a); break;
+    case EOptHome: SetTab(ETabHome); break;
+    case EOptExplore: SetTab(ETabExplore); break;
+    case EOptLibrary: SetTab(ETabLibrary); break;
+    case EOptSettings: a.iType = EActAppMenu; DoAction(a); break;
+    case EOptHide:
+        {
+        TApaTask task(CEikonEnv::Static()->WsSession());
+        task.SetWgId(CEikonEnv::Static()->RootWin().Identifier());
+        task.SendToBackground();
+        break;
+        }
+    case EOptExit: Exit(); return;
+    default: break;
+        }
+    KeyAfter(s);
+    }
+
+// the right softkey (and C): what Back does everywhere (at Home: to the background)
+void CUiView::KeyBack()
+    {
+    if (iKeyAdjust) { KeyAdjustEnd(); return; }
+    CUiScreen* s = Active();
+    Back();
+    KeyAfter(s);
+    }
+
+TBool CUiView::KeyGlobal(TUint aCode)
+    {
+    CUiScreen* s = Active();
+    TUiAction a;
+    switch (aCode)
+        {
+    case '5': iModel.Command(ECmdToggle, NULL, 0); break;
+    case '4': iModel.Command(ECmdPrev, NULL, 0); break;
+    case '6': iModel.Command(ECmdNext, NULL, 0); break;
+    case '0':
+        if (iEqMode != EEqClosed) return ETrue;
+        if (!iPlayerOpen && !HasMini()) return ETrue;
+        a.iType = iPlayerOpen ? EActNowClose : EActNowOpen;
+        DoAction(a);
+        break;
+    case '*':
+        if (iPlayerOpen) return ETrue;
+        a.iType = EActSearch;
+        DoAction(a);
+        break;
+    default:
+        return EFalse;
+        }
+    KeyAfter(s);
+    return ETrue;
+    }
+
+// an amber frame round the highlighted box (thicker while a slider is grabbed)
+void CUiView::RenderFocus(TUiPainter& aP)
+    {
+    if (!iFocusOn || iSheetOpen || iFocusScr != Active()) return;
+    TRect b = iFocus.iBox;
+    if (!iFocusChrome)
+        {
+        TRect area = Active()->KeyScrollArea();
+        if (!area.IsEmpty() && area.Intersects(b)) b.Intersection(area);   // not over the top bar
+        }
+    b.Intersection(TRect(iSize));
+    TInt w = iKeyAdjust ? U(4) : U(2);
+    if (b.Width() > U(12) && b.Height() > U(12)) b.Shrink(U(2), U(2));
+    if (b.Width() <= 2 * w || b.Height() <= 2 * w) return;
+    aP.RFrame(b.iTl.iX, b.iTl.iY, b.iBr.iX, b.iBr.iY, U(10), KUiAcc, w);
+    }
+
+// the softkey bar under the screens: Options | Select | Back
+void CUiView::RenderKeyBar(TUiPainter& aP)
+    {
+    if (iKeyBarH <= 0) return;
+    TInt y0 = H(), y1 = iWin.iHeight, w = W();
+    aP.Rect(0, y0, w, y1, 0x000000);
+    aP.Rect(0, y0, w, y0 + 1, KUiLine);
+    TInt fs = Max(10, iKeyBarH * 11 / 20);
+    TInt ty = y0 + (iKeyBarH - fs) / 2 - 1;
+    TPtrC left, mid, right;
+    if (iSheetOpen) { left.Set(_L("Select")); mid.Set(KNullDesC); right.Set(_L("Cancel")); }
+    else if (iKeyAdjust) { left.Set(KNullDesC); mid.Set(_L("Done")); right.Set(_L("Done")); }
+    else
+        {
+        left.Set(_L("Options"));
+        CUiScreen* s = Active();
+        if (!iFocusOn || iFocusScr != s) mid.Set(KNullDesC);
+        else if (!iFocusChrome && s->KeyAdjustable(iFocus)) mid.Set(_L("Adjust"));
+        else mid.Set(_L("Select"));
+        TBool back = iEqMode != EEqClosed || iPlayerOpen || iStack.Count() > 0 || iTab != ETabHome ||
+                     TopPage()->Selecting();
+        right.Set(back ? _L("Back") : _L("Hide"));
+        }
+    TInt m = U(8);
+    if (left.Length()) aP.Text(m, ty, left, KUiFg, fs, ETrue);
+    if (mid.Length()) aP.TextCentre(w / 2, ty, mid, KUiAcc, fs, ETrue);
+    if (right.Length()) aP.Text(w - m - aP.Width(right, fs, ETrue), ty, right, KUiFg, fs, ETrue);
     }
 
 // ------------------------------------------------------------------ model / thumbs

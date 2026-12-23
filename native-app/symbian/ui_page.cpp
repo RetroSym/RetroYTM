@@ -1557,6 +1557,76 @@ void CUiPage::PointerUp(const TPoint& aPt, TInt64 aT)
     iView.Redraw();
     }
 
+// ------------------------------------------------------------------ keypad
+// the centre key on a box: what the lift of a tap there does
+void CUiPage::KeyActivate(const TUiAction& aAct)
+    {
+    TUiAction a = aAct;
+    iScroll.Stop();
+    CUiView& view = iView;       // the action may pop (delete) this page: touch nothing of ours after it
+    if (!HandleAction(a))
+        view.DoAction(a);
+    view.Redraw();
+    }
+
+// one step at once: the page by most of a screen's worth of rows (aDy), or the card /
+// chip row under aAt by a card (aDx)
+TBool CUiPage::KeyScroll(const TPoint& aAt, TInt aDx, TInt aDy)
+    {
+    if (aDy != 0)
+        {
+        TInt before = iScroll.Pos();
+        iScroll.Stop();
+        iScroll.SetPos(before + aDy * Max(iView.U(64), iArea.Height() / 3));
+        if (iScroll.Pos() == before) return EFalse;
+        iView.Redraw();
+        return ETrue;
+        }
+    if (aDx == 0) return EFalse;
+    TInt i = BlockAt(aAt.iY - iArea.iTl.iY + iScroll.Pos());
+    if (i < 0 || !iBlocks[i].iStrip) return EFalse;
+    TUiScroller& sc = iBlocks[i].iStrip->iScroll;
+    TInt before = sc.Pos();
+    TInt step = iBlocks[i].iKind == EBRow ? iView.U(140) + iView.U(12) : iView.U(96);
+    sc.Stop();
+    sc.SetPos(before + aDx * step);
+    if (sc.Pos() == before) return EFalse;
+    if (iFlingStrip == iBlocks[i].iStrip) iFlingStrip = NULL;
+    iView.Redraw();
+    return ETrue;
+    }
+
+// scroll so that aBox (screen pixels) is wholly in view: up and down, then the card or
+// chip row it sits in sideways
+void CUiPage::KeyReveal(const TRect& aBox)
+    {
+    TInt cy = (aBox.iTl.iY + aBox.iBr.iY) / 2 - iArea.iTl.iY + iScroll.Pos();     // content y
+    TInt dy = 0;
+    if (aBox.Height() >= iArea.Height() || aBox.iTl.iY < iArea.iTl.iY) dy = aBox.iTl.iY - iArea.iTl.iY;
+    else if (aBox.iBr.iY > iArea.iBr.iY) dy = aBox.iBr.iY - iArea.iBr.iY;
+    if (dy != 0)
+        {
+        iScroll.Stop();
+        iScroll.SetPos(iScroll.Pos() + dy);
+        }
+    TInt i = BlockAt(cy);
+    if (i >= 0 && iBlocks[i].iStrip)
+        {
+        TUiScroller& sc = iBlocks[i].iStrip->iScroll;
+        TInt w = iView.W(), m = iView.U(16);
+        TInt dx = 0;
+        if (aBox.iTl.iX < 0) dx = aBox.iTl.iX - m;
+        else if (aBox.iBr.iX > w) dx = aBox.iBr.iX - w + m;
+        if (dx != 0)
+            {
+            sc.Stop();
+            sc.SetPos(sc.Pos() + dx);
+            if (iFlingStrip == iBlocks[i].iStrip) iFlingStrip = NULL;
+            }
+        }
+    iView.Redraw();
+    }
+
 TBool CUiPage::Animate(TInt64 aNow)
     {
     // long press on a song of a track list: select mode with that song chosen (no wait for the lift)

@@ -103,3 +103,38 @@ Units follow the shorter screen side: on the E6 one unit is 4/3 px (the 808 port
 - [ ] 808: default stays portrait and looks exactly like 0.2.15; with Screen rotation = Landscape or Auto
       (turned sideways, 640x360) the same landscape layouts appear.
 
+
+## Keypad mode / S60 3rd Edition phones without touch (0.2.34)
+Keypad mode turns on by itself where the phone has no touch screen (HAL EPen = 0), or on any phone with
+`E:\Data\RetroYTMN\keypad.txt`. `E:\Data\RetroYTMN\touch.txt` turns it off whatever the phone says.
+The log says which at start: `keypad: pen .. flag .. -> keypad mode 1, softkey bar N px`, and logs
+every key in keypad mode (`key: code .. scan ..`).
+
+On the 808 with keypad.txt (no arrows on the 808; the bar's thirds act as the three keys when tapped):
+- [ ] A softkey bar sits under everything: Options (left), Select (middle, amber), Back / Hide (right).
+      Nothing of the app is under it (tabs, mini player, player buttons, sheets all end above it).
+- [ ] Home opens with an amber frame on the first card or row. Tap the bar's middle: it opens that card.
+- [ ] Bar left = Options: on a song, the song's menu; on Now Playing, the player menu; elsewhere a menu
+      (Search, Now playing, Home, Explore, Library, Settings, Hide, Exit). Bar right = Back (Hide at Home).
+- [ ] A finger tap anywhere else drops the frame; the app works by touch as before.
+- [ ] Without keypad.txt the 808 looks and works exactly like 0.2.33 (no bar, no frame).
+
+On a keypad phone (N95, E71, E63, N79, 6220 classic ...), needs Open C (pips.sis) on FP1 / 3.0 phones:
+- [ ] Installs and starts; the log line says keypad mode 1 and the bar is there.
+- [ ] Left / right softkeys: the log shows `key: code 63554` (left) and `63555` (right) and they do Options /
+      Back. If the softkeys log nothing, the hidden system softkey bar takes them: report it.
+- [ ] Up / down move the frame row by row; the page scrolls under it; at the bottom of a page the frame
+      goes on to the mini player and the tabs, at the top to the search and menu buttons.
+- [ ] Left / right move along a card row; past the last card that shows, the row slides to the next one.
+- [ ] Centre key opens what is framed (album, playlist, song plays, chip, Load more, Retry, Play / Shuffle).
+- [ ] Search: frame the search button (top right) or press *, type with the keypad in the box, OK.
+- [ ] Now Playing (0, or the mini player): the frame starts on play / pause. Left / right to previous,
+      next, shuffle, repeat; down to the volume and the tabs. Frame the seek bar, centre = Adjust:
+      left / right 10 s, up / down 30 s, centre = Done.
+- [ ] Equaliser: chips, switch, effects by centre; a band: centre = Adjust, up / down change it, centre = Done,
+      the setting is kept after a restart.
+- [ ] Select mode on a song list (frame Select, centre): centre ticks songs, the bottom bar's Queue /
+      Playlist / Download are reachable.
+- [ ] 5 play / pause, 4 previous, 6 next, 0 Now Playing, * search, C = Back.
+- [ ] 240x320 (N95, E66) and 320x240 (E71, E63): text readable, nothing cut off. Scrolling and memory:
+      log `frames:` lines and any `no memory` lines.

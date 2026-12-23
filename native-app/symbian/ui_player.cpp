@@ -795,6 +795,72 @@ void CUiPlayer::PointerUp(const TPoint& aPt, TInt64 aT)
     iView.Redraw();
     }
 
+// ------------------------------------------------------------------ keypad
+TBool CUiPlayer::Probe(const TPoint& aPt, TUiAction& aAct)
+    {
+    if (!Hit(aPt, aAct) || aAct.iType == EActNone) return EFalse;
+    if (aAct.iType == EActNowTab && aAct.iArg == iTab) return EFalse;   // the open tab's own header
+    return ETrue;
+    }
+
+// the centre key: what the lift of a tap does (PointerUp)
+void CUiPlayer::KeyActivate(const TUiAction& aAct)
+    {
+    TUiAction a = aAct;
+    if (a.iType == EActSeek) return;            // a slider: the view grabs it (KeyAdjustable)
+    if (a.iType == EActNowTab)
+        SetTab(a.iArg);
+    else
+        {
+        if (a.iType == EActLike || a.iType == EActDislike) a.iItem = iView.Model().Current();
+        iView.DoAction(a);
+        }
+    iView.Redraw();
+    }
+
+// the seek bar, grabbed: left / right 10 s, up / down 30 s
+void CUiPlayer::KeyAdjust(const TUiAction& /*aAct*/, TInt aDx, TInt aDy)
+    {
+    MUiModel& m = iView.Model();
+    TInt dur = m.DurationMs();
+    if (dur <= 0) return;
+    TInt ms = m.PositionMs() + aDx * 10000 - aDy * 30000;
+    ms = Max(0, Min(dur - 1000, ms));
+    m.Command(ECmdSeekMs, NULL, ms);
+    iView.Redraw();
+    }
+
+TRect CUiPlayer::KeyScrollArea() const
+    {
+    if (ListTab() == ENowPlayer) return TRect();
+    return TRect(iListX, iTopH, iView.W(), iBottomY);
+    }
+
+TBool CUiPlayer::KeyScroll(const TPoint& /*aAt*/, TInt /*aDx*/, TInt aDy)
+    {
+    if (aDy == 0 || ListTab() == ENowPlayer) return EFalse;
+    TInt before = iScroll.Pos();
+    iScroll.Stop();
+    iScroll.SetPos(before + aDy * Max(iView.U(64), (iBottomY - iTopH) / 3));
+    if (iScroll.Pos() == before) return EFalse;
+    if (ListTab() == ENowLyrics) iLyrAuto = EFalse;
+    iView.Redraw();
+    return ETrue;
+    }
+
+void CUiPlayer::KeyReveal(const TRect& aBox)
+    {
+    if (ListTab() == ENowPlayer || !KeyScrollArea().Intersects(aBox)) return;   // a control, not a row
+    TInt dy = 0;
+    if (aBox.iTl.iY < iTopH) dy = aBox.iTl.iY - iTopH;
+    else if (aBox.iBr.iY > iBottomY) dy = aBox.iBr.iY - iBottomY;
+    if (dy == 0) return;
+    iScroll.Stop();
+    iScroll.SetPos(iScroll.Pos() + dy);
+    if (ListTab() == ENowLyrics) iLyrAuto = EFalse;
+    iView.Redraw();
+    }
+
 TBool CUiPlayer::Animate(TInt64 aNow)
     {
     return iScroll.Step(aNow);

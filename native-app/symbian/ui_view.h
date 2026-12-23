@@ -18,6 +18,15 @@ class CIdle;
 
 enum TUiTab { ETabHome = 0, ETabExplore, ETabLibrary, ETabCount };
 
+// keypad: one box the highlight can stand on (the action a tap there would run)
+class TUiKeyTarget
+    {
+public:
+    TUiAction iAct;
+    TBool iChrome;              // top bar, mini player, tabs (the view's own boxes)
+    TBool iUnion;               // the action gave no box: the probe cells that hit it
+    };
+
 class CUiView : public CCoeControl, public MUiFrameClient, public MUiModelObserver,
                 public MUiThumbsObserver, public MUiHost
     {
@@ -75,6 +84,9 @@ public:
     void PushL(CUiPage* aPage);      // takes ownership
     void Back();
     void Exit();
+    // keypad mode: no touch screen (S60 3rd Edition) or the keypad.txt test flag; the
+    // view then keeps a softkey bar at the bottom and moves a highlight with the keys
+    TBool Keypad() const { return iKeypad; }
 private:
     CUiView(MUiModel& aModel, RFs& aFs);
     void ConstructL(MUiThumbSource* aThumbSource);
@@ -125,6 +137,22 @@ private:
     void Relayout();                 // the screen size changed (rotation)
     static TInt IdleCb(TAny* aSelf);
     static TInt ToastCb(TAny* aSelf);
+    // keypad (ui_view.cpp, keypad part)
+    void KeypadInit();
+    TInt KeyBarHeight(const TSize& aWin) const;
+    void KeyCollect();               // every box on the screen, by probing a grid
+    TInt KeyFind() const;            // the highlighted box among them, -1 gone
+    void KeyShowFirst();
+    void KeyMove(TInt aDir);         // yt::FocusDir
+    void KeySelect();
+    void KeyOptions();
+    void KeyBack();
+    void KeyAdjustEnd();
+    void KeyAfter(CUiScreen* aBefore);
+    TBool KeyGlobal(TUint aCode);    // number keys: 5 play/pause, 4 previous, 6 next, 0 player, * search
+    void SetFocus(const TUiKeyTarget& aT, CUiScreen* aScreen);
+    void RenderFocus(TUiPainter& aP);
+    void RenderKeyBar(TUiPainter& aP);
 
     MUiModel& iModel;
     RFs& iFs;
@@ -199,5 +227,18 @@ private:
     TInt iSheetDownScroll;
     TBool iSheetMoved;
     TInt iSheetResult;
+
+    // keypad
+    TBool iKeypad;              // softkey bar shown, highlight starts by itself
+    TInt iKeyBarH;              // its height (0 = none); iSize is the window minus it
+    TSize iWin;                 // the window (the whole screen)
+    RArray<TUiKeyTarget> iKeyTargets;
+    TBool iFocusOn;
+    TUiAction iFocus;           // the highlighted box (its action identifies it)
+    TBool iFocusChrome;
+    CUiScreen* iFocusScr;       // the screen it belongs to (compared only)
+    TBool iKeyAdjust;           // a slider is grabbed (seek bar, equaliser band)
+    TBool iFocusAuto;           // put the highlight on the next screen once it has boxes
+    TInt64 iFocusAutoT;
     };
 #endif

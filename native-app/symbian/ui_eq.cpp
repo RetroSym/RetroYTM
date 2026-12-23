@@ -588,6 +588,119 @@ void CUiEq::PointerUp(const TPoint& aPt, TInt64 /*aT*/)
     iView.Redraw();
     }
 
+// ------------------------------------------------------------------ keypad
+TBool CUiEq::Probe(const TPoint& aPt, TUiAction& aAct)
+    {
+    aAct = TUiAction();
+    TInt arg;
+    TRect box;
+    TInt hit = Hit(aPt, arg, box);
+    switch (hit)
+        {
+    case EHNone:
+    case EHOutside:
+    case EHHandle:
+        return EFalse;
+    case EHChipRow:
+        if (arg < 0) return EFalse;
+        break;
+    case EHBand:
+        {
+        TInt colW = (iBandX2 - iBandX1) / KUiEqBands;
+        box = TRect(iBandX1 + colW * arg, iTrackT - iView.U(18), iBandX1 + colW * (arg + 1), iTrackB + iView.U(18));
+        break;
+        }
+    case EHWide:
+        box = TRect(iWideX1 - iView.U(12), iWideY - iView.U(14), iWideX2 + iView.U(12), iFx[1].iBr.iY);
+        break;
+    default:
+        break;
+        }
+    if (box.IsEmpty()) return EFalse;
+    aAct.iType = EActNop;
+    aAct.iArg = hit * 100 + arg + 1;
+    aAct.iBox = box;
+    return ETrue;
+    }
+
+// the centre key: what the lift of a tap there does (PointerUp)
+void CUiEq::KeyActivate(const TUiAction& aAct)
+    {
+    if (aAct.iType != EActNop) return;
+    TInt hit = aAct.iArg / 100, arg = aAct.iArg % 100 - 1;
+    MUiModel& m = iView.Model();
+    switch (hit)
+        {
+    case EHBack:
+        {
+        TUiAction a;
+        a.iType = EActBack;
+        iView.DoAction(a);
+        break;
+        }
+    case EHSwitch: m.SetEq(EEqSetOn, 0, iEq.iOn ? 0 : 1); break;
+    case EHChipRow: if (arg >= 0) m.SetEq(EEqSetPreset, 0, arg); break;
+    case EHFx: TapFx(arg); break;
+    case EHLink:
+        {
+        TUiAction a;
+        a.iType = EActEq;
+        a.iArg = EEqFull;
+        iView.DoAction(a);
+        break;
+        }
+    case EHReset: m.SetEq(EEqSetReset, 0, 0); iView.Toast(KEqReset); break;
+    default: break;
+        }
+    iView.Redraw();
+    }
+
+TBool CUiEq::KeyAdjustable(const TUiAction& aAct) const
+    {
+    if (aAct.iType != EActNop) return EFalse;
+    TInt hit = aAct.iArg / 100;
+    return hit == EHBand || hit == EHWide;
+    }
+
+// a grabbed band: up / right more, down / left less; the stereo width the same way
+void CUiEq::KeyAdjust(const TUiAction& aAct, TInt aDx, TInt aDy)
+    {
+    TInt hit = aAct.iArg / 100, arg = aAct.iArg % 100 - 1;
+    TInt d = aDx - aDy;
+    if (d == 0) return;
+    MUiModel& m = iView.Model();
+    TUiEq e;
+    if (!m.Eq(e)) return;
+    if (hit == EHBand)
+        {
+        if (e.iHas >= 0 && !(e.iHas & EUiEqBands)) { iView.Toast(KEqNoBands); return; }
+        if (arg < 0 || arg >= KUiEqBands) return;
+        TInt step = Max(50, (e.iMaxMb - e.iMinMb) / 24);
+        TInt mb = Max(e.iMinMb, Min(e.iMaxMb, e.iLevel[arg] + d * step));
+        m.SetEq(EEqSetBand, arg, mb);           // plays at once; the model redraws us
+        }
+    else if (hit == EHWide)
+        m.SetEq(EEqSetWide, 1, Max(5, Min(100, e.iWide + d * 5)));
+    iView.Redraw();
+    }
+
+void CUiEq::KeyAdjustDone(const TUiAction& /*aAct*/)
+    {
+    iView.Model().SetEq(EEqCommit, 0, 0);       // saved, as when the finger lifts
+    iView.Redraw();
+    }
+
+// the preset chips scroll sideways
+TBool CUiEq::KeyScroll(const TPoint& aAt, TInt aDx, TInt /*aDy*/)
+    {
+    if (aDx == 0 || !iChipRow.Contains(aAt)) return EFalse;
+    TInt before = iChipX;
+    iChipX = Max(0, iChipX + aDx * iView.U(96));     // the next frame clamps the far end
+    if (iChipX == before) return EFalse;
+    iView.Redraw();
+    return ETrue;
+    }
+
 void CUiEq::BandTo(TInt aBand, TInt aY)
     {
     TInt mb = LevelAt(aY);

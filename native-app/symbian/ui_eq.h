@@ -37,6 +37,13 @@ public:
     void SizeChanged();
     TBool Busy() const { return iDown; }
     const TDesC& Title() const;
+    // keypad (see CUiScreen). A box is EActNop with iArg = hit * 100 + its own arg + 1.
+    TBool Probe(const TPoint& aPt, TUiAction& aAct);
+    void KeyActivate(const TUiAction& aAct);
+    TBool KeyAdjustable(const TUiAction& aAct) const;
+    void KeyAdjust(const TUiAction& aAct, TInt aDx, TInt aDy);
+    void KeyAdjustDone(const TUiAction& aAct);
+    TBool KeyScroll(const TPoint& aAt, TInt aDx, TInt aDy);
 private:
     enum THit
         {
