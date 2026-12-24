@@ -381,6 +381,7 @@ void CUiView::DoAction(const TUiAction& a)
         break;
         }
     case EActItemMenu:
+        UiLog(_L("menu: item menu by touch"));
         iModel.Command(ECmdItemMenu, a.iItem, 0);
         break;
     case EActToggle: iModel.Command(ECmdToggle, NULL, 0); break;
@@ -398,7 +399,7 @@ void CUiView::DoAction(const TUiAction& a)
         break;
     case EActJump: iModel.Command(ECmdJump, NULL, a.iArg); break;
     case EActQMenu: iModel.Command(ECmdQueueMenu, NULL, a.iArg); break;
-    case EActPlayerMenu: iModel.Command(ECmdPlayerMenu, iModel.Current(), 0); break;
+    case EActPlayerMenu: UiLog(_L("menu: player menu by touch")); iModel.Command(ECmdPlayerMenu, iModel.Current(), 0); break;
     case EActEq: OpenEq(a.iArg); break;
     case EActLib:
         if (a.iArg == ELibSettings) { TRAP_IGNORE(PushL(CUiPage::NewL(*this, EPageSettings))); }

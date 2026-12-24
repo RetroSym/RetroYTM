@@ -2675,7 +2675,8 @@ TInt CRealModel::PlayerFormat(TDes& aOut)
         return 1;
         }
     aOut.Copy(_L("AAC"));
-    return iPlayer->IsDownload(id) || iPlayer->IsSaved(id) ? 1 : 2;
+    if (iPlayer->IsDownload(id)) return 1;
+    return iPlayer->IsSaved(id) ? 3 : 2;      // 3: streamed and kept in the song cache (temporary)
     }
 
 // ------------------------------------------------------------------ settings

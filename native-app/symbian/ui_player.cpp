@@ -336,7 +336,7 @@ void CUiPlayer::DrawFmtPill(TUiPainter& p, TInt aCx, TInt aCy, TInt aMaxW)
     {
     if (iFmt.Length() == 0) return;
     const TInt sz = iView.U(11);
-    TPtrC lab = iFmtKind == 2 ? TPtrC(_L("Streaming")) : TPtrC(_L("Offline"));
+    TPtrC lab = iFmtKind == 2 ? TPtrC(_L("Streaming")) : iFmtKind == 3 ? TPtrC(_L("Cached")) : TPtrC(_L("Offline"));
     TBuf<64> txt(iFmt);
     TInt gap = iView.U(6), dotW = iView.U(6);
     TInt tw = p.Width(txt, sz, ETrue), lw = p.Width(lab, sz, ETrue);
@@ -357,7 +357,7 @@ void CUiPlayer::DrawFmtPill(TUiPainter& p, TInt aCx, TInt aCy, TInt aMaxW)
     if (iFmtKind)
         {
         x += tw + gap;
-        p.Circle(x + dotW / 2, aCy, iView.U(3), iFmtKind == 2 ? 0x4fc3f7 : 0x7bd88f);   // centred between the two words
+        p.Circle(x + dotW / 2, aCy, iView.U(3), iFmtKind == 2 ? 0x4fc3f7 : iFmtKind == 3 ? 0xffb74d : 0x7bd88f);   // centred between the two words
         x += dotW + gap;
         p.Text(x, y1 + (ph - sz) / 2 - 1, lab, UiBlend(Grad(aCy), KUiFg, 800), sz, ETrue);
         }
