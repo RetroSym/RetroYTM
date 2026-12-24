@@ -126,6 +126,13 @@ void CUiPage::SetSubL(const TDesC& aSub)
     iSub = aSub.AllocL();
     }
 
+void CUiPage::SetTitleL(const TDesC& aTitle)
+    {
+    HBufC* t = aTitle.AllocL();
+    delete iTitle;
+    iTitle = t;
+    }
+
 void CUiPage::SetQueryL(const TDesC& aQuery)
     {
     HBufC* q = aQuery.AllocL();
@@ -188,6 +195,7 @@ void CUiPage::Rebuild()
 
 void CUiPage::DoRebuild()
     {
+    TUiPerf perf("page build", iType);
     // keep the sideways scroll of rows across a rebuild (same order of strips)
     RArray<TInt> keep;
     for (TInt i = 0; i < iStrips.Count(); i++)

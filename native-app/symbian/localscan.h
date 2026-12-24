@@ -40,6 +40,7 @@ public:
     void StartL(const RPointerArray<HBufC>& aDirs);         // rescan (supersedes a running scan)
     void Cancel();
     TBool Scanning() const { return iIdle != NULL; }
+    TInt Gen() const { return iGen; }                        // changes whenever the song list (and the song objects) change
     TInt Count() const { return iSongs.Count(); }
     const CLocalSong& At(TInt aI) const { return *iSongs[aI]; }
     void ToItem(TInt aI, TQItem& aOut) const;               // iPath set = file on the phone
@@ -53,11 +54,12 @@ public:
     static TBool ExtractCover(RFs& aFs, const TDesC& aSong, const TDesC& aOut);
     static TBool ParentOf(const TDesC& aPath, TDes& aParent);   // "E:\\Music\\Rock\\" -> "E:\\Music\\"; EFalse at a drive root
 private:
-    CLocalScan(RFs& aFs, MLocalScanObserver* aObs) : iFs(aFs), iObs(aObs), iIdle(NULL) {}
+    CLocalScan(RFs& aFs, MLocalScanObserver* aObs) : iFs(aFs), iObs(aObs), iIdle(NULL), iGen(1) {}
     static TInt IdleCb(TAny* aPtr);
     TInt Step();
     void ScanDir(const TDesC& aDir);
     void AddFile(const TDesC& aDir, const TEntry& aEntry);
+    TInt iGen;
     void Finish(TInt aErr);
     void SaveIndex();
     void SortSongs();

@@ -15,6 +15,9 @@
 
 class CUiThumbs;
 
+// one group (artist / album / folder / language) of the local music; the name points into the songs
+struct TLocGroup { TPtrC iName; TInt iCount; TInt iFirst; };
+
 // flag file: present = the next start runs CUiFakeModel + the scroll test once (UI test mode)
 _LIT(KFakeUiFlag, "E:\\Data\\RetroYTMN\\fakeui.txt");
 
@@ -144,6 +147,17 @@ private:
     void LibraryL(TInt aArg);
     void YtLibrary(TLibraryKind aKind);
     void OpenListL(TInt aKey, TBool aReplace);
+    void OpenListSoonL(TInt aKey, const TDesC& aTitle);   // page + "Loading..." now, rows from an async callback
+    void OpenLocalHubSoonL(TInt aArg);
+    static TInt SoonCb(TAny* aSelf);
+    CAsyncCallBack* iSoon;
+    TInt iSoonKey;
+    CUiItem* LocalItemL(const CLocalSong& aS);
+    yt::Str iScrId, iScrT, iScrA, iScrAl;   // scratch for LocalItemL
+    const RArray<TLocGroup>& LocGroupsL(TInt aKind, TBool aHiRes);
+    void HiresCountsL(TInt& aSongs, TInt& aArtists);
+    RArray<TLocGroup> iLocG[7];        // kept groups: kinds 0-3, hi-res artists / albums / languages
+    TInt iLocGGen[7];                  // CLocalScan::Gen() they were built for (0 = none)
     void LocalHubL(RPointerArray<CUiItem>& aItems);
     void LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle);
     void LocalOpenL(const CUiItem& aItem);

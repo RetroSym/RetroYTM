@@ -72,6 +72,7 @@ public:
     void AdoptItemL(CUiItem* aItem);
     void ResetItems();                       // list pages: drop the own items
     void SetKey(TInt aKey) { iKey = aKey; }
+    void SetTitleL(const TDesC& aTitle);
     TInt Key() const { return iKey; }
     void SetEmptyL(const TDesC& aText);      // list pages: text when there are no items
     void SetSubL(const TDesC& aSub);

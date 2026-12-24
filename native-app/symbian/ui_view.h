@@ -64,6 +64,7 @@ public:
                    TInt aKey, TBool aReplace);
     void HostOpenL(TInt aPageType, const CUiItem* aItem);
     void HostRefresh();
+    void HostFlush();
     void HostBack();
     void HostExit();
     TInt HostPageType();
@@ -162,6 +163,8 @@ private:
     TUiAction iChromeAct;
     TPoint iDownPt;
     TBool iDirty;
+    TInt64 iPerfTapUs;            // when the last tap action started (perf log: tap to first frame)
+    TInt iPerfAct;
     TBool iFirstDrawn;     // boot log: first frame drawn
 
     HBufC* iToast;

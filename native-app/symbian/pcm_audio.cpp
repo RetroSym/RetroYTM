@@ -84,7 +84,7 @@ CPcmAudio::CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs)
       iConfigured(EFalse), iEof(ETrue), iDecodeErr(KErrNone), iVolStep(5),
       iSavedMs(0), iBaseOutFrame(0), iSentOutFrames(0), iPlayTick(0),
       iNotifyKind(EPcmNotifyNone), iNotifyErr(KErrNone),
-      iPrefill(NULL), iPlayPending(EFalse), iSkipping(EFalse), iSkipBefore(0), iSkipTarget(0)
+      iPrefill(NULL), iPlayPending(EFalse), iReinit(EFalse), iDsStarted(EFalse), iAwaitFirst(EFalse), iBeginTick(0), iSkipping(EFalse), iSkipBefore(0), iSkipTarget(0)
 {
     CActiveScheduler::Add(this);
 }
@@ -191,6 +191,8 @@ void CPcmAudio::Open(const TDesC& aPath)
     iDecodeErr = KErrNone;
     iConfigured = EFalse;
     iClosing = EFalse;
+    iReinit = EFalse;
+    iDsStarted = EFalse;
 
     TRAPD(e, iDs = CMMFDevSound::NewL());
     if (e != KErrNone || !iDs) {
@@ -216,6 +218,9 @@ void CPcmAudio::Close()
     Cancel();
     if (iPrefill) iPrefill->Cancel();
     iPlayPending = EFalse;
+    iReinit = EFalse;
+    iDsStarted = EFalse;
+    iAwaitFirst = EFalse;
     iSkipping = EFalse;
     iNotifyKind = EPcmNotifyNone;
     if (iDs) {
@@ -258,7 +263,36 @@ void CPcmAudio::RunL()
 
 void CPcmAudio::InitializeComplete(TInt aError)
 {
-    if (iClosing || iState != EPcmOpening) return;
+    if (iClosing) return;
+    if (iReinit) {
+        // the fresh DevSound made for a resume / seek is ready: configure it, then PlayInitL runs from the prefill
+        iReinit = EFalse;
+        LogF("pcm: new DevSound ready, err %d, state %d", aError, iState);
+        if (iState != EPcmPlaying) return;           // stopped or paused meanwhile
+        TUint rb = 0;
+        TInt ce = aError;
+        if (ce == KErrNone && !RateBit((unsigned int)iOutRate, rb)) ce = KErrNotSupported;
+        if (ce == KErrNone) {
+            TMMFCapabilities caps;
+            caps.iRate = rb;
+            caps.iEncoding = EMMFSoundEncoding16BitPCM;
+            caps.iChannels = iChannels == 1 ? EMMFMono : EMMFStereo;
+            caps.iBufferSize = 8192;
+            TRAP(ce, iDs->SetConfigL(caps));
+        }
+        if (ce != KErrNone) {
+            LogF("pcm: new DevSound config failed %d", ce);
+            iPlayPending = EFalse;
+            iState = EPcmReady;
+            QueueNotify(EPcmNotifyComplete, ce);
+            return;
+        }
+        iConfigured = ETrue;
+        ApplyVolumeNow();
+        StartPrefill();
+        return;
+    }
+    if (iState != EPcmOpening) return;
     if (aError != KErrNone) {
         LogF("pcm devsound init error %d", aError);
         QueueNotify(EPcmNotifyOpen, aError);
@@ -306,9 +340,40 @@ TInt CPcmAudio::MaxVolume() const
     return iDs ? iDs->MaxVolume() : 10000;
 }
 
+// A DevSound that has played and been Stop()ped does not restart reliably on the 808 (no buffer
+// request, or a late PlayError); a fresh one does, as after Open(). The decoder and file stay open.
+TBool CPcmAudio::ReinitDevSound()
+{
+    iReinit = EFalse;
+    if (iDs) {
+        iDs->Stop();
+        delete iDs;                   // no callbacks from the old one after this
+        iDs = NULL;
+    }
+    iConfigured = EFalse;
+    iDsStarted = EFalse;
+    iAwaitFirst = EFalse;
+    TRAPD(e, iDs = CMMFDevSound::NewL());
+    if (e == KErrNone && iDs) TRAP(e, iDs->InitializeL(*this, EMMFStatePlaying));
+    if (e != KErrNone || !iDs) {
+        LogF("pcm: new DevSound failed %d", e);
+        delete iDs;
+        iDs = NULL;
+        return EFalse;
+    }
+    iReinit = ETrue;
+    return ETrue;
+}
+
 void CPcmAudio::Play()
 {
-    if (iState != EPcmReady || !iDs) return;
+    if (iState != EPcmReady) return;
+    LogF("pcm: resume at %d ms (%s)", iSavedMs, iDsStarted ? "fresh DevSound" : "first start");
+    if (iDsStarted && !ReinitDevSound()) {
+        QueueNotify(EPcmNotifyComplete, KErrNoMemory);
+        return;
+    }
+    if (!iDs) return;
     RestartAtMs(iSavedMs);
     iEof = iDecodeErr != KErrNone ? ETrue : iEof;
     iPlayTick = User::NTickCount();
@@ -321,6 +386,10 @@ void CPcmAudio::BeginDevSound()
 {
     iPlayPending = EFalse;
     iPlayTick = User::NTickCount();
+    iBeginTick = iPlayTick;
+    iAwaitFirst = ETrue;
+    iDsStarted = ETrue;
+    LogF("pcm: PlayInitL, %d samples queued, eof %d", iQCount, (TInt)iEof);
     TInt e = KErrNone;
     TRAP(e, iDs->PlayInitL());
     if (e != KErrNone) {
@@ -348,12 +417,13 @@ TInt CPcmAudio::PrefillCb(TAny* aPtr)
 TBool CPcmAudio::PrefillStep()
 {
     if (iClosing || iState != EPcmPlaying || !iDs) return EFalse;
-    if (iPlayPending && (iQCount >= PrefillTarget() / 5 || iEof)) {
+    if (iReinit && !iEof && iQCount >= PrefillTarget() / 5) return EFalse;   // enough decoded: wait for the new DevSound
+    if (iPlayPending && !iReinit && (iQCount >= PrefillTarget() / 5 || iEof)) {
         BeginDevSound();
         if (iState != EPcmPlaying) return EFalse;
     }
     if (iEof) return EFalse;
-    if (!iPlayPending && iQCount >= PrefillTarget()) return EFalse;
+    if ((!iPlayPending || iReinit) && iQCount >= PrefillTarget()) return EFalse;
     // while the finger is on the screen or it is scrolling, one decoded frame (7-30 ms) would
     // stall a drawn frame: coast on the queued audio and let BufferToBeFilled restart us later
     if (!iPlayPending && iQCount >= PrefillTarget() / 5 && (User::NTickCount() - gUiTick) < 300) return EFalse;
@@ -365,6 +435,7 @@ void CPcmAudio::Pause()
 {
     if (iState != EPcmPlaying) return;
     iSavedMs = PositionMs();
+    LogF("pcm: pause at %d ms", iSavedMs);
     if (iPrefill) iPrefill->Cancel();
     iPlayPending = EFalse;
     if (iDs) iDs->Stop();
@@ -387,8 +458,16 @@ void CPcmAudio::SetPositionMs(TInt aMs)
     if (aMs < 0) aMs = 0;
     if (iDurationMs > 0 && aMs > iDurationMs) aMs = iDurationMs;
     iSavedMs = aMs;
+    LogF("pcm: seek to %d ms (state %d)", aMs, iState);
     if (iState == EPcmPlaying && iDs) {
-        iDs->Stop();
+        if (iPrefill) iPrefill->Cancel();
+        if (iDsStarted && !iReinit && !ReinitDevSound()) {
+            iPlayPending = EFalse;
+            iState = EPcmReady;
+            QueueNotify(EPcmNotifyComplete, KErrNoMemory);
+            return;
+        }
+        if (!iDsStarted && !iReinit) iDs->Stop();
         RestartAtMs(aMs);
         iPlayTick = User::NTickCount();
         iPlayPending = ETrue;            // skip + decode happen in idle slices, UI stays live
@@ -426,7 +505,8 @@ void CPcmAudio::RestartAtMs(TInt aMs)
     if (iUseRes) iRes.Reset();
 
     TBool positioned = DecSeek(target);
-    if (!positioned) positioned = DecRewind();
+    TBool rewound = EFalse;
+    if (!positioned) { positioned = DecRewind(); rewound = ETrue; }
     if (!positioned) {
         LogF("pcm seek failed: %s", DecError());
         iDecodeErr = KErrCorrupt;
@@ -436,6 +516,8 @@ void CPcmAudio::RestartAtMs(TInt aMs)
     iSkipBefore = DecFrames();
     iSkipTarget = target;
     iSkipping = iSkipBefore < target;   // skipped in slices by StepDecode/SkipStep
+    LogF("pcm: positioned at %d ms by %s, %d frames still to skip", aMs, rewound ? "REWIND (long skip)" : "seek table",
+         (TInt)(target > iSkipBefore ? target - iSkipBefore : 0));
 }
 
 void CPcmAudio::EnsureTmp(TInt aFrames)
@@ -595,7 +677,11 @@ TBool CPcmAudio::StepDecode()
 void CPcmAudio::BufferToBeFilled(CMMFBuffer* aBuffer)
 {
     if (!aBuffer || !iDs || iClosing) return;
-    if (iState != EPcmPlaying) return;
+    if (iState != EPcmPlaying) { LogF("pcm: BufferToBeFilled ignored, state %d", iState); return; }
+    if (iAwaitFirst) {
+        iAwaitFirst = EFalse;
+        LogF("pcm: first BufferToBeFilled %u ms after PlayInitL", (unsigned)(User::NTickCount() - iBeginTick));
+    }
     CMMFDataBuffer* buf = static_cast<CMMFDataBuffer*>(aBuffer);
     TDes8& data = buf->Data();
     TInt frameBytes = iChannels * 2;
@@ -633,7 +719,9 @@ void CPcmAudio::BufferToBeFilled(CMMFBuffer* aBuffer)
 
 void CPcmAudio::PlayError(TInt aError)
 {
+    LogF("pcm: PlayError %d, state %d, reinit %d, await first buffer %d", aError, iState, (TInt)iReinit, (TInt)iAwaitFirst);
     if (iClosing || iState != EPcmPlaying) return;
+    if (aError == KErrCancel) return;      // our own Stop(); never the end of the song
     TInt pos = PositionMs();
     iSavedMs = iDurationMs > 0 ? iDurationMs : pos;
     iState = EPcmReady;

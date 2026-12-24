@@ -100,6 +100,7 @@ void CRealModel::ConstructL()
     iPlayer = CPlayer::NewL(*this, iFs, iSvc->DataDir(), &iSvc->Streams(), &iSvc->Segments());
     LogLine("boot: model callbacks");
     iDefer = new (ELeave) CAsyncCallBack(TCallBack(DeferCb, this), CActive::EPriorityStandard);
+    iSoon = new (ELeave) CAsyncCallBack(TCallBack(SoonCb, this), CActive::EPriorityLow);
     iThumbCb = new (ELeave) CAsyncCallBack(TCallBack(ThumbCb, this), CActive::EPriorityLow);
     iEqHas = -1;
     for (TInt i = 0; i < yt::EqPresetCount(); i++)
@@ -115,11 +116,13 @@ void CRealModel::ConstructL()
 CRealModel::~CRealModel()
     {
     delete iLocalSel;
+    for (TInt i = 0; i < 7; i++) iLocG[i].Close();
     if (iPlayer && iSvc) SaveResume();
     if (iPlayer) iPlayer->Stop();
     delete iPlayer;
     delete iSvc;
     delete iDefer;
+    delete iSoon;
     delete iThumbCb;
     iThumbQ.ResetAndDestroy();
     for (TInt f = 0; f < EFeedCount; f++) { iShelves[f].ResetAndDestroy(); delete iErr[f]; }
@@ -269,6 +272,26 @@ CUiItem* CRealModel::ItemL(const yt::Item& aIt, const yt::Str* aThumb)
         it->iRawArtist = tc::Ptr8(aIt.artist.empty() ? aIt.sub : aIt.artist).AllocL();
         }
     CleanupStack::Pop(it);
+    return it;
+    }
+
+// A song of the phone's own music as a list item, straight from the scan result: no 1.6 KB TQItem
+// copy and no per-song temporary strings (the scratch strings keep their memory between songs).
+CUiItem* CRealModel::LocalItemL(const CLocalSong& aS)
+    {
+    tc::ToUtf8(aS.iId, iScrId);
+    if (aS.iTitle) tc::ToUtf8(*aS.iTitle, iScrT); else iScrT.clear();
+    if (aS.iArtist) tc::ToUtf8(*aS.iArtist, iScrA); else iScrA.clear();
+    if (aS.iAlbum) tc::ToUtf8(*aS.iAlbum, iScrAl); else iScrAl.clear();
+    CUiItem* it = CUiItem::NewL(EKindSong, iScrId.c_str(), iScrT.c_str(), iScrA.c_str(), iScrAl.c_str(), NULL,
+                                iScrId.c_str(), 0);
+    if (UiRomanizeOn())
+        {
+        CleanupStack::PushL(it);
+        it->iRawTitle = tc::Ptr8(iScrT).AllocL();
+        it->iRawArtist = tc::Ptr8(iScrA).AllocL();
+        CleanupStack::Pop(it);
+        }
     return it;
     }
 
@@ -1981,53 +2004,65 @@ void CRealModel::DirsSub(TDes& aOut)
 // ------------------------------------------------------------------ local music: sub sections
 // Hub rows: id "lx:songs|artists|albums|folders|recent|shuffle". A group row: "lx:a:<artist>",
 // "lx:b:<album>", "lx:d:<folder>" (UTF-8). Cover / icon in the thumb: "loc:xxxxxxxx" / "ico:N".
-struct TLocGroup { HBufC* iName; TInt iCount; TInt iFirst; };
+// (TLocGroup is in real_model.h: a name that points into the song objects, so a group costs no heap cell.)
+static TInt CmpLocGroup(const TLocGroup& a, const TLocGroup& b) { return a.iName.CompareC(b.iName); }
 
-static TInt CmpLocGroup(const TLocGroup& a, const TLocGroup& b) { return a.iName->CompareC(*b.iName); }
-
-static void FreeLocGroups(TAny* aP)
+// kind 0 artist, 1 album, 2 folder, 3 language. EFalse = the song has no such tag. aKey points into the song.
+static TBool LocKeyP(const CLocalSong& s, TInt aKind, TPtrC& aKey)
     {
-    RArray<TLocGroup>* g = static_cast<RArray<TLocGroup>*>(aP);
-    for (TInt i = 0; i < g->Count(); i++) delete (*g)[i].iName;
-    g->Close();
-    }
-
-// kind 0 artist, 1 album, 2 folder, 3 language. EFalse = the song has no such tag.
-static TBool LocKey(const CLocalSong& s, TInt aKind, TDes& aKey)
-    {
-    aKey.Zero();
-    if (aKind == 0 && s.iArtist) aKey.Copy(s.iArtist->Left(aKey.MaxLength()));
-    else if (aKind == 1 && s.iAlbum) aKey.Copy(s.iAlbum->Left(aKey.MaxLength()));
-    else if (aKind == 3) aKey.Copy(s.iLang);
+    aKey.Set(KNullDesC);
+    if (aKind == 0 && s.iArtist) aKey.Set(*s.iArtist);
+    else if (aKind == 1 && s.iAlbum) aKey.Set(*s.iAlbum);
+    else if (aKind == 3) aKey.Set(s.iLang);
     else if (aKind == 2 && s.iPath)
         {
         TInt sl = s.iPath->LocateReverse('\\');
-        if (sl > 0) aKey.Copy(s.iPath->Left(Min(sl + 1, aKey.MaxLength())));
+        if (sl > 0) aKey.Set(s.iPath->Left(sl + 1));
         }
     return aKey.Length() > 0;
     }
 
-static void BuildLocGroupsL(CLocalScan& aLs, TInt aKind, RArray<TLocGroup>& aOut, TBool aHiRes = EFalse)
+// The groups of one kind, built once per scan and kept (artists / albums / folders / languages, all
+// songs or the hi-res ones). Rebuilt when the song list changed, and never kept while a scan runs.
+const RArray<TLocGroup>& CRealModel::LocGroupsL(TInt aKind, TBool aHiRes)
     {
+    CLocalScan& ls = iSvc->Local();
+    TInt slot = aHiRes ? (aKind == 0 ? 4 : (aKind == 1 ? 5 : 6)) : aKind;
+    TBool keep = !ls.Scanning();
+    if (keep && iLocGGen[slot] == ls.Gen()) return iLocG[slot];
+    TUiPerf perf("local groups", slot);
+    iLocGGen[slot] = 0;
+    iLocG[slot].Reset();
     TLinearOrder<TLocGroup> ord(CmpLocGroup);
-    TFileName key;
-    for (TInt i = 0; i < aLs.Count(); i++)
+    TPtrC key;
+    for (TInt i = 0; i < ls.Count(); i++)
         {
-        if (aHiRes && !aLs.At(i).HiRes()) continue;
-        if (!LocKey(aLs.At(i), aKind, key)) continue;
+        const CLocalSong& s = ls.At(i);
+        if (aHiRes && !s.HiRes()) continue;
+        if (!LocKeyP(s, aKind, key)) continue;
         TLocGroup g;
-        g.iName = key.AllocL();
+        g.iName.Set(key);
         g.iCount = 1;
         g.iFirst = i;
-        TInt e = aOut.InsertInOrder(g, ord);
+        TInt e = iLocG[slot].InsertInOrder(g, ord);
         if (e == KErrAlreadyExists)
             {
-            TInt at = aOut.FindInOrder(g, ord);
-            if (at >= 0) aOut[at].iCount++;
-            delete g.iName;
+            TInt at = iLocG[slot].FindInOrder(g, ord);
+            if (at >= 0) iLocG[slot][at].iCount++;
             }
-        else if (e != KErrNone) { delete g.iName; User::Leave(e); }
+        else if (e != KErrNone) { iLocG[slot].Reset(); User::Leave(e); }
         }
+    if (keep) iLocGGen[slot] = ls.Gen();
+    return iLocG[slot];
+    }
+
+// hi-res song count and hi-res artist count (the artists come from the kept groups)
+void CRealModel::HiresCountsL(TInt& aSongs, TInt& aArtists)
+    {
+    CLocalScan& ls = iSvc->Local();
+    aSongs = 0;
+    for (TInt i = 0; i < ls.Count(); i++) if (ls.At(i).HiRes()) aSongs++;
+    aArtists = aSongs > 0 ? LocGroupsL(0, ETrue).Count() : 0;
     }
 
 static const TUint32 KLocColors[] = { 0x2E7D6B, 0x7B4FA3, 0xC4572F, 0x3A6EA5, 0x9C8A2E, 0xA33F5B, 0x4F7F3A };
@@ -2043,31 +2078,6 @@ static void TechText(const CLocalSong& aS, TDes& aOut)
     else aOut.Format(_L("%d kHz"), khz);
     }
 
-static void HiresCounts(CLocalScan& aLs, TInt& aSongs, TInt& aArtists)
-    {
-    aSongs = 0; aArtists = 0;
-    RArray<TLocGroup> g;
-    CleanupStack::PushL(TCleanupItem(FreeLocGroups, &g));
-    TLinearOrder<TLocGroup> ord(CmpLocGroup);
-    TFileName key;
-    for (TInt i = 0; i < aLs.Count(); i++)
-        {
-        const CLocalSong& s = aLs.At(i);
-        if (!s.HiRes()) continue;
-        aSongs++;
-        if (!LocKey(s, 0, key)) continue;
-        TLocGroup gr;
-        gr.iName = key.AllocL();
-        gr.iCount = 1;
-        gr.iFirst = i;
-        TInt e = g.InsertInOrder(gr, ord);
-        if (e == KErrAlreadyExists) delete gr.iName;
-        else if (e != KErrNone) { delete gr.iName; User::Leave(e); }
-        }
-    aArtists = g.Count();
-    CleanupStack::PopAndDestroy();
-    }
-
 CUiItem* CRealModel::LocRowL(TInt aKind, const char* aId, const TDesC& aTitle, const TDesC& aSub, const char* aThumb, TUint32 aColor)
     {
     yt::Str t, s;
@@ -2081,11 +2091,10 @@ CUiItem* CRealModel::LocRowL(TInt aKind, const char* aId, const TDesC& aTitle, c
 void CRealModel::LocalHubL(RPointerArray<CUiItem>& aItems)
     {
     if (!iSvc->HasLocal()) return;
+    TUiPerf perf("LocalHubL");
     CLocalScan& ls = iSvc->Local();
     TInt n = ls.Count();
     if (n == 0) return;
-    RArray<TLocGroup> g;
-    CleanupStack::PushL(TCleanupItem(FreeLocGroups, &g));
     TBuf<80> sub;
     CUiItem* it;
 #define HUB(id, ttl, sb, ico, col) { it = LocRowL(EKindPlaylist, id, _L(ttl), sb, ico, col); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it); }
@@ -2093,34 +2102,22 @@ void CRealModel::LocalHubL(RPointerArray<CUiItem>& aItems)
     sub.Format(_L("%d songs"), n);
     HUB("lx:songs", "All songs", sub, "ico:0", 0x2E7D6B);
     TInt hs = 0, ha = 0;
-    HiresCounts(ls, hs, ha);
+    HiresCountsL(hs, ha);
     if (hs > 0)
         {
         sub.Format(_L("%d songs, %d artists"), hs, ha);
         HUB("lx:hires", "Hi-Res Audio", sub, "ico:0", 0x9C8A2E);
         }
-    BuildLocGroupsL(ls, 0, g);
-    sub.Format(_L("%d artists"), g.Count());
+    sub.Format(_L("%d artists"), LocGroupsL(0, EFalse).Count());
     HUB("lx:artists", "Artists", sub, "ico:1", 0x7B4FA3);
-    FreeLocGroups(&g);
-    BuildLocGroupsL(ls, 1, g);
-    sub.Format(_L("%d albums"), g.Count());
+    sub.Format(_L("%d albums"), LocGroupsL(1, EFalse).Count());
     HUB("lx:albums", "Albums", sub, "ico:2", 0xC4572F);
-    FreeLocGroups(&g);
-    BuildLocGroupsL(ls, 2, g);
-    sub.Format(_L("%d folders"), g.Count());
+    sub.Format(_L("%d folders"), LocGroupsL(2, EFalse).Count());
     HUB("lx:folders", "Folders", sub, "ico:3", 0x3A6EA5);
-    FreeLocGroups(&g);
-    {
-    TInt t0 = User::NTickCount();
-    BuildLocGroupsL(ls, 3, g);
-    sub.Format(_L("%d languages"), g.Count());
+    sub.Format(_L("%d languages"), LocGroupsL(3, EFalse).Count());
     HUB("lx:langs", "Languages", sub, "ico:0", 0x2F8FA3);
-    LogF("local: languages grouped, %d songs in %d ms", n, (TInt)(User::NTickCount() - t0));
-    }
     HUB("lx:recent", "Recently added", _L("Newest files first"), "ico:6", 0x9C8A2E);
 #undef HUB
-    CleanupStack::PopAndDestroy();
     }
 
 // the rows of a list of artists / albums / folders, or the songs of one of them
@@ -2133,15 +2130,13 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
         {
         TInt kind = *iLocalSel == _L8("hx:artists") ? 0 : (*iLocalSel == _L8("hx:albums") ? 1 : 3);
         aTitle.Copy(kind == 0 ? _L("Hi-Res artists") : (kind == 1 ? _L("Hi-Res albums") : _L("Hi-Res languages")));
-        RArray<TLocGroup> g;
-        CleanupStack::PushL(TCleanupItem(FreeLocGroups, &g));
-        BuildLocGroupsL(ls, kind, g, ETrue);
+        const RArray<TLocGroup>& g = LocGroupsL(kind, ETrue);
         for (TInt i = 0; i < g.Count(); i++)
             {
             const TLocGroup& gr = g[i];
             yt::Str id("lx:");
             id += kind == 0 ? "ha:" : (kind == 1 ? "hb:" : "hl:");
-            id += tc::ToUtf8(*gr.iName);
+            id += tc::ToUtf8(gr.iName);
             TBuf<100> sub;
             if (kind == 1)
                 {
@@ -2152,14 +2147,13 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
             else sub.Format(_L("%d songs"), gr.iCount);
             TBuf8<24> cov;
             cov.Copy(ls.At(gr.iFirst).iId);
-            TUint32 col = KLocColors[(gr.iName->Length() + (*gr.iName)[0]) % 7];
+            TUint32 col = KLocColors[(gr.iName.Length() + gr.iName[0]) % 7];
             yt::Str cs = tc::Str8(cov);
-            CUiItem* it = LocRowL(kind == 0 ? EKindArtist : (kind == 1 ? EKindAlbum : EKindPlaylist), id.c_str(), *gr.iName, sub, kind == 3 ? "ico:0" : cs.c_str(), kind == 3 ? 0x2F8FA3 : col);
+            CUiItem* it = LocRowL(kind == 0 ? EKindArtist : (kind == 1 ? EKindAlbum : EKindPlaylist), id.c_str(), gr.iName, sub, kind == 3 ? "ico:0" : cs.c_str(), kind == 3 ? 0x2F8FA3 : col);
             CleanupStack::PushL(it);
             aItems.AppendL(it);
             CleanupStack::Pop(it);
             }
-        CleanupStack::PopAndDestroy();
         return;
         }
     TBuf8<8> p3;
@@ -2168,20 +2162,18 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
         {
         TInt kind = *iLocalSel == _L8("lx:artists") ? 0 : (*iLocalSel == _L8("lx:albums") ? 1 : (*iLocalSel == _L8("lx:folders") ? 2 : 3));
         aTitle.Copy(kind == 0 ? _L("Artists") : (kind == 1 ? _L("Albums") : (kind == 2 ? _L("Folders") : _L("Languages"))));
-        RArray<TLocGroup> g;
-        CleanupStack::PushL(TCleanupItem(FreeLocGroups, &g));
-        BuildLocGroupsL(ls, kind, g);
+        const RArray<TLocGroup>& g = LocGroupsL(kind, EFalse);
         for (TInt i = 0; i < g.Count(); i++)
             {
             const TLocGroup& gr = g[i];
             yt::Str id("lx:");
             id += kind == 0 ? "a:" : (kind == 1 ? "b:" : (kind == 2 ? "d:" : "l:"));
-            id += tc::ToUtf8(*gr.iName);
+            id += tc::ToUtf8(gr.iName);
             TBuf<100> sub;
-            TPtrC nm(*gr.iName);
+            TPtrC nm(gr.iName);
             if (kind == 2)
                 {
-                TPtrC full(*gr.iName);                       // show the last folder name, path in the sub line
+                TPtrC full(gr.iName);                       // show the last folder name, path in the sub line
                 TPtrC trim = full.Left(full.Length() - 1);
                 TInt sl = trim.LocateReverse('\\');
                 nm.Set(sl >= 0 ? trim.Mid(sl + 1) : trim);
@@ -2198,14 +2190,13 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
             if (kind != 2) cov.Copy(ls.At(gr.iFirst).iId);
             else cov.Copy(_L8("ico:3"));
             if (kind == 3) cov.Copy(_L8("ico:0"));
-            TUint32 col = kind == 3 ? 0x2F8FA3 : KLocColors[(gr.iName->Length() + (*gr.iName)[0]) % 7];
+            TUint32 col = kind == 3 ? 0x2F8FA3 : KLocColors[(gr.iName.Length() + gr.iName[0]) % 7];
             yt::Str cs = tc::Str8(cov);
             CUiItem* it = LocRowL(kind == 0 ? EKindArtist : (kind == 1 ? EKindAlbum : EKindPlaylist), id.c_str(), nm, sub, cs.c_str(), col);
             CleanupStack::PushL(it);
             aItems.AppendL(it);
             CleanupStack::Pop(it);
             }
-        CleanupStack::PopAndDestroy();
         return;
         }
     // songs: a recent list, or one artist / album / folder
@@ -2243,36 +2234,34 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
                 if ((*used)[i] == 0 && (best < 0 || ls.At(i).iMtime > ls.At(best).iMtime)) best = i;
             if (best < 0) break;
             used->Des()[best] = 1;
-            TQItem q;
-            ls.ToItem(best, q);
-            CUiItem* it = ItemL(q); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
+            CUiItem* it = LocalItemL(ls.At(best)); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
             }
         CleanupStack::PopAndDestroy(used);
         return;
         }
-    TFileName key;
+    TPtrC key;
     for (TInt i = 0; i < ls.Count(); i++)
         {
         if (hires && !ls.At(i).HiRes()) continue;
-        if (!LocKey(ls.At(i), kind, key) || key != want) continue;
-        TQItem q;
-        ls.ToItem(i, q);
-        CUiItem* it = ItemL(q); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
+        if (!LocKeyP(ls.At(i), kind, key) || key != want) continue;
+        CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
         }
     }
 
 void CRealModel::LocalOpenL(const CUiItem& aItem)
     {
     if (!iSvc->HasLocal()) return;
-    if (*aItem.iId == _L8("lx:songs")) { OpenListL(EKeyLocal, EFalse); return; }
-    if (*aItem.iId == _L8("lx:hires")) { OpenListL(EKeyHiresHub, EFalse); return; }
-    if (*aItem.iId == _L8("lx:hires:songs")) { OpenListL(EKeyHires, EFalse); return; }
+    if (*aItem.iId == _L8("lx:songs")) { OpenListSoonL(EKeyLocal, _L("All songs")); return; }
+    if (*aItem.iId == _L8("lx:hires")) { OpenListSoonL(EKeyHiresHub, _L("Hi-Res Audio")); return; }
+    if (*aItem.iId == _L8("lx:hires:songs")) { OpenListSoonL(EKeyHires, _L("Hi-Res tracks")); return; }
     if (*aItem.iId == _L8("lx:hires:artists") || *aItem.iId == _L8("lx:hires:albums") || *aItem.iId == _L8("lx:hires:langs"))
         {
         delete iLocalSel;
         iLocalSel = (*aItem.iId == _L8("lx:hires:artists")) ? (HBufC8*)_L8("hx:artists").AllocL() :
                     (*aItem.iId == _L8("lx:hires:albums") ? (HBufC8*)_L8("hx:albums").AllocL() : (HBufC8*)_L8("hx:langs").AllocL());
-        OpenListL(EKeyLocalSel, EFalse);
+        TBuf<40> ht;
+        if (aItem.iTitle) ht.Copy(aItem.iTitle->Left(ht.MaxLength()));
+        OpenListSoonL(EKeyLocalSel, ht);
         return;
         }
     if (*aItem.iId == _L8("lx:shuffle"))
@@ -2282,9 +2271,7 @@ void CRealModel::LocalOpenL(const CUiItem& aItem)
         CleanupStack::PushL(TCleanupItem(ResetItems, &all));
         for (TInt i = 0; i < ls.Count(); i++)
             {
-            TQItem q;
-            ls.ToItem(i, q);
-            CUiItem* it = ItemL(q); CleanupStack::PushL(it); all.AppendL(it); CleanupStack::Pop(it);
+            CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); all.AppendL(it); CleanupStack::Pop(it);
             }
         if (all.Count()) PlayItemsL(all, 0, ETrue);
         CleanupStack::PopAndDestroy();
@@ -2293,12 +2280,46 @@ void CRealModel::LocalOpenL(const CUiItem& aItem)
     HBufC8* sel = aItem.iId->AllocL();
     delete iLocalSel;
     iLocalSel = sel;
-    OpenListL(EKeyLocalSel, EFalse);
+    TBuf<60> st;
+    if (aItem.iTitle) st.Copy(aItem.iTitle->Left(st.MaxLength()));
+    OpenListSoonL(EKeyLocalSel, st);
+    }
+
+// Opening a long list: push the page with its header and "Loading..." and draw it at once, then build
+// the rows from a low-priority callback. The tap answers in one frame instead of after the whole build.
+void CRealModel::OpenListSoonL(TInt aKey, const TDesC& aTitle)
+    {
+    if (!iHost) return;
+    RPointerArray<CUiItem> none;
+    iHost->HostListL(aTitle, _L("Loading..."), none, aKey, EFalse);
+    iHost->HostFlush();
+    iSoonKey = aKey;
+    if (!iSoon->IsActive()) iSoon->CallBack();
+    }
+
+// Library > On this phone / Hi-Res Audio: the hub page shows at once, its rows follow
+void CRealModel::OpenLocalHubSoonL(TInt aArg)
+    {
+    if (iSvc->HasLocal() && iSvc->Local().Count() == 0 && !iSvc->Local().Scanning()) { iScanLoud = EFalse; iSvc->RescanLocal(); }
+    if (aArg == ELibLocal) OpenListSoonL(EKeyLocalHub, _L("On this phone"));
+    else OpenListSoonL(EKeyHiresHub, _L("Hi-Res Audio"));
+    }
+
+TInt CRealModel::SoonCb(TAny* aSelf)
+    {
+    CRealModel* m = static_cast<CRealModel*>(aSelf);
+    TInt key = m->iSoonKey;
+    m->iSoonKey = 0;
+    // Back or another page in the meantime: nothing to fill
+    if (key && m->iHost && m->iHost->HostPageType() == EPageList && m->iHost->HostPageKey() == key)
+        TRAP_IGNORE(m->OpenListL(key, ETrue));
+    return 0;
     }
 
 void CRealModel::OpenListL(TInt aKey, TBool aReplace)
     {
     if (!iHost) return;
+    TUiPerf perf("OpenListL", aKey);
     RPointerArray<CUiItem> items;
     CleanupStack::PushL(TCleanupItem(ResetItems, &items));
     TPtrC title, empty;
@@ -2338,9 +2359,7 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         CLocalScan& ls = iSvc->Local();
         for (TInt i = 0; i < ls.Count(); i++)
             {
-            TQItem q;
-            ls.ToItem(i, q);
-            CUiItem* it = ItemL(q); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
+            CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
             }
         title.Set(_L("On this phone"));
         if (ls.Scanning()) emptyBuf.Copy(_L("Looking for music..."));
@@ -2365,9 +2384,7 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
             if (!((s.iTitle && s.iTitle->FindF(iLocalQuery) >= 0) || (s.iArtist && s.iArtist->FindF(iLocalQuery) >= 0) ||
                   (s.iAlbum && s.iAlbum->FindF(iLocalQuery) >= 0) || (s.iPath && s.iPath->FindF(iLocalQuery) >= 0)))
                 continue;
-            TQItem q;
-            ls.ToItem(i, q);
-            CUiItem* it = ItemL(q); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
+            CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
             }
         break;
         }
@@ -2376,16 +2393,9 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         title.Set(_L("Hi-Res Audio"));
         if (!iSvc->HasLocal()) { empty.Set(_L("Local music is not available (see the log).")); break; }
         CLocalScan& ls = iSvc->Local();
-        TInt hs = 0, ha = 0, hal = 0;
-        HiresCounts(ls, hs, ha);
-        // count hi-res albums
-        {
-        RArray<TLocGroup> g;
-        CleanupStack::PushL(TCleanupItem(FreeLocGroups, &g));
-        BuildLocGroupsL(ls, 1, g, ETrue);
-        hal = g.Count();
-        CleanupStack::PopAndDestroy();
-        }
+        TInt hs = 0, ha = 0;
+        HiresCountsL(hs, ha);
+        TInt hal = hs > 0 ? LocGroupsL(1, ETrue).Count() : 0;
         TBuf<80> sub;
         CUiItem* it;
 #define HUB2(id, ttl, sb, ico, col) { it = LocRowL(EKindPlaylist, id, _L(ttl), sb, ico, col); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it); }
@@ -2395,13 +2405,7 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         HUB2("lx:hires:artists", "Artists with hi-res tracks", sub, "ico:1", 0x7B4FA3);
         sub.Format(_L("%d albums"), hal);
         HUB2("lx:hires:albums", "Albums with hi-res tracks", sub, "ico:2", 0xC4572F);
-        {
-        RArray<TLocGroup> lg;
-        CleanupStack::PushL(TCleanupItem(FreeLocGroups, &lg));
-        BuildLocGroupsL(ls, 3, lg, ETrue);
-        sub.Format(_L("%d languages"), lg.Count());
-        CleanupStack::PopAndDestroy();
-        }
+        sub.Format(_L("%d languages"), hs > 0 ? LocGroupsL(3, ETrue).Count() : 0);
         HUB2("lx:hires:langs", "Languages", sub, "ico:0", 0x2F8FA3);
 #undef HUB2
         empty.Set(_L("No hi-res tracks found. Hi-res means 24-bit or above 48 kHz FLAC."));
@@ -2416,9 +2420,7 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
             {
             const CLocalSong& s = ls.At(i);
             if (!s.HiRes()) continue;
-            TQItem q;
-            ls.ToItem(i, q);
-            CUiItem* it = ItemL(q);
+            CUiItem* it = LocalItemL(ls.At(i));
             CleanupStack::PushL(it);
             TBuf<40> tech;
             TechText(s, tech);
@@ -2515,6 +2517,7 @@ void CRealModel::LibraryL(TInt aArg)
 
 TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     {
+    TUiPerf perf("RowsL", aPage);
     TBuf<160> sub;
 #define TITLE(t) { CUiRow* r = CUiRow::NewLC(0, t, KNullDesC, -1); aRows.AppendL(r); CleanupStack::Pop(r); }
 #define ROW(a, t, s, ic) { CUiRow* r = CUiRow::NewLC(a, t, s, ic); aRows.AppendL(r); CleanupStack::Pop(r); }
@@ -2531,7 +2534,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
         else if (iSvc->HasLocal())
             {
             TInt hs = 0, ha = 0;
-            TRAPD(he, HiresCounts(iSvc->Local(), hs, ha));
+            TRAPD(he, HiresCountsL(hs, ha));
             if (he != KErrNone) { hs = 0; ha = 0; }
             if (hs > 0) sub.Format(_L("%d songs, %d artists"), hs, ha);
             else sub.Copy(_L("24-bit or above 48 kHz tracks"));
@@ -2928,7 +2931,10 @@ TBool CRealModel::UiAction(TInt aAct, TInt aArg, const CUiItem* aItem)
         if (!aItem || aItem->iId->Left(3) != _L8("lx:")) return EFalse;
         TRAP(err, LocalOpenL(*aItem));
         break;
-    case EActLib: TRAP(err, LibraryL(aArg)); break;
+    case EActLib:
+        if (aArg == ELibLocal || aArg == ELibHires) { TRAP(err, OpenLocalHubSoonL(aArg)); break; }
+        TRAP(err, LibraryL(aArg));
+        break;
     case EActSetting:
         if (aArg == KSetBench) return EFalse;       // the view's scroll test
         TRAP(err, SettingL(aArg));

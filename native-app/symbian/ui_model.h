@@ -204,6 +204,7 @@ public:
                            TInt aKey, TBool aReplace) = 0;
     virtual void HostOpenL(TInt aPageType, const CUiItem* aItem) = 0;   // detail / settings / search
     virtual void HostRefresh() = 0;          // rebuild the page on top (rows changed)
+    virtual void HostFlush() {}              // draw what is pending now (a tap answers before slow work)
     virtual void HostBack() = 0;
     virtual void HostExit() = 0;
     virtual TInt HostPageType() = 0;         // TUiPageType of the page on top

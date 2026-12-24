@@ -73,6 +73,7 @@ private:
     static TInt PrefillCb(TAny* aPtr);
     void StartPrefill();
     void BeginDevSound();
+    TBool ReinitDevSound();                 // drop the DevSound, make a new one (what a fresh open does)
     TInt PrefillTarget() const;
     void EnsureTmp(TInt aFrames);
     void QReserve(TInt aSamples);
@@ -130,6 +131,10 @@ private:
     yt::OmtpFix iOmtp;
     CIdle* iPrefill;
     TBool iPlayPending;                     // PlayInitL waits for the first decoded data
+    TBool iReinit;                          // a new DevSound is initialising (resume / seek); PlayInitL waits for it
+    TBool iDsStarted;                       // this DevSound has run PlayInitL once (reusing it after Stop() hangs on the 808)
+    TBool iAwaitFirst;                      // log the first BufferToBeFilled after PlayInitL
+    TUint iBeginTick;
     TBool iSkipping;                        // seek skip still running (sliced)
     unsigned long long iSkipBefore, iSkipTarget;
 };

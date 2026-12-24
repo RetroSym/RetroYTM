@@ -178,6 +178,7 @@ TRect CUiView::ContentRect() const
 
 void CUiView::PushL(CUiPage* aPage)
     {
+    TUiPerf perf("push page", aPage->Type());
     CleanupStack::PushL(aPage);
     iStack.AppendL(aPage);
     CleanupStack::Pop(aPage);
@@ -191,6 +192,7 @@ void CUiView::PushL(CUiPage* aPage)
 
 void CUiView::Back()
     {
+    TUiPerf perf("back");
     if (iEqMode != EEqClosed)
         {
         OpenEq(iEqMode == EEqFull && iEqFromSheet ? EEqSheet : EEqClosed);
@@ -233,6 +235,7 @@ void CUiView::SetTab(TInt aTab)
 void CUiView::OpenPlayer(TBool aOpen)
     {
     if (aOpen == iPlayerOpen) return;
+    TUiPerf perf(aOpen ? "player open" : "player close");
     if (aOpen)
         {
         TopPage()->Deactivated();
@@ -322,6 +325,8 @@ void CUiView::ShowBenchL()
 void CUiView::DoAction(const TUiAction& a)
     {
     HB_STAGE("action");
+    iPerfTapUs = UiNowUs();
+    iPerfAct = a.iType;
     // the model does menus, library / settings rows and chips itself
     if (a.iType != EActBack && a.iType != EActTab && iModel.UiAction(a.iType, a.iArg, a.iItem))
         {
@@ -453,6 +458,7 @@ void CUiView::HostListL(const TDesC& aTitle, const TDesC& aEmpty, RPointerArray<
         if (top->Type() == EPageList && top->Key() == aKey && aKey != 0)
             {
             top->ResetItems();
+            if (aTitle.Length()) TRAP_IGNORE(top->SetTitleL(aTitle));
             while (aItems.Count())
                 {
                 top->AdoptItemL(aItems[0]);
@@ -499,6 +505,23 @@ void CUiView::HostOpenL(TInt aPageType, const CUiItem* aItem)
         }
     PushL(p);
     Redraw();
+    }
+
+// draws the pending frame at once: a page opened by a tap shows (header, "Loading...") before its rows are built
+void CUiView::HostFlush()
+    {
+    if (!iDirty || iPlayerOpen) return;
+    iDirty = EFalse;
+    TInt64 t0 = UiNowUs();
+    Render();
+    DrawNow();
+    gHbFrames++;
+    if (iPerfTapUs)
+        {
+        UiLog(_L("perf: tap act %d -> frame drawn %d ms (render+draw %d ms, page shown before its rows)"), iPerfAct,
+              (TInt)((UiNowUs() - iPerfTapUs) / 1000), (TInt)((UiNowUs() - t0) / 1000));
+        iPerfTapUs = 0;
+        }
     }
 
 void CUiView::HostRefresh()
@@ -1183,6 +1206,12 @@ void CUiView::Frame()
         HB_STAGE("frame drawnow");
         DrawNow();
         gHbFrames++;
+        if (iPerfTapUs)
+            {
+            UiLog(_L("perf: tap act %d -> frame drawn %d ms (render+draw %d ms)"), iPerfAct,
+                  (TInt)((UiNowUs() - iPerfTapUs) / 1000), (TInt)((UiNowUs() - t0) / 1000));
+            iPerfTapUs = 0;
+            }
         if (!iFirstDrawn) { iFirstDrawn = ETrue; UiLog(_L("boot: first draw done")); }
         renderUs = UiNowUs() - t0;
         }

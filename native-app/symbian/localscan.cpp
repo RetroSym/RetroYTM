@@ -119,6 +119,7 @@ TInt CLocalScan::LoadIndex()
     f.Read(p);
     f.Close();
     iSongs.ResetAndDestroy();
+    iGen++;
     TInt pos = 0;
     TBool oldIndex = EFalse;
     while (pos < p.Length()) {
@@ -142,7 +143,7 @@ TInt CLocalScan::LoadIndex()
         if (!s->iPath || !s->iTitle || !s->iArtist || !s->iAlbum || iSongs.Append(s) != KErrNone) delete s;
     }
     delete h;
-    if (oldIndex) { iSongs.ResetAndDestroy(); return KErrNotFound; }
+    if (oldIndex) { iSongs.ResetAndDestroy(); iGen++; return KErrNotFound; }
     return KErrNone;
 }
 
@@ -158,6 +159,7 @@ void CLocalScan::StartL(const RPointerArray<HBufC>& aDirs)
     Cancel();
     // the previous list is the cache for this scan
     iOld.ResetAndDestroy();
+    iGen++;
     for (TInt i = 0; i < iSongs.Count(); i++) iOld.Append(iSongs[i]);
     iSongs.Reset();
     iTodo.ResetAndDestroy();
@@ -184,6 +186,7 @@ void CLocalScan::Cancel()
     iTodo.ResetAndDestroy();
     // an interrupted scan leaves the partial list; the old entries are kept in it only if rescanned
     iOld.ResetAndDestroy();
+    iGen++;
 }
 
 TInt CLocalScan::IdleCb(TAny* aPtr) { return ((CLocalScan*)aPtr)->Step(); }
@@ -315,6 +318,7 @@ void CLocalScan::Finish(TInt aErr)
     iTodo.ResetAndDestroy();
     iSeen.ResetAndDestroy();
     iOld.ResetAndDestroy();
+    iGen++;
     SortSongs();
     SaveIndex();
     LogF("local scan: %d songs", iSongs.Count());

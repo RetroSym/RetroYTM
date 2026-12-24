@@ -21,6 +21,36 @@ Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: 
       Log: "local: languages grouped, N songs in M ms" (about 3000 songs: well under a second).
 - [ ] Hi-Res artist and album rows now open their songs (the prefix check was off by one before).
 
+### 0.2.35 Speed (check the log for "perf:" lines; they show ms, only the ones of 2 ms or more are written)
+- What changed: the artist / album / folder / language groups and the hi-res counts are built once per scan and kept
+  (names point into the songs: no heap cell per song; before, every Library rebuild and every hub open did an
+  AllocL per song, several times). Local song lists are built straight from the scan result (no 1.6 KB TQItem copy
+  and no temporary strings per song). Opening On this phone / Hi-Res / a list of its songs now shows the page with its
+  title and "Loading..." in the first frame and builds the rows right after, so a tap answers at once.
+  New log lines: "perf: page build", "perf: push page", "perf: back", "perf: player open / close", "perf: OpenListL",
+  "perf: RowsL", "perf: LocalHubL", "perf: local groups", "perf: tap act N -> frame drawn M ms".
+- Not done: the per-scan cache of finished list items (a second copy of up to 3000 items, about 1 MB, and it would
+  need dropping when Romanize changes); building straight from the scan result removes most of that cost without it.
+- Measured on the PC: nothing: this code only runs on a Symbian phone. Numbers have to come from the phone log.
+- [ ] 808 with about 1000+ songs: Library > On this phone, All songs, Artists, Albums, Hi-Res Audio: the page title shows
+      at once, the rows follow. Compare the "perf: tap act ... frame drawn" and "perf: OpenListL" lines (before: the
+      same taps waited for the whole build).
+- [ ] Library page opens and comes back (Back) without a pause; "perf: RowsL" for the Library is under a few ms.
+- [ ] Back during "Loading..." leaves the page cleanly (no empty page left behind).
+- [ ] After a rescan (Settings > Music folders > Rescan) the lists and counts are right again (not stale).
+- [ ] Now Playing opens, closes and the first frame after the tap: see "perf: player open".
+
+### 0.2.35 Hi-res seek / pause fix (own PCM player, FLAC and MP3)
+- Cause could not be pinned without the phone, so Pause then Play and a seek while playing now do what a fresh open does:
+  the old DevSound is dropped, a new one is made and initialised, the position is restored (decoder and file stay open),
+  then PlayInitL. A late PlayError(KErrCancel) from our own Stop() no longer ends the song.
+  Log lines "pcm: pause / resume / seek / PlayInitL / first BufferToBeFilled / PlayError / positioned at ... by seek table or REWIND".
+- [ ] Hi-res FLAC (24-bit) and MP3 on the own player: drag the seek bar a few times, early and late in the song:
+      it keeps playing from the right place each time, never stuck.
+- [ ] Pause then Play a few times (also after a seek, and after the song has played a while): resumes where it stopped.
+- [ ] The log shows "pcm: first BufferToBeFilled N ms after PlayInitL" after every resume and seek, and
+      no "PlayError" other than at the end of the song. If a long seek logs "REWIND (long skip)", note how long it took to start.
+
 ## 0.2.2: hang fix, offline
 - [ ] Log has `hb: <frames> <net> <decodes> <stage> idle N thumbs fetching M` every second (every 30 s in the
       background). Open a long playlist, scroll a bit, wait: `idle` drops back to 0, no `wd: UI thread stuck`.
