@@ -29,8 +29,9 @@ struct AudioFormat {
     int index;              // the provider's own index for this offer (file, variant), -1 = none
     bool lossyLook;         // lossless container, but the analyser found a lossy file's band limit
     bool upsampled;         // the analyser found nothing above the original rate's band: not Hi-Res
+    unsigned long long bytes;   // file size from the provider's listing, 0 = unknown
     AudioFormat() : codec(CodecUnknown), bits(0), rate(0), channels(0), kbps(0), verified(false), index(-1),
-                    lossyLook(false), upsampled(false) {}
+                    lossyLook(false), upsampled(false), bytes(0) {}
 };
 
 const char* CodecName(int aCodec);          // "FLAC", "AAC", ...

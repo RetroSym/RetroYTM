@@ -16,6 +16,7 @@
 #include "volkeys.h"
 #include "soundfx.h"
 #include "pcm_audio.h"
+#include "hires_io.h"
 
 enum TPlayerState { EPlayIdle = 0, EPlayLoading, EPlayPlaying, EPlayPaused, EPlayError };
 enum TDownloadState { EDlsNone = 0, EDlsQueued, EDlsLoading, EDlsDone, EDlsPartial, EDlsError };
@@ -44,7 +45,8 @@ class CPlayer : public CBase,
                 public MPcmAudioObserver,
                 public MResolveObserver,
                 public MSegmentObserver,
-                public MVolKeyObserver
+                public MVolKeyObserver,
+                public MHiResObserver
 {
 public:
     // aDataDir: app folder on the card, e.g. "E:\\RetroYTM\\" (cache\ under it, history.txt, downloads.txt).
@@ -72,6 +74,21 @@ public:
     TPlayerState State() const { return iState; }
     const TDesC& Message() const { return iMessage; }
     TInt LoudnessCb();                                    // 1/100 dB or KNoLoudness
+
+    // ---- Hi-Res Streaming Mode (Online Mode > Hi-Res). aHr is not owned.
+    void SetHiRes(IHiResSource* aHr) { iHr = aHr; }
+    // aTier 0 Highest / 1 Medium / 2 Low. aAsk: when a song has no Hi-Res, wait for the user
+    // (Play = standard stream) instead of switching to the standard stream at once.
+    void SetHiResMode(TBool aOn, TInt aTier, TBool aAsk);
+    TBool HiResMode() const { return iHrOn; }
+    TBool HiResActive() const { return iHrActive; }      // the current song comes from a Hi-Res source
+    const THiResStatus* HiResStatus() const { return (iHrActive && iHr) ? &iHr->Status() : NULL; }
+    TBool HiResOffer() const { return iHrOffer; }        // no Hi-Res: waiting for "Play standard"
+    const TDesC& HiResNote() const { return iHrNote; }   // why the current song plays standard
+    void PlayStandardNow();                              // the standard YouTube Music stream for this song
+    void RetryHiRes();                                   // look again for this song (from the start)
+    TBool HiResStarved() const { return iPcm && iPcm->Starved(); }
+    TInt StreamKbps();                                   // standard stream: average bitrate so far, 0 = unknown
 
     // ---- queue
     const CQueue& Queue() const { return *iQ; }
@@ -133,6 +150,11 @@ private:
     // volume keys
     virtual void VolumeKey(TInt aDir);
     virtual void MediaKey(TInt aCmd);
+    // Hi-Res engine callbacks
+    virtual void HiResEvent(TInt aTag, TInt aEvent);
+    void HiResUnavailable();
+    void HiResToStandard(TInt aPosMs);
+    TInt KnownDurMs();
 
     static TInt TickCb(TAny* aPtr);
     void Tick();
@@ -198,5 +220,12 @@ private:
     RQItemArray iDlq;
     RQItemArray iDownloads;
     RArray<TBuf<24> > iRefetched;
+    // Hi-Res
+    IHiResSource* iHr;
+    TBool iHrOn, iHrAsk, iHrActive, iHrOffer;
+    TInt iHrTier, iHrTag;
+    TBuf<24> iHrStdId;       // this song plays the standard stream (Hi-Res missing or the user's pick)
+    TBuf<200> iHrNote;
+    TFileName iHrPath;
 };
 #endif

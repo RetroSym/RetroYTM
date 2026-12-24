@@ -375,6 +375,14 @@ void CUiPlayer::RenderStaticL()
         TBool liked = it && m.Liked(*it);
         p.Icon(liked ? EIcThumbUpOn : EIcThumbUp, px1 + iView.U(22), py + iView.U(20), iView.U(20), KUiFg);
         p.Icon(EIcThumbDown, px2 - iView.U(22), py + iView.U(20), iView.U(20), KUiFg);
+        // what is really playing: "FLAC · 24-bit / 96 kHz · Internet Archive" (accent = verified Hi-Res)
+        {
+        TBuf<96> q;
+        TBool hr = EFalse;
+        if (m.PlayQuality(q, hr) && q.Length())
+            p.TextFit(iView.U(24), y + iView.U(50), q, hr ? KUiAcc : UiBlend(Grad(y + iView.U(54)), KUiFg, 600),
+                      iView.U(11), w - iView.U(48));
+        }
         iSeekY = y + iView.U(70);
         // controls
         iCtrlY = iSeekY + iView.U(62);
@@ -474,6 +482,13 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
         _LIT(KSrc, "Lyrics from LRCLIB");
         p.TextCentre(ax + a / 2, vy + iView.U(18), KSrc, UiBlend(Grad(vy + iView.U(24)), KUiFg, 600), iView.U(11));
         }
+    {
+    TBuf<96> q;
+    TBool hr = EFalse;
+    TInt qy = vy + iView.U(ListTab() == ENowLyrics ? 34 : 18);
+    if (qy + iView.U(14) < iView.H() && m.PlayQuality(q, hr) && q.Length())
+        p.TextFit(ax, qy, q, hr ? KUiAcc : UiBlend(Grad(qy + iView.U(6)), KUiFg, 600), iView.U(11), a);
+    }
     // title and artist, top right (the menu button is at the far right)
     TInt rx = iSeekX1;
     TInt tw = w - iView.U(eq ? 104 : 56) - rx;

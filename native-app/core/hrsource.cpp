@@ -289,6 +289,7 @@ bool ArchiveProvider::ParseDetail(const TrackRef& aRef, const Candidate& aHit, c
         unsigned long long bytes = 0;
         for (size_t k = 0; k < size.size() && size[k] >= '0' && size[k] <= '9'; k++)
             bytes = bytes * 10 + (unsigned)(size[k] - '0');
+        af.bytes = bytes;
         if (bytes && c.durMs) af.kbps = (unsigned)(bytes * 8ULL / c.durMs);
         if (!server.empty() && !dir.empty())
             c.streamRef = "https://" + server + PathEncode(dir) + "/" + PathEncode(name);

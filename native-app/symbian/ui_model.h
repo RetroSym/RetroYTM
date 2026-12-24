@@ -188,6 +188,9 @@ public:
     virtual void Bulk(TInt /*aOp*/, const RPointerArray<CUiItem>& /*aItems*/) {}
     // the equaliser: EFalse = this model has none (the screens stay hidden)
     virtual TBool Eq(TUiEq& /*aOut*/) { return EFalse; }
+    // Now Playing: one line about what is really playing ("FLAC · 24-bit / 96 kHz · Internet Archive").
+    // aHiRes: the stream is verified Hi-Res (drawn in the accent colour). EFalse: no line.
+    virtual TBool PlayQuality(TDes& /*aLine*/, TBool& /*aHiRes*/) { return EFalse; }
     virtual void SetEq(TInt /*aWhat*/, TInt /*aArg*/, TInt /*aValue*/) {}
     };
 

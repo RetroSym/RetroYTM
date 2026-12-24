@@ -84,7 +84,8 @@ CPcmAudio::CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs)
       iConfigured(EFalse), iEof(ETrue), iDecodeErr(KErrNone), iVolStep(5),
       iSavedMs(0), iBaseOutFrame(0), iSentOutFrames(0), iPlayTick(0),
       iNotifyKind(EPcmNotifyNone), iNotifyErr(KErrNone),
-      iPrefill(NULL), iPlayPending(EFalse), iSkipping(EFalse), iSkipBefore(0), iSkipTarget(0)
+      iPrefill(NULL), iPlayPending(EFalse), iSkipping(EFalse), iSkipBefore(0), iSkipTarget(0),
+      iGate(NULL), iStarved(EFalse), iSilentFrames(0)
 {
     CActiveScheduler::Add(this);
 }
@@ -186,6 +187,8 @@ void CPcmAudio::Open(const TDesC& aPath)
     iSavedMs = 0;
     iBaseOutFrame = 0;
     iSentOutFrames = 0;
+    iSilentFrames = 0;
+    iStarved = EFalse;
     iQHead = iQCount = 0;
     iEof = EFalse;
     iDecodeErr = KErrNone;
@@ -353,6 +356,7 @@ TBool CPcmAudio::PrefillStep()
         if (iState != EPcmPlaying) return EFalse;
     }
     if (iEof) return EFalse;
+    if (GateClosed()) return EFalse;     // streaming: DataArrived() starts us again
     if (!iPlayPending && iQCount >= PrefillTarget()) return EFalse;
     // while the finger is on the screen or it is scrolling, one decoded frame (7-30 ms) would
     // stall a drawn frame: coast on the queued audio and let BufferToBeFilled restart us later
@@ -402,6 +406,7 @@ TInt CPcmAudio::PositionMs() const
         TUint dt = User::NTickCount() - iPlayTick;
         unsigned long long extra = (unsigned long long)dt * (unsigned long long)iOutRate / 1000ULL;
         if (extra > (unsigned long long)iSentOutFrames) extra = (unsigned long long)iSentOutFrames;
+        extra = extra > (unsigned long long)iSilentFrames ? extra - (unsigned long long)iSilentFrames : 0;
         unsigned long long frame = (unsigned long long)iBaseOutFrame + extra;
         TInt ms = (TInt)(frame * 1000ULL / (unsigned long long)iOutRate);
         if (iDurationMs > 0 && ms > iDurationMs) ms = iDurationMs;
@@ -419,6 +424,8 @@ void CPcmAudio::RestartAtMs(TInt aMs)
     iSavedMs = aMs;
     iBaseOutFrame = (TInt)((target * (unsigned long long)iOutRate) / (unsigned long long)iSrcRate);
     iSentOutFrames = 0;
+    iSilentFrames = 0;
+    iStarved = EFalse;
     iSkipping = EFalse;
     iQHead = iQCount = 0;
     iEof = EFalse;
@@ -566,9 +573,21 @@ TBool CPcmAudio::SkipStep()
     return ETrue;
 }
 
+TBool CPcmAudio::GateClosed()
+{
+    if (!iGate) return EFalse;
+    return iGate->PcmCanRead((TInt64)iInput.Tell()) ? EFalse : ETrue;
+}
+
+void CPcmAudio::DataArrived()
+{
+    if (iState == EPcmPlaying && !iEof) StartPrefill();
+}
+
 TBool CPcmAudio::StepDecode()
 {
     if (iEof) return EFalse;
+    if (GateClosed()) return EFalse;
     if (iSkipping) return SkipStep();
     TUint t0 = User::NTickCount();
     int n = DecDecode(iDecodeBuf);
@@ -611,7 +630,7 @@ void CPcmAudio::BufferToBeFilled(CMMFBuffer* aBuffer)
     if (wantFrames <= 0) wantFrames = 1;
     TInt gotFrames = 0;
     while (gotFrames < wantFrames) {
-        while (iQCount == 0 && !iEof) StepDecode();
+        while (iQCount == 0 && !iEof && !GateClosed()) StepDecode();
         if (iQCount == 0) break;
         TInt avail = iQCount / iChannels;
         TInt take = wantFrames - gotFrames;
@@ -621,6 +640,19 @@ void CPcmAudio::BufferToBeFilled(CMMFBuffer* aBuffer)
                iQ + iQHead, (size_t)samples * sizeof(short));
         ConsumeQ(samples);
         gotFrames += take;
+    }
+    if (iGate && !iEof && gotFrames < wantFrames && iQCount == 0) {
+        // streaming and the next bytes are not in yet: keep DevSound running on silence (an
+        // underflow would end the song); the position does not move on during the gap
+        TInt fill = wantFrames - gotFrames;
+        memset((TUint8*)data.Ptr() + (size_t)gotFrames * frameBytes, 0, (size_t)fill * frameBytes);
+        if (!iStarved) LogF("pcm starved at %d ms: waiting for the stream", PositionMs());
+        iStarved = ETrue;
+        iSilentFrames += fill;
+        gotFrames = wantFrames;
+    } else if (iStarved && gotFrames > 0) {
+        iStarved = EFalse;
+        LogLine("pcm stream data back");
     }
     if (iChannels == 2) iOmtp.Process((short*)data.Ptr(), gotFrames, gOmtpFix != 0);
     TInt totalBytes = gotFrames * frameBytes;

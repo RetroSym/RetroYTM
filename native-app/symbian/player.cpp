@@ -94,7 +94,8 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
       iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
-      iDl(NULL), iPre(NULL), iBg(NULL)
+      iDl(NULL), iPre(NULL), iBg(NULL),
+      iHr(NULL), iHrOn(EFalse), iHrAsk(EFalse), iHrActive(EFalse), iHrOffer(EFalse), iHrTier(0), iHrTag(0)
 {
 }
 
@@ -113,6 +114,8 @@ void CPlayer::ConstructL(const TDesC& aDataDir)
     iDataDir.Copy(aDataDir);
     if (iDataDir.Length() == 0 || iDataDir[iDataDir.Length() - 1] != '\\') iDataDir.Append('\\');
     iFs.MkDirAll(iDataDir);
+    iHrPath.Copy(iDataDir);
+    iHrPath.Append(_L("cache\\hires_stream.hrs"));
     LogLine("boot: player queue");
     iQ = CQueue::NewL();
     TFileName p(iDataDir);
@@ -142,6 +145,7 @@ CPlayer::~CPlayer()
 {
     delete iTimer;
     CloseAudio();
+    if (iHr && iHrActive) iHr->Stop();
     delete iDead;
     delete iPcmDead;
     delete iFx;
@@ -393,6 +397,9 @@ void CPlayer::Prev()
 void CPlayer::Stop()
 {
     CloseAudio();
+    if (iHr && iHrActive) iHr->Stop();
+    iHrActive = EFalse;
+    iHrOffer = EFalse;
     iWantPlay = EFalse;
     iPosMs = 0;
     SetState(EPlayIdle);
@@ -425,6 +432,7 @@ void CPlayer::Pause()
 
 void CPlayer::Resume()
 {
+    if (iHrOffer) { PlayStandardNow(); return; }
     if (iState != EPlayPaused) return;
     iWantPlay = ETrue;
     if (iPcm && iPcmReady) {
@@ -489,16 +497,28 @@ TInt CPlayer::AvailableMs()
 {
     const TQItem* c = iQ->Current();
     if (!c) return 0;
+    if (iHrActive && iHr) return iHr->AvailableMs(KnownDurMs());
     if (CurDl()) return iDl->SecondsMs();
     if (IsLocal(*c)) return iLocalDurMs;
     TCacheEntry* e = iCache->Find(c->iId);
     return e ? e->iSecsMs : 0;
 }
 
+// song length without falling back on AvailableMs (used by the Hi-Res branch of AvailableMs)
+TInt CPlayer::KnownDurMs()
+{
+    const TQItem* c = iQ->Current();
+    if (!c) return 0;
+    if (iHr && iHr->DurationMs() > 0) return iHr->DurationMs();
+    if (iAudioDurMs > 0) return iAudioDurMs;
+    return c->iDurSecs * 1000;
+}
+
 TInt CPlayer::DurationMs()
 {
     const TQItem* c = iQ->Current();
     if (!c) return 0;
+    if (iHrActive && iHr) return KnownDurMs();
     if (CurDl()) {
         if (iDl->iDurMs) return iDl->iDurMs;
         if (iDl->iTotalMs) return iDl->iTotalMs;
@@ -512,6 +532,7 @@ TInt CPlayer::DurationMs()
 
 TInt CPlayer::BufferPercent()
 {
+    if (iHrActive && iHr) return iHr->BufferPercent();
     if (!iDl || iDl->iState == EDlDone || iDl->iState == EDlError) return -1;
     return iDl->PercentDone();
 }
@@ -588,6 +609,24 @@ void CPlayer::StartL(TInt aIndex)
     iLocalDurMs = 0;
     TQItem item = iQ->At(aIndex);
     TRAPD(he, iHistory->AddL(item));
+    if (iHr && iHrActive) iHr->Stop();     // the last song's temporary Hi-Res buffer goes
+    iHrActive = EFalse;
+    iHrOffer = EFalse;
+    iHrNote.Zero();
+    if (item.iId != iHrStdId) iHrStdId.Zero();
+    if (iHrOn && iHr && !IsLocal(item) && iHrStdId.Length() == 0) {
+        // Hi-Res: same song from a lossless source, streamed into a temporary file
+        DropPrefetch();
+        iDl = NULL;
+        iHrActive = ETrue;
+        iHrTag = iNextTag++;
+        SetState(EPlayLoading);
+        iHr->Start(item, iHrPath, iHrTier, iHrTag, *this);
+        WantMore();
+        iObs.PlayerTrackChanged(aIndex, item);
+        Changed();
+        return;
+    }
     if (iPre && iPre->iItem.iId == item.iId) {
         iDl = iPre; iPre = NULL; iDl->iPri = 0;
     } else if (iBg && iBg->iItem.iId == item.iId) {
@@ -611,6 +650,12 @@ void CPlayer::MaybeOpen()
 {
     const TQItem* c = iQ->Current();
     if (!c || !iWantPlay || iState == EPlayPlaying || iOpening) return;
+    if (iHrActive) {
+        if (!iHr || iHrOffer || iHr->Status().iStage == EHrFailed || !iHr->CanStart()) return;
+        if (iPcm) return;                  // already open (paused / seeking): the PCM backend goes on
+        OpenAudio(iHrPath, 0);
+        return;
+    }
     TFileName path;
     SongPathFor(*c, path);
     TInt secs = 0;
@@ -659,6 +704,7 @@ void CPlayer::OpenAudio(const TDesC& aPath, TInt aSecsMs)
             return;
         }
         iPcmReady = EFalse;
+        if (iHrActive && iHr && aPath.CompareF(iHrPath) == 0) iPcm->SetStreamGate(iHr->Gate());
         iPcm->Open(aPath);
         return;
     }
@@ -878,8 +924,8 @@ void CPlayer::Tick()
             }
             iObs.PlayerPosition(iPosMs, DurationMs(), AvailableMs());
             // stuck-playback watchdog: position frozen for 3 s while "playing" (seen on Bluetooth sinks)
-            if (iPosMs != iStallPos) {
-                iStallPos = iPosMs; iStallTicks = 0; iStallStage = 0;
+            if (iPosMs != iStallPos || (iPcm && iPcm->Starved())) {
+                iStallPos = iPosMs; iStallTicks = 0; iStallStage = 0;   // a network gap is not a stuck sink
             } else if (++iStallTicks >= 6 && iPosMs + 1500 < DurationMs()) {
                 iStallTicks = 0;
                 if (iStallStage == 0) {
@@ -1260,4 +1306,116 @@ void CPlayer::Export(const TQItem& aItem)
     e->iFile.Copy(dest);
     TRAP_IGNORE(iCache->SaveL());    // Export() is not an L function: no leave may escape into a callback
     iFs.Delete(src);
+}
+
+// ------------------------------------------------------------------ Hi-Res Streaming Mode
+void CPlayer::SetHiResMode(TBool aOn, TInt aTier, TBool aAsk)
+{
+    if (aTier < 0 || aTier > 2) aTier = 0;
+    TBool was = iHrOn;
+    iHrOn = aOn;
+    iHrTier = aTier;
+    iHrAsk = aAsk;
+    LogF("player hi-res mode %d tier %d ask %d", (TInt)aOn, aTier, (TInt)aAsk);
+    if (was && !aOn && iHrActive) {
+        // switched off during a Hi-Res song: carry on with the standard stream from here
+        TInt pos = PositionMs();
+        iHrNote.Copy(_L("Hi-Res Mode is off: standard stream."));
+        HiResToStandard(pos);
+    }
+}
+
+void CPlayer::HiResEvent(TInt aTag, TInt aEvent)
+{
+    if (!iHrActive || aTag != iHrTag) return;
+    switch (aEvent) {
+    case EHrEvData:
+        if (iPcm) iPcm->DataArrived();
+        else if (iState == EPlayLoading) MaybeOpen();
+        break;
+    case EHrEvFailed:
+        HiResUnavailable();
+        return;                            // HiResUnavailable notifies
+    default:
+        break;
+    }
+    Changed();
+}
+
+void CPlayer::HiResUnavailable()
+{
+    const TQItem* c = iQ->Current();
+    if (!c || !iHr) return;
+    iHrNote.Copy(iHr->Status().iWhy.Left(iHrNote.MaxLength()));
+    TBool playing = iPcm && iPcmReady;
+    LogF("player hi-res unavailable (playing %d, ask %d)", (TInt)playing, (TInt)iHrAsk);
+    if (playing) {
+        // the Hi-Res stream stopped mid-song: carry on with the standard stream from here
+        HiResToStandard(iPcm->PositionMs());
+        return;
+    }
+    if (iHrAsk) {
+        // never play another recording or quality silently: wait for the user's Play
+        CloseAudio();
+        iWantPlay = EFalse;
+        iHrOffer = ETrue;
+        iMessage.Copy(_L("No Hi-Res for this song. Play for the standard stream."));
+        SetState(EPlayPaused);
+        Changed();
+        return;
+    }
+    HiResToStandard(0);
+}
+
+void CPlayer::HiResToStandard(TInt aPosMs)
+{
+    const TQItem* c = iQ->Current();
+    if (!c) return;
+    TQItem item = *c;
+    CloseAudio();
+    if (iHr) iHr->Stop();
+    iHrActive = EFalse;
+    iHrOffer = EFalse;
+    iHrStdId = item.iId;
+    iPosMs = aPosMs > 0 ? aPosMs : 0;
+    iWantPlay = ETrue;
+    iMessage.Zero();
+    if (CachedItem(item)) {
+        iDl = NULL;
+    } else {
+        DeleteDl(iDl);
+        iDl = StartDownload(item, 0);
+    }
+    SetState(EPlayLoading);
+    MaybeOpen();
+    Changed();
+}
+
+void CPlayer::PlayStandardNow()
+{
+    if (!iQ->Current()) return;
+    if (iHrNote.Length() == 0) iHrNote.Copy(_L("Standard stream (your pick)."));
+    HiResToStandard(iHrActive ? PositionMs() : 0);
+}
+
+void CPlayer::RetryHiRes()
+{
+    if (!iQ->Current() || !iHrOn) return;
+    iHrStdId.Zero();
+    iFails = 0;
+    TRAPD(e, StartL(iQ->Index()));
+    if (e != KErrNone) SetError(e, _L("out of memory"));
+}
+
+TInt CPlayer::StreamKbps()
+{
+    const TQItem* c = iQ->Current();
+    if (!c || IsLocal(*c) || iHrActive) return 0;
+    TInt ms = AvailableMs();
+    if (ms < 5000) return 0;
+    TFileName path;
+    SongPathFor(*c, path);
+    TEntry e;
+    if (iFs.Entry(path, e) != KErrNone || e.iSize <= 0) return 0;
+    return (TInt)(((TInt64)e.iSize * 8) / ms);
 }

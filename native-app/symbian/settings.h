@@ -40,6 +40,10 @@ public:
     TInt iSortOther;
     TBuf8<128> iEq;                    // equaliser and sound effects (core/eq.h EqFormat text)
     TInt iRotation;                    // screen rotation: -1 device default, 0 auto, 1 portrait, 2 landscape
+    // Online Mode > Hi-Res Streaming (see HIRES-STREAMING.md)
+    TBool iHiRes;                      // off = Standard Streaming (YouTube Music's own stream)
+    TInt iHiResTier;                   // 0 Highest (24/192), 1 Medium (24/96), 2 Low (24/48): preferences
+    TBool iHiResAsk;                   // no Hi-Res for a song: ask (EFalse = play the standard stream)
     const TDesC& Dir() const { return iDir; }
     void SetMusicDirsDefault();
     void AddMusicDirL(const TDesC& aDir);

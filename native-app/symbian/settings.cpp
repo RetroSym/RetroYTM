@@ -58,6 +58,7 @@ CSettings* CSettings::NewL(RFs& aFs, const TDesC& aDir)
     s->iRomanize = EFalse; s->iHighQuality = ETrue; s->iOmtpFix = EFalse; s->iSleepMin = 0; s->iIap = 0; s->iSessionAt = 0;
     s->iStartOn = 0; s->iLastOffline = EFalse; s->iResumeMs = 0;
     s->iSortLiked = 0; s->iSortOther = 0; s->iRotation = -1;
+    s->iHiRes = EFalse; s->iHiResTier = 0; s->iHiResAsk = EFalse;
     s->LoadL();
     if (s->iMusicDirs.Count() == 0) s->SetMusicDirsDefault();
     CleanupStack::Pop();
@@ -121,6 +122,9 @@ void CSettings::LoadL()
         else if (KeyIs(k, "romanize")) iRomanize = n != 0;
         else if (KeyIs(k, "hq")) iHighQuality = n != 0;
         else if (KeyIs(k, "omtp")) iOmtpFix = n != 0;
+        else if (KeyIs(k, "hires")) iHiRes = n != 0;
+        else if (KeyIs(k, "hires_tier")) iHiResTier = Max(0, Min(2, n));
+        else if (KeyIs(k, "hires_ask")) iHiResAsk = n != 0;
         else if (KeyIs(k, "sleep")) iSleepMin = Max(0, n);
         else if (KeyIs(k, "iap")) iIap = Max(0, n);
         else if (KeyIs(k, "session_at")) iSessionAt = n;
@@ -164,6 +168,7 @@ void CSettings::SaveL()
     PUTN("sleep", iSleepMin); PUTN("iap", iIap); PUTN("session_at", iSessionAt);
     PUTN("start_on", iStartOn); PUTN("last_offline", iLastOffline ? 1 : 0); PUTN("resume_ms", iResumeMs);
     PUTN("sort_liked", iSortLiked); PUTN("sort_other", iSortOther); PUTN("rotation", iRotation);
+    PUTN("hires", iHiRes ? 1 : 0); PUTN("hires_tier", iHiResTier); PUTN("hires_ask", iHiResAsk ? 1 : 0);
     #undef PUTN
     yt::Str u = tc::ToUtf8(iDownloadDir);
     // room for every line up to the resume id (ReAllocL can also shrink the buffer, so one call)

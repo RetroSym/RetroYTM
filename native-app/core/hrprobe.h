@@ -27,8 +27,9 @@ struct ProbeInfo {
     unsigned long long audioOffset;     // first audio frame (FLAC)
     bool hasSeekTable;
     unsigned durMs;                     // from totalSamples / rate
+    unsigned maxFrameBytes;             // FLAC STREAMINFO max frame size, 0 = unknown
     ProbeInfo() : codec(CodecUnknown), bits(0), rate(0), channels(0), totalSamples(0), audioOffset(0),
-                  hasSeekTable(false), durMs(0) {}
+                  hasSeekTable(false), durMs(0), maxFrameBytes(0) {}
 };
 
 // aNeed: when ProbeNeedMore, the byte count the probe needs at least (0 = unknown, ask for more).

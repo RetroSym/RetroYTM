@@ -12,6 +12,7 @@
 #include "ui_model.h"
 #include "service.h"
 #include "player.h"
+#include "hires.h"
 
 class CUiThumbs;
 
@@ -61,6 +62,7 @@ public:
     void Bulk(TInt aOp, const RPointerArray<CUiItem>& aItems);
     TBool Eq(TUiEq& aOut);
     void SetEq(TInt aWhat, TInt aArg, TInt aValue);
+    TBool PlayQuality(TDes& aLine, TBool& aHiRes);
 
     // ---- MUiThumbSource
     void FetchThumb(const TDesC8& aUrl);
@@ -132,6 +134,9 @@ private:
     void Dislike(const CUiItem& aItem);
     void ItemMenuL(const CUiItem& aItem);
     void SongInfoL(const CUiItem& aItem);
+    void AudioQualityL();                // Now Playing > ... > Audio quality
+    void HiResSourcesL();                // Settings > Hi-Res sources
+    void ApplyHiRes();
     void QueueMenuL(TInt aIndex);
     void PlayerMenuL();
     void AppMenuL();
@@ -165,6 +170,8 @@ private:
     RFs& iFs;
     CService* iSvc;
     CPlayer* iPlayer;
+    CHiResEngine* iHr;                   // Hi-Res Streaming Mode (NULL if it could not start)
+    TBuf<96> iQualLine;                  // last Now Playing quality line (redraw when it changes)
     MUiModelObserver* iObs;
     MUiHost* iHost;
     CUiThumbs* iUiThumbs;

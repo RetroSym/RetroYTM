@@ -34,6 +34,7 @@ static int ProbeFlacAt(const unsigned char* d, size_t n, size_t aStart, ProbeInf
             if (pos + 4 + 34 > n) { if (aNeed) *aNeed = pos + 4 + 34; return ProbeNeedMore; }
             const unsigned char* s = d + pos + 4;
             o.codec = CodecFlac;
+            o.maxFrameBytes = Be24(s + 7);
             o.rate = ((unsigned)s[10] << 12) | ((unsigned)s[11] << 4) | (s[12] >> 4);
             o.channels = ((s[12] >> 1) & 7) + 1;
             o.bits = (((s[12] & 1) << 4) | (s[13] >> 4)) + 1;

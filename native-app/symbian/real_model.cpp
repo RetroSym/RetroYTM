@@ -35,7 +35,8 @@ enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp,
+    ESkHiRes, ESkHiResTier, ESkHiResAsk, ESkHiResSources
     };
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
@@ -43,6 +44,7 @@ _LIT(KTechSep, " \x2022 ");
 
 static void ResetShelves(TAny* aPtr) { static_cast<RPointerArray<CUiShelf>*>(aPtr)->ResetAndDestroy(); }
 static void ResetItems(TAny* aPtr) { static_cast<RPointerArray<CUiItem>*>(aPtr)->ResetAndDestroy(); }
+static void ResetHBufArray(TAny* aPtr) { static_cast<RPointerArray<HBufC>*>(aPtr)->ResetAndDestroy(); }
 
 static const char* FilterKey(TInt aFilter)
     {
@@ -94,6 +96,10 @@ void CRealModel::ConstructL()
     if (iSvc->HasLocal()) iSvc->Local().SetObserver(this);
     LogLine("boot: model player");
     iPlayer = CPlayer::NewL(*this, iFs, iSvc->DataDir(), &iSvc->Streams(), &iSvc->Segments());
+    LogLine("boot: model hi-res engine");
+    TRAPD(hre, iHr = CHiResEngine::NewL(iSvc->Hub(), iFs, iSvc->DataDir(), _L8(RYTMN_VERSION)));
+    if (hre != KErrNone) { LogF("boot: hi-res engine failed %d", hre); iHr = NULL; }
+    iPlayer->SetHiRes(iHr);
     LogLine("boot: model callbacks");
     iDefer = new (ELeave) CAsyncCallBack(TCallBack(DeferCb, this), CActive::EPriorityStandard);
     iThumbCb = new (ELeave) CAsyncCallBack(TCallBack(ThumbCb, this), CActive::EPriorityLow);
@@ -114,6 +120,7 @@ CRealModel::~CRealModel()
     if (iPlayer && iSvc) SaveResume();
     if (iPlayer) iPlayer->Stop();
     delete iPlayer;
+    delete iHr;                          // uses the service's net hub: before the service
     delete iSvc;
     delete iDefer;
     delete iThumbCb;
@@ -142,6 +149,7 @@ void CRealModel::StartL()
     iPlayer->SetRepeat(st.iRepeat);
     if (st.iShuffle) TRAP_IGNORE(iPlayer->SetShuffleL(ETrue));
     iPlayer->SetAutoplay(st.iAutoplay);
+    ApplyHiRes();
     {
     yt::EqConfig eq;
     yt::EqDefaults(eq);
@@ -1034,6 +1042,12 @@ void CRealModel::PlayerTrackChanged(TInt /*aIndex*/, const TQItem& /*aItem*/)
 void CRealModel::PlayerChanged()
     {
     SyncPlayer(EFalse);
+    {
+    TBuf<96> q;
+    TBool hr = EFalse;
+    if (!PlayQuality(q, hr)) q.Zero();
+    if (q != iQualLine) { iQualLine = q; Notify(EChgPlayer); }
+    }
     if (iFg && iPlayer->State() == EPlayLoading) Notify(EChgPosition);   // buffering %
     }
 
@@ -1848,8 +1862,22 @@ void CRealModel::PlayerMenuL()
         o->AppendL(_L("Song info"));
         }
     TInt infoIdx = cur ? o->Count() - 1 : -1;
+    // Hi-Res: what is really playing, and the way back to / from the standard stream
+    TInt qualIdx = -1, stdIdx = -1, retryIdx = -1;
+    if (cur && !yt::IsLocalId(tc::Str8(*cur->iId)))
+        {
+        qualIdx = o->Count();
+        o->AppendL(_L("Audio quality"));
+        if (iPlayer->HiResActive() || iPlayer->HiResOffer())
+            { stdIdx = o->Count(); o->AppendL(_L("Play the standard stream")); }
+        else if (st.iHiRes && iHr)
+            { retryIdx = o->Count(); o->AppendL(_L("Try Hi-Res for this song")); }
+        }
     TInt i = Choose(_L("Player"), *o);
     if (cur && i == infoIdx) { TRAPD(err, SongInfoL(*cur)); if (err != KErrNone) LogF("song info: %d", err); CleanupStack::PopAndDestroy(2); return; }
+    if (i >= 0 && i == qualIdx) { TRAPD(err, AudioQualityL()); if (err != KErrNone) LogF("audio quality: %d", err); CleanupStack::PopAndDestroy(2); return; }
+    if (i >= 0 && i == stdIdx) { iPlayer->PlayStandardNow(); Toast(_L("Standard stream")); CleanupStack::PopAndDestroy(2); return; }
+    if (i >= 0 && i == retryIdx) { iPlayer->RetryHiRes(); Toast(_L("Looking for Hi-Res...")); CleanupStack::PopAndDestroy(2); return; }
     switch (i)
         {
     case 0: SleepMenuL(); break;
@@ -2533,6 +2561,19 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     SleepSub(sub);
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
+    TITLE(_L("Online streaming"));
+    ROW(ESkHiRes, _L("Hi-Res Mode"), st.iHiRes ? _L("On: lossless from licensed sources when they have the song")
+                                               : _L("Off: Standard Streaming (YouTube Music)"), EIcNote);
+    if (st.iHiRes)
+        {
+        if (st.iHiResTier == 1) sub.Copy(_L("Medium: prefers FLAC 24-bit / 96 kHz"));
+        else if (st.iHiResTier == 2) sub.Copy(_L("Low: prefers FLAC 24-bit / 48 kHz"));
+        else sub.Copy(_L("Highest: prefers FLAC 24-bit / 192 kHz"));
+        ROW(ESkHiResTier, _L("Hi-Res quality"), sub, EIcGear);
+        ROW(ESkHiResAsk, _L("When a song has no Hi-Res"), st.iHiResAsk ? _L("Ask before the standard stream")
+                                                                       : _L("Play the standard stream"), EIcGear);
+        ROW(ESkHiResSources, _L("Hi-Res sources"), _L("What each source can do, and what it needs"), EIcExploreO);
+        }
     TITLE(_L("Display"));
     {
     TInt rot = st.iRotation >= 0 && st.iRotation <= 2 ? st.iRotation : YtmRotationDefault();
@@ -2786,6 +2827,37 @@ void CRealModel::SettingL(TInt aArg)
     case ESkAutoplay: SetSetting(ESetAutoplay, !st.iAutoplay); break;
     case ESkSleep: SleepMenuL(); break;
     case ESkOmtp: SetSetting(ESetOmtpFix, !st.iOmtpFix); break;
+    case ESkHiRes:
+        st.iHiRes = !st.iHiRes;
+        st.Save();
+        ApplyHiRes();
+        Toast(st.iHiRes ? _L("Hi-Res Mode on: from the next song") : _L("Hi-Res Mode off: Standard Streaming"));
+        if (iHost) iHost->HostRefresh();
+        break;
+    case ESkHiResTier:
+        {
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(3);
+        CleanupStack::PushL(o);
+        o->AppendL(_L("Highest (24-bit / 192 kHz)"));
+        o->AppendL(_L("Medium (24-bit / 96 kHz)"));
+        o->AppendL(_L("Low (24-bit / 48 kHz)"));
+        TInt k = Choose(_L("Hi-Res quality"), *o);
+        CleanupStack::PopAndDestroy(o);
+        if (k < 0) break;
+        st.iHiResTier = k;
+        st.Save();
+        ApplyHiRes();
+        Toast(_L("A preference: songs play in the best real quality the source has"));
+        if (iHost) iHost->HostRefresh();
+        break;
+        }
+    case ESkHiResAsk:
+        st.iHiResAsk = !st.iHiResAsk;
+        st.Save();
+        ApplyHiRes();
+        if (iHost) iHost->HostRefresh();
+        break;
+    case ESkHiResSources: HiResSourcesL(); break;
     case ESkRomanize:
         SetSetting(ESetRomanize, !st.iRomanize);
         Toast(st.iRomanize ? _L("Romanised titles on") : _L("Romanised titles off"));
@@ -2997,4 +3069,125 @@ HBufC8* CRealModel::Id3HeaderL(const TDesC& aTitle, const TDesC& aArtist, const 
     {
     yt::Str h = yt::Id3v23Header(tc::ToUtf8(aTitle), tc::ToUtf8(aArtist), tc::ToUtf8(aAlbum));
     return tc::Ptr8(h).AllocL();
+    }
+
+// ------------------------------------------------------------------ Hi-Res Streaming Mode
+void CRealModel::ApplyHiRes()
+    {
+    CSettings& st = iSvc->Settings();
+    iPlayer->SetHiResMode(st.iHiRes && iHr != NULL, st.iHiResTier, st.iHiResAsk);
+    }
+
+TBool CRealModel::PlayQuality(TDes& aLine, TBool& aHiRes)
+    {
+    aLine.Zero();
+    aHiRes = EFalse;
+    if (!iCurrent || !iCurrent->iId) return EFalse;
+    if (yt::IsLocalId(tc::Str8(*iCurrent->iId))) return EFalse;   // the phone's own files: Song info has them
+    const THiResStatus* hs = iPlayer->HiResStatus();
+    if (hs)
+        {
+        switch (hs->iStage)
+            {
+        case EHrFinding: aLine.Copy(_L("Hi-Res: looking for a lossless match...")); return ETrue;
+        case EHrChecking: aLine.Copy(_L("Hi-Res: checking the stream...")); return ETrue;
+        case EHrFailed: aLine.Copy(_L("No Hi-Res for this song")); return ETrue;
+        default: break;
+            }
+        aLine.Copy(hs->iFormat.Left(aLine.MaxLength()));
+        if (iPlayer->HiResStarved() || hs->iStage == EHrStalled)
+            { if (aLine.Length() + 24 < aLine.MaxLength()) aLine.Append(_L(" \x00B7 waiting for the network")); }
+        else if (hs->iStage == EHrBuffering)
+            { if (aLine.Length() + 14 < aLine.MaxLength()) aLine.Append(_L(" \x00B7 buffering")); }
+        else if (aLine.Length() + hs->iSource.Length() + 4 < aLine.MaxLength())
+            { aLine.Append(_L(" \x00B7 ")); aLine.Append(hs->iSource); }
+        aHiRes = hs->iHiRes;
+        return ETrue;
+        }
+    if (iPlayer->HiResOffer()) { aLine.Copy(_L("No Hi-Res for this song: Play for the standard stream")); return ETrue; }
+    // the standard YouTube Music stream (AAC in HLS segments)
+    TInt kbps = iPlayer->StreamKbps();
+    if (kbps > 0) aLine.Format(_L("AAC \x00B7 %d kbps \x00B7 YouTube Music"), kbps);
+    else aLine.Copy(_L("AAC \x00B7 YouTube Music"));
+    if (iPlayer->HiResMode() && iPlayer->HiResNote().Length() && aLine.Length() + 14 < aLine.MaxLength())
+        aLine.Append(_L(" (no Hi-Res)"));
+    return ETrue;
+    }
+
+void CRealModel::AudioQualityL()
+    {
+    HBufC* msg = HBufC::NewLC(1600);
+    TPtr out = msg->Des();
+    const THiResStatus* hs = iPlayer->HiResStatus();
+    TBuf<64> v;
+    if (hs && hs->iStage != EHrFinding && hs->iStage != EHrChecking && hs->iStage != EHrFailed)
+        {
+        InfoLine(out, _L("Mode: "), _L("Hi-Res Streaming"));
+        InfoLine(out, _L("Source: "), hs->iSource);
+        InfoLine(out, _L("Format: "), hs->iFormat);
+        if (hs->iBits > 0) { v.Format(_L("%d-bit"), hs->iBits); InfoLine(out, _L("Bit depth: "), v); }
+        if (hs->iRate > 0)
+            {
+            TInt khz = hs->iRate / 1000, frac = (hs->iRate / 100) % 10;
+            if (frac) v.Format(_L("%d.%d kHz"), khz, frac); else v.Format(_L("%d kHz"), khz);
+            InfoLine(out, _L("Sample rate: "), v);
+            }
+        if (hs->iKbps > 0) { v.Format(_L("%d kbps (average)"), hs->iKbps); InfoLine(out, _L("Bitrate: "), v); }
+        InfoLine(out, _L("Lossless: "), hs->iLossless ? (hs->iVerified ? _L("Yes (read from the stream's own header)")
+                                                                       : _L("As listed by the source, not checked yet"))
+                                                      : _L("No"));
+        InfoLine(out, _L("Hi-Res: "), hs->iHiRes ? _L("Yes") : _L("No"));
+        InfoLine(out, _L("Check of the audio: "), hs->iAnalysed ? (hs->iNote.Length() ? TPtrC(hs->iNote) : TPtrC(_L("no signs of upsampling, padding or a lossy source")))
+                                                               : TPtrC(_L("running on the first seconds")));
+        if (hs->iOutput.Length()) InfoLine(out, _L("Output: "), hs->iOutput);
+        InfoLine(out, _L("Your preference: "), hs->iWanted);
+        InfoLine(out, _L("Note: "), _L("The 808 plays 16-bit PCM at up to 48 kHz. Higher rates and 24-bit are resampled and dithered on the phone."));
+        }
+    else if (hs)
+        {
+        InfoLine(out, _L("Mode: "), _L("Hi-Res Streaming"));
+        InfoLine(out, _L("Status: "), hs->iStage == EHrFailed ? TPtrC(hs->iWhy) : TPtrC(_L("Looking for a lossless match")));
+        }
+    else
+        {
+        InfoLine(out, _L("Mode: "), iPlayer->HiResMode() ? _L("Standard (Hi-Res not used for this song)") : _L("Standard Streaming"));
+        InfoLine(out, _L("Source: "), _L("YouTube Music"));
+        InfoLine(out, _L("Codec: "), _L("AAC (lossy)"));
+        TInt kbps = iPlayer->StreamKbps();
+        if (kbps > 0) { v.Format(_L("~%d kbps (average so far)"), kbps); InfoLine(out, _L("Bitrate: "), v); }
+        InfoLine(out, _L("Lossless: "), _L("No"));
+        if (iPlayer->HiResNote().Length()) InfoLine(out, _L("Why not Hi-Res: "), iPlayer->HiResNote());
+        }
+    CAknMessageQueryDialog* dlg = CAknMessageQueryDialog::NewL(*msg);
+    dlg->PrepareLC(R_AVKON_MESSAGE_QUERY_DIALOG);
+    if (dlg->QueryHeading()) dlg->QueryHeading()->SetTextL(_L("Audio quality"));
+    dlg->RunLD();
+    CleanupStack::PopAndDestroy(msg);
+    }
+
+void CRealModel::HiResSourcesL()
+    {
+    HBufC* msg = HBufC::NewLC(2400);
+    TPtr out = msg->Des();
+    if (!iHr) { out.Copy(_L("The Hi-Res engine did not start (see the log).")); }
+    else
+        {
+        RPointerArray<HBufC> lines;
+        CleanupStack::PushL(TCleanupItem(ResetHBufArray, &lines));
+        iHr->ProviderLines(lines);
+        for (TInt i = 0; i < lines.Count(); i++)
+            {
+            if (out.Length() + lines[i]->Length() + 2 >= out.MaxLength()) break;
+            out.Append(*lines[i]);
+            out.Append(_L("\n\n"));
+            }
+        CleanupStack::PopAndDestroy();   // lines
+        if (out.Length() + 120 < out.MaxLength())
+            out.Append(_L("Keys go in E:\\Data\\RetroYTMN\\hires_keys.txt. Songs are matched by ISRC (MusicBrainz), title, artist, album and length."));
+        }
+    CAknMessageQueryDialog* dlg = CAknMessageQueryDialog::NewL(*msg);
+    dlg->PrepareLC(R_AVKON_MESSAGE_QUERY_DIALOG);
+    if (dlg->QueryHeading()) dlg->QueryHeading()->SetTextL(_L("Hi-Res sources"));
+    dlg->RunLD();
+    CleanupStack::PopAndDestroy(msg);
     }

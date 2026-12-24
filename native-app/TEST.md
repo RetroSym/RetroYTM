@@ -103,3 +103,28 @@ Units follow the shorter screen side: on the E6 one unit is 4/3 px (the 808 port
 - [ ] 808: default stays portrait and looks exactly like 0.2.15; with Screen rotation = Landscape or Auto
       (turned sideways, 640x360) the same landscape layouts appear.
 
+## Hi-Res Streaming Mode (branch hires-streaming)
+See HIRES-STREAMING.md. Log lines start with `hires:`.
+- [ ] Settings > Online streaming > Hi-Res Mode: On. Toast "Hi-Res Mode on: from the next song". The quality and
+      "When a song has no Hi-Res" rows and "Hi-Res sources" appear. Off again: rows go, the song in play goes on
+      as the standard stream from where it was.
+- [ ] Hi-Res sources: Internet Archive works, TIDAL catalogue only (asks for developer keys), Qobuz not built.
+- [ ] A chart song (e.g. Skyfall, Adele): Now Playing shows "Hi-Res: looking for a lossless match...", then
+      "AAC · N kbps · YouTube Music (no Hi-Res)" and plays the standard stream. Log: `hires: musicbrainz: ...`,
+      `hires: Internet Archive: N hits` (no accepted match), `hires: failed: Hi-Res is not available ...`.
+- [ ] Same with "When a song has no Hi-Res: Ask": the player stops at "No Hi-Res for this song: Play for the
+      standard stream"; Play starts the standard stream; nothing else plays by itself.
+- [ ] An openly licensed song that exists on archive.org in FLAC (search YouTube Music for the artist of an
+      archive.org netlabel / live recording): line "FLAC · 24-bit / 48 kHz · Internet Archive" (accent colour),
+      playback starts within ~10 s on Wi-Fi, keeps playing while the file comes in (log: `pcm out 48000 Hz,
+      resample 1`), seek inside the downloaded part works, the seek bar's grey part grows.
+- [ ] Player ... > Audio quality: source, format, bit depth, sample rate, bitrate, "Lossless: Yes (read from
+      the stream's own header)", Hi-Res yes / no, the analysis line after ~10 s, "Output: Plays as 16-bit / 48 kHz
+      on this phone".
+- [ ] Wi-Fi off for 20 s during a Hi-Res song: "· waiting for the network", the position stops (no skip to the
+      next song, no "stalled" reopen in the log), Wi-Fi on: it carries on from the same place.
+- [ ] Next song / Back: `E:\Data\RetroYTMN\cache\hires_stream.hrs` is gone or replaced (temporary only);
+      it never shows in the Music player or Gallery.
+- [ ] Highest / Medium / Low: on a source with several files the log `hires: streaming ...` names the file the
+      preference picked; the label always shows the real format.
+- [ ] Standard Streaming (Hi-Res Mode off): nothing changes from 0.2.33 (Now Playing shows "AAC · N kbps · YouTube Music").

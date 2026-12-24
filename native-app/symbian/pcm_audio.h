@@ -18,6 +18,14 @@ void PcmSetOmtpFix(TBool aOn);
 TBool PcmOmtpOn();
 void PcmUiActive();     // the UI calls this on every touch and drawn frame: decode-ahead then waits
 
+// Hi-Res streaming: the file grows while it plays. The gate says whether the decoder may read at
+// a byte position yet (enough of the file is in). NULL gate = a complete local file.
+class MPcmStreamGate
+{
+public:
+    virtual TBool PcmCanRead(TInt64 aPos) = 0;
+};
+
 class MPcmAudioObserver
 {
 public:
@@ -42,6 +50,13 @@ public:
     TInt PositionMs() const;
     TInt DurationMs() const { return iDurationMs; }
     TInt MaxVolume() const;
+    // growing file (Hi-Res streaming): set before Open; DataArrived when more bytes are in
+    void SetStreamGate(MPcmStreamGate* aGate) { iGate = aGate; }
+    void DataArrived();
+    TBool Starved() const { return iStarved; }   // the queue ran dry waiting for the network
+    TInt SrcBits() const { return iSrcBits; }
+    TInt SrcRate() const { return iSrcRate; }
+    TInt OutRate() const { return iOutRate; }
 
 private:
     CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs);
@@ -78,6 +93,7 @@ private:
     void QReserve(TInt aSamples);
     void QAppend(const short* aSrc, TInt aCount);
     void ConsumeQ(TInt aSamples);
+    TBool GateClosed();                     // streaming: the next bytes are not in yet
 
     MPcmAudioObserver& iObs;
     RFs& iFs;
@@ -132,5 +148,9 @@ private:
     TBool iPlayPending;                     // PlayInitL waits for the first decoded data
     TBool iSkipping;                        // seek skip still running (sliced)
     unsigned long long iSkipBefore, iSkipTarget;
+    // Hi-Res streaming
+    MPcmStreamGate* iGate;
+    TBool iStarved;
+    TInt iSilentFrames;                     // silence sent to DevSound while starved (not played audio)
 };
 #endif

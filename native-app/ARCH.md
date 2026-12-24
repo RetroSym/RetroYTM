@@ -19,6 +19,8 @@ Use only: plain C++98, own small containers. No Python anywhere in this app.
     net.h/.cpp      async HTTPS over the RetroTLS core on a worker thread (agent net)
     player.h/.cpp   MMF playback, queue, cache, RemCon volume keys (agent player)
     ui*.h/.cpp, app*.h/.cpp  Avkon shell + UI engine + screens (agent ui)
+    hr*.h/.cpp      Hi-Res Streaming Mode core: match, quality, probe, stream plan, sources
+                    (see HIRES-STREAMING.md); symbian/hires.* runs it on the phone
 - tests/   host tests per module (tests/test_<module>.cpp, run via tests/run.sh, g++ -std=gnu++98 -Wall)
     test_gfx runs the real painter (symbian/ui_gfx.cpp) on tests/symbian_mock (a tiny stand-in
     for the Symbian bitmap and gc), so drawing changes can be checked without the SDK
