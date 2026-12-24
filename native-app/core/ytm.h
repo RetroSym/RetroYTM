@@ -81,6 +81,7 @@ struct Session {
     Str visitor;              // visitorData from music.youtube.com ("" until fetched)
     Str version;              // WEB_REMIX client version override ("" = built-in)
     Str cookie;               // signed-in cookie header (never log it); "" = signed out
+    Str gl, hl;               // region and language sent in every request ("" = US / en)
     long now;                         // unix seconds for SAPISIDHASH; 0 = time(0)
     Session() : now(0) {}
 };
@@ -99,7 +100,13 @@ Str ThumbUrl(const Json& thumbs, int size);          // best square URL of ~size
 Str UrlEncode(const Str& utf8);              // RFC3986 unreserved kept
 
 // ---- requests
-Request SessionRequest();                                     // GET music.youtube.com (visitor id page)
+Request SessionRequest(const Str& gl = Str());                  // GET music.youtube.com (visitor id page)
+
+// Settings > Region: the countries the app offers, and the phone's dialling code -> index.
+struct Region { const char* name; const char* gl; const char* hl; int dial; };
+int RegionCount();
+const Region& RegionAt(int i);                   // 0 .. RegionCount()-1
+int RegionFromDial(int dialCode);                // index, or -1 (unknown country)
 void ParseSession(const Str& html, Str& visitor, Str& version);
 Request SearchRequest(const Session& s, const Str& query, const char* filter = "songs");
                                      // filter: songs videos albums artists playlists ("" = none)

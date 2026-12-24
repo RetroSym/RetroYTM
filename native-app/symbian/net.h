@@ -59,6 +59,7 @@ public:
     // ETrue while the network could not be started (no IAP, start failed); then every request
     // fails at once with RTLS_E_NET (-14) and a new start is tried at most every 60 s.
     TBool Offline() const;
+    TBool Stuck() const;                 // the phone's network service refuses connections: restart the phone
     void SetOfflineMode(TBool aOn);      // user setting: never start a connection (requests fail at once)
     void RetryNow();                     // forget the back-off (user tapped Retry)
     TInt Pending() const;                // requests queued / running / waiting for delivery

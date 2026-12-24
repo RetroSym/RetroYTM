@@ -82,6 +82,11 @@ void CUiView::SetUnit()
     {
     iUnit = Min(iSize.iWidth, iSize.iHeight);
     if (iUnit <= 0) iUnit = 360;
+    // Settings > Display > Size. A small screen (240 px short side) takes at most Large: the
+    // layouts are sized to the short side, so a bigger unit would push fixed-width parts off it
+    TInt pct = gUiScalePct;
+    if (iUnit < 300 && pct > 115) pct = 115;
+    iUnit = iUnit * pct / 100;
     gUiUnitBase = iUnit;
     }
 
@@ -387,7 +392,10 @@ void CUiView::DoAction(const TUiAction& a)
     case EActDislike: iModel.Command(ECmdDislike, a.iItem, 0); break;
     case EActShuffle: iModel.Command(ECmdShuffle, NULL, 0); break;
     case EActRepeat: iModel.Command(ECmdRepeat, NULL, 0); break;
-    case EActVol: iModel.Command(ECmdVolume, NULL, a.iArg); break;
+    case EActVol:
+        if (a.iArg == 0) iPlayer->ShowVolume();     // tap on the small VOL label (hidden bar)
+        else iModel.Command(ECmdVolume, NULL, a.iArg);
+        break;
     case EActJump: iModel.Command(ECmdJump, NULL, a.iArg); break;
     case EActQMenu: iModel.Command(ECmdQueueMenu, NULL, a.iArg); break;
     case EActPlayerMenu: iModel.Command(ECmdPlayerMenu, iModel.Current(), 0); break;
@@ -509,6 +517,13 @@ void CUiView::HostOpenL(TInt aPageType, const CUiItem* aItem)
     }
 
 // draws the pending frame at once: a page opened by a tap shows (header, "Loading...") before its rows are built
+void CUiView::HostScaleChanged()
+    {
+    SetUnit();
+    Relayout();
+    Redraw();
+    }
+
 void CUiView::HostFlush()
     {
     if (!iDirty || iPlayerOpen) return;

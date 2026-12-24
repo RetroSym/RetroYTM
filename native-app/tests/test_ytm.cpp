@@ -140,6 +140,23 @@ int main() {
     CHECK_EQ(J(r.body).path("context.client.hl").str(), "en");
     r = SessionRequest();
     CHECK_EQ(r.headers.substr(0, 16), "Cookie: SOCS=CAI"); CHECK(r.body.empty());
+    CHECK_EQ(r.url, "https://music.youtube.com/");
+    CHECK_EQ(SessionRequest("GB").url, "https://music.youtube.com/?gl=GB");
+    // region: gl / hl from the session reach the browse and player requests
+    {
+        Session g = s; g.gl = "GB"; g.hl = "en-GB";
+        Request q = BrowseRequest(g, "FEmusic_home", "");
+        CHECK_EQ(J(q.body).path("context.client.gl").str(), "GB");
+        CHECK_EQ(J(q.body).path("context.client.hl").str(), "en-GB");
+        Client c; c.name = "IOS"; c.id = "5"; c.version = "1"; c.ua = "u";
+        q = PlayerRequest(g, c, "abc");
+        CHECK_EQ(J(q.body).path("context.client.gl").str(), "GB");
+        q = BrowseRequest(s, "FEmusic_home", "");
+        CHECK_EQ(J(q.body).path("context.client.gl").str(), "US");
+        CHECK_EQ(RegionFromDial(91) >= 0 ? std::string(RegionAt(RegionFromDial(91)).gl) : std::string("-"), "IN");
+        CHECK(RegionFromDial(99999) == -1);
+        CHECK(RegionCount() > 10);
+    }
     r = SuggestRequest(s, "ab");
     CHECK(Has(r.url, "music/get_search_suggestions"));
     CHECK_EQ(J(r.body).get("input").str(), "ab");

@@ -35,7 +35,7 @@ enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion
     };
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
@@ -143,6 +143,11 @@ void CRealModel::StartL()
     LogLine("boot: model start settings");
     CSettings& st = iSvc->Settings();
     if (st.iRotation >= 0) YtmApplyRotation(st.iRotation);   // the default was set at app start
+    if (st.iUiScale > 0 && iHost)
+        {
+        gUiScalePct = st.iUiScale == 1 ? 115 : 130;
+        iHost->HostScaleChanged();
+        }
     UiSetRomanize(st.iRomanize);
     PcmSetOmtpFix(st.iOmtpFix);
     iPlayer->SetVolume(st.iVolumeStep);
@@ -1265,6 +1270,7 @@ TInt CRealModel::Setting(TInt aKey)
         case ESetHighQuality: return st.iHighQuality;
         case ESetOmtpFix: return st.iOmtpFix;
         case ESetOfflineMode: return st.iOfflineMode;
+        case ESetVolBar: return st.iVolBar;
         case ESetSortLiked: return st.iSortLiked;
         case ESetSortOther: return st.iSortOther;
         default: return 0;
@@ -1296,6 +1302,9 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
     case ESetOfflineMode:
         st.iOfflineMode = aValue != 0;
         iSvc->Hub().Net().SetOfflineMode(st.iOfflineMode);
+        break;
+    case ESetVolBar:
+        st.iVolBar = aValue != 0 ? 1 : 0;
         break;
     case ESetSortLiked:
     case ESetSortOther:
@@ -2588,12 +2597,16 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
     TITLE(_L("Network"));
     ROW(ESkOffline, _L("Offline mode"), st.iOfflineMode ? _L("On: never connects; use Library > On this phone") : _L("Off: connects when needed"), EIcGear);
+    RegionSub(sub);
+    ROW(ESkRegion, _L("Region"), sub, EIcExploreO);
     TITLE(_L("Display"));
     {
     TInt rot = st.iRotation >= 0 && st.iRotation <= 2 ? st.iRotation : YtmRotationDefault();
     sub.Copy(rot == 1 ? _L("Portrait") : (rot == 2 ? _L("Landscape") : _L("Auto: follows the phone")));
     }
     ROW(ESkRotation, _L("Screen rotation"), sub, EIcGear);
+    ROW(ESkScale, _L("Size"), st.iUiScale == 1 ? _L("Large") : (st.iUiScale == 2 ? _L("Larger") : _L("Normal")), EIcGear);
+    ROW(ESkVolBar, _L("Volume bar"), st.iVolBar ? _L("When changing volume (tap VOL to show)") : _L("Always"), EIcGear);
     TITLE(_L("Text"));
     ROW(ESkRomanize, _L("Romanise titles"), st.iRomanize ? _L("On: Indic scripts in Latin letters") : _L("Off"), EIcNote);
     TITLE(_L("Music on this phone"));
@@ -2621,6 +2634,24 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     }
 
 // ------------------------------------------------------------------ settings
+void CRealModel::RegionSub(TDes& aOut)
+    {
+    CSettings& st = iSvc->Settings();
+    TInt idx = st.iRegion > 0 && st.iRegion <= yt::RegionCount() ? st.iRegion - 1 : -1;
+    aOut.Zero();
+    if (idx >= 0)
+        aOut.Copy(TPtrC8((const TUint8*)yt::RegionAt(idx).name));
+    else
+        {
+        TLocale loc;
+        TInt a = yt::RegionFromDial(loc.CountryCode());
+        aOut.Copy(_L("Auto: "));
+        if (a >= 0) { TBuf<40> t; t.Copy(TPtrC8((const TUint8*)yt::RegionAt(a).name)); aOut.Append(t); }
+        else aOut.Append(_L("unknown, using United States"));
+        }
+    aOut.Append(_L(". Changes what Home shows"));
+    }
+
 TBool CRealModel::PickFolderL(const TDesC& aTitle, const TDesC& aStart, TDes& aOut)
     {
     TFileName path(aStart);
@@ -2888,6 +2919,55 @@ void CRealModel::SettingL(TInt aArg)
         YtmApplyRotation(k);             // the view lays itself out again for the new size
         break;
         }
+    case ESkScale:
+        {
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(3);
+        CleanupStack::PushL(o);
+        o->AppendL(_L("Normal"));
+        o->AppendL(_L("Large"));
+        o->AppendL(_L("Larger"));
+        TInt k = Choose(_L("Size"), *o);
+        CleanupStack::PopAndDestroy(o);
+        if (k < 0) break;
+        st.iUiScale = k;
+        gUiScalePct = k == 1 ? 115 : (k == 2 ? 130 : 100);
+        st.Save();
+        if (iHost) iHost->HostScaleChanged();
+        break;
+        }
+    case ESkVolBar:
+        {
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(2);
+        CleanupStack::PushL(o);
+        o->AppendL(_L("Always"));
+        o->AppendL(_L("When changing volume"));
+        TInt k = Choose(_L("Volume bar"), *o);
+        CleanupStack::PopAndDestroy(o);
+        if (k < 0) break;
+        SetSetting(ESetVolBar, k);
+        break;
+        }
+    case ESkRegion:
+        {
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(yt::RegionCount() + 1);
+        CleanupStack::PushL(o);
+        o->AppendL(_L("Auto (phone locale)"));
+        for (TInt i = 0; i < yt::RegionCount(); i++)
+            {
+            TBuf<40> n;
+            n.Copy(TPtrC8((const TUint8*)yt::RegionAt(i).name));
+            o->AppendL(n);
+            }
+        TInt k = Choose(_L("Region"), *o);
+        CleanupStack::PopAndDestroy(o);
+        if (k < 0 || k == st.iRegion) break;
+        st.iRegion = k;
+        st.Save();
+        iSvc->Session().ApplyRegion(ETrue);      // new gl / hl, cached visitor and session dropped
+        ReloadRoots();
+        Toast(_L("Region changed: Home reloads"));
+        break;
+        }
     case ESkStartOn:
         st.iStartOn = st.iStartOn ? 0 : 1;
         st.Save();
@@ -2999,28 +3079,60 @@ TInt CRealModel::ThumbCb(TAny* aSelf)
 
 void CRealModel::ThumbPump()
     {
-    // CUiThumbs asks from inside its Get(): answer later, from here
+    // CUiThumbs asks from inside its Get(): answer later, from here. Cached answers are cheap and
+    // drain at once; cutting a cover out of a song (reads up to 1.5 MB) is done one per slice, so
+    // touches and redraws (higher priority than this callback) run in between.
     HB_STAGE("thumb pump");
     while (iThumbQ.Count())
         {
         HBufC8* u = iThumbQ[0];
         iThumbQ.Remove(0);
+        TBool slow = EFalse;
         TFileName path;
         if (!iSvc->HasThumbs()) { if (iUiThumbs) iUiThumbs->FileFailed(*u); }
         else if (u->Left(4) == _L8("loc:"))
             {
-            // a song on the phone: cut its embedded cover out of the file into the thumbnail cache,
-            // always overwriting any cached file left by an older version
             iSvc->Thumbs().FilePath(*u, path);              // fills path (hash.jpg) even if missing
             TBuf<24> id;
             id.Copy(*u);
             const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(id) : NULL;
-            if (s && s->iPath && CLocalScan::ExtractCover(iFs, *s->iPath, path) && iUiThumbs) iUiThumbs->FileReady(*u, path);
-            else if (iUiThumbs) iUiThumbs->FileFailed(*u);
+            if (!s || !s->iPath) { if (iUiThumbs) iUiThumbs->FileFailed(*u); }
+            else
+                {
+                // cache key: song path (inside the id) + the song's size and mtime. A cover cached
+                // after the song was last changed is reused; a "no cover" marker likewise
+                TFileName none(path);
+                none.Append(_L(".no"));
+                TTime songT(0), cacheT(0);
+                TBool songOk = iFs.Modified(*s->iPath, songT) == KErrNone;
+                TEntry ce;
+                if (songOk && iFs.Entry(path, ce) == KErrNone && ce.iSize > 0 && ce.iModified >= songT)
+                    { if (iUiThumbs) iUiThumbs->FileReady(*u, path); }
+                else if (songOk && iFs.Modified(none, cacheT) == KErrNone && cacheT >= songT)
+                    { if (iUiThumbs) iUiThumbs->FileFailed(*u); }
+                else
+                    {
+                    TUiPerf perf("cover extract");
+                    slow = ETrue;
+                    if (CLocalScan::ExtractCover(iFs, *s->iPath, path))
+                        { if (iUiThumbs) iUiThumbs->FileReady(*u, path); }
+                    else
+                        {
+                        RFile nf;
+                        if (nf.Replace(iFs, none, EFileWrite) == KErrNone) nf.Close();
+                        if (iUiThumbs) iUiThumbs->FileFailed(*u);
+                        }
+                    }
+                }
             }
         else if (iSvc->Thumbs().FilePath(*u, path)) { if (iUiThumbs) iUiThumbs->FileReady(*u, path); }
         else iSvc->Thumbs().Fetch(*u);
         delete u;
+        if (slow)
+            {
+            if (iThumbQ.Count() && !iThumbCb->IsActive()) iThumbCb->CallBack();
+            return;
+            }
         }
     }
 

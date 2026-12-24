@@ -63,6 +63,7 @@ public:
     // Calls aWaiter.SessionReady once there is a session; synchronously when it is already there.
     void Ensure(MSessionWaiter& aWaiter);
     void Reset();                              // forget visitorData (stale)
+    void ApplyRegion(TBool aDrop);             // Settings > Region -> gl / hl; aDrop: forget the cached visitor too
     void Forget(MSessionWaiter& aWaiter);      // drop a waiter (it is being deleted)
     void SetCookie(const yt::Str& aCookie) { iSession.cookie = aCookie; }
     static TInt UnixNow();

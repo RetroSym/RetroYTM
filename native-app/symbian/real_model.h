@@ -124,6 +124,7 @@ private:
     void ReloadRoots();
     void LoadHome();
     void ThumbPump();
+    void RegionSub(TDes& aOut);
     static TInt ThumbCb(TAny* aSelf);
     static TInt DeferCb(TAny* aSelf);
     void ScrobbleTick();

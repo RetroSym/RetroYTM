@@ -68,6 +68,7 @@ private:
 // layout unit base in pixels: the SHORTER screen side (set by the view). A unit is
 // 1/360 of it: 360x640 portrait = 1 px, 640x480 (Nokia E6) = 4/3 px. aW is not used.
 extern TInt gUiUnitBase;
+extern TInt gUiScalePct;      // Settings > Display > Size: 100 / 115 / 130
 
 namespace yt { class AaPath; }
 class CUiCanvas;

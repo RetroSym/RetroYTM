@@ -24,8 +24,9 @@ const TInt KPollUs = 100000;
 const TInt KDnsSecs = 40;
 const TInt KConnectSecs = 40;
 const TInt KIoSecs = 60;
+volatile TInt gNetStuck = 0;       // read by CService::ErrText
 const TInt KStartSecs = 20;        // RConnection::Start cap (worker thread)
-const TInt KOfflineBackoffSecs = 60; // after a failed start, fail fast for this long
+const TInt KOfflineBackoffSecs = 15; // after a failed start, fail fast for this long
 const TInt KWorkerStack = 0x10000;
 const TInt KWorkerHeapMin = 0x20000;
 const TInt KWorkerHeapMax = 0x600000;
@@ -68,6 +69,7 @@ struct TNetImpl {
     volatile TInt iIap;
     volatile TInt iMaxBody;
     volatile TInt iOffline;        // 1 = the last connection start failed
+    volatile TInt iStuck;          // 1 = RConnection::Open fails even on a new socket-server session (restart the phone)
     volatile TInt iRetryNow;       // UI asks: skip the back-off once
     volatile TInt iForceOffline;   // offline mode setting: never start a connection
     TInt iLastMs;
@@ -293,26 +295,69 @@ TInt CWorker::StartNet()
     TInt iap = PickIap(iJob->iIap, &how);
     if (iap <= 0) {
         // never RConnection::Start() without an IAP: that may show the access point prompt
-        LogLine("net: offline (no access point found), retry in 60 s");
+        LogLine("net: offline (no access point found), retry in 15 s");
         iFailTick = User::NTickCount();
         iFailErr = KErrNotFound;
         iM->iOffline = 1;
         return KErrNotFound;
     }
-    TInt err = iConn.Open(iSs);
-    if (err != KErrNone) { LogF("net: RConnection::Open failed %d", err); return err; }
-    iConnOpen = ETrue;
-    TRequestStatus st;
-    TCommDbConnPref pref;
-    LogF("net: starting connection, IAP %d (%s)", iap, how);
-    pref.SetIapId(iap);
-    pref.SetDialogPreference(ECommDbDialogPrefDoNotPrompt);
-    iConn.Start(pref, st);
-    err = Wait(st, KStartSecs, W_CONN);
+    TInt err = KErrNone;
+    // Start() sometimes fails at once (-4 seen on the 808 although Wi-Fi is up,
+    // after which every request sat in the 60 s back-off): try again, then
+    // attach to the connection that is already up, before giving up
+    for (TInt attempt = 0; attempt < 3; attempt++) {
+        err = iConn.Open(iSs);
+        if (err != KErrNone) {
+            // -4 seen on the 808 for every request until the phone was restarted: try a new
+            // socket-server session once before giving up
+            LogF("net: RConnection::Open failed %d", err);
+            iSs.Close();
+            TInt cerr = iSs.Connect();
+            if (cerr == KErrNone) err = iConn.Open(iSs);
+            else err = cerr;
+            if (err != KErrNone) {
+                LogF("net: RConnection::Open failed again %d (new session: %d); the phone's network service looks stuck", err, cerr);
+                iM->iStuck = 1; gNetStuck = 1;
+                iFailTick = User::NTickCount();
+                iFailErr = err;
+                iM->iOffline = 1;
+                return err;
+            }
+            LogLine("net: RConnection::Open worked on a new socket-server session");
+        }
+        iM->iStuck = 0; gNetStuck = 0;
+        iConnOpen = ETrue;
+        TRequestStatus st;
+        TCommDbConnPref pref;
+        LogF("net: starting connection, IAP %d (%s)%s", iap, how, attempt ? " again" : "");
+        pref.SetIapId(iap);
+        pref.SetDialogPreference(ECommDbDialogPrefDoNotPrompt);
+        iConn.Start(pref, st);
+        err = Wait(st, KStartSecs, W_CONN);
+        if (err == KErrNone || err == KErrCancel) break;
+        LogF("net: start attempt %d failed %d", attempt + 1, err);
+        StopNet();
+        if (attempt == 1) {
+            TUint cnt = 0;
+            if (iConn.Open(iSs) == KErrNone) {
+                if (iConn.EnumerateConnections(cnt) == KErrNone && cnt > 0) {
+                    TPckgBuf<TConnectionInfo> info;
+                    if (iConn.GetConnectionInfo(1, info) == KErrNone && iConn.Attach(info, RConnection::EAttachTypeNormal) == KErrNone) {
+                        iConnOpen = ETrue;
+                        LogLine("net: attached to the active connection");
+                        err = KErrNone;
+                        break;
+                    }
+                }
+                iConn.Close();
+            }
+        }
+        User::After(400000);
+    }
     if (err != KErrNone) {
         StopNet();
         if (err == KErrCancel) return err;     // preempted / cancelled: not an offline sign
-        LogF("net: offline (connection start failed %d, IAP %d), retry in 60 s", err, iap);
+        LogF("net: offline (connection start failed %d, IAP %d), retry in 15 s", err, iap);
         iFailTick = User::NTickCount();
         iFailErr = err;
         iM->iOffline = 1;
@@ -1039,6 +1084,7 @@ void CNet::SetMaxBody(TInt aBytes) { iImpl->iMaxBody = aBytes; }
 TInt CNet::LastMs() const { return iImpl->iLastMs; }
 TBool CNet::LastReused() const { return iImpl->iLastReused; }
 TBool CNet::Offline() const { return iImpl->iOffline != 0; }
+TBool CNet::Stuck() const { return iImpl->iStuck != 0; }
 void CNet::SetOfflineMode(TBool aOn) { iImpl->iForceOffline = aOn ? 1 : 0; if (aOn) iImpl->iOffline = 1; else iImpl->iRetryNow = 1; }
 void CNet::RetryNow() { iImpl->iRetryNow = 1; iImpl->iOffline = 0; }
 

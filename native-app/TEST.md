@@ -151,3 +151,25 @@ Units follow the shorter screen side: on the E6 one unit is 4/3 px (the 808 port
 - [ ] 808: default stays portrait and looks exactly like 0.2.15; with Screen rotation = Landscape or Auto
       (turned sideways, 640x360) the same landscape layouts appear.
 
+
+## 0.2.36 (tester fixes, local branch tester-603-fixes)
+Host tests cover only the request builders (region); everything else here needs the phone.
+- [ ] Online on the 808: log shows "net: connection up" at start. If Start fails the log shows
+      "net: start attempt N failed -4", then "starting connection ... again" or "attached to the active
+      connection", and the app still goes online (before: every request failed for 60 s). Back-off is now 15 s.
+- [ ] Local music scroll after a fresh start: no lag while covers load. Log: "perf: cover extract N ms" lines
+      (one per slice, only for songs without a cached cover). Second start: no "cover extract" lines for the same
+      songs (cache reused when newer than the song file; songs without a cover get a .no marker next to the cache).
+      Not done: pausing the extraction while a finger is down (it runs at low priority, one song per slice).
+- [ ] Settings > Display > Size: Normal / Large / Larger (x1.0 / 1.15 / 1.3), applies at once and after restart.
+      Look at 360x640, 640x360 (808 rotated), 240x320 and 320x240 (small screens take at most Large):
+      Home, a list, Now Playing, Settings, the bottom bar. Nothing cut off or overlapping.
+- [ ] Settings > Display > Volume bar: Always (as before) / When changing volume. Hidden: a small "VOL" label
+      where the bar was; a volume key or the label shows the bar for about 2 s, then it goes away. Check
+      portrait and landscape Now Playing; the +/- buttons work while it shows.
+- [ ] Settings > Network > Region: Auto (phone locale) or a country. Log: "region: gl XX hl yy (auto/chosen)".
+      After a change Home reloads. Whether YouTube then stops showing Bollywood shelves outside India is NOT
+      known: it may still follow the IP address. Check Home with Region = United Kingdom / United States.
+- [ ] Stuck network service (cannot be forced; only if it happens again): log "net: RConnection::Open failed -4",
+      then either "Open worked on a new socket-server session" (the retry helped) or "failed again ... looks stuck"
+      and Home says "Phone network service stuck. Restart the phone". Normal starts: no such lines.

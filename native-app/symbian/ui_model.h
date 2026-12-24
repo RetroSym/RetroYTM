@@ -85,7 +85,7 @@ enum TUiCommand
     ECmdShuffle, ECmdRepeat, ECmdVolume, ECmdItemMenu, ECmdQueueMenu, ECmdPlayerMenu
     };
 
-enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetOmtpFix, ESetOfflineMode, ESetCount };
+enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetOmtpFix, ESetOfflineMode, ESetVolBar, ESetCount };
 
 // MUiModel::Bulk operations (multi-select on track lists)
 enum TUiBulk { EBulkDownload = 1, EBulkQueue, EBulkPlaylist };
@@ -204,6 +204,7 @@ public:
                            TInt aKey, TBool aReplace) = 0;
     virtual void HostOpenL(TInt aPageType, const CUiItem* aItem) = 0;   // detail / settings / search
     virtual void HostRefresh() = 0;          // rebuild the page on top (rows changed)
+    virtual void HostScaleChanged() {}       // Settings > Display > Size changed: unit + layout again
     virtual void HostFlush() {}              // draw what is pending now (a tap answers before slow work)
     virtual void HostBack() = 0;
     virtual void HostExit() = 0;

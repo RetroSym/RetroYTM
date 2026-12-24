@@ -128,8 +128,33 @@ CYtSession* CYtSession::NewL(CNetHub& aHub, CSettings& aSettings)
         s->iSession.version = aSettings.iClientVersion;
         s->iAt = aSettings.iSessionAt;
     }
+    s->ApplyRegion(EFalse);
     CleanupStack::Pop();
     return s;
+}
+
+// Region: the chosen country, or (Auto) the phone's country from its dialling code, else US.
+// A new region drops the cached visitorData and session time: both belong to the old country.
+void CYtSession::ApplyRegion(TBool aDrop)
+{
+    TInt idx = iSet.iRegion > 0 ? iSet.iRegion - 1 : -1;
+    const char* how = "chosen";
+    if (idx < 0 || idx >= yt::RegionCount()) {
+        TLocale loc;
+        idx = yt::RegionFromDial(loc.CountryCode());
+        how = idx >= 0 ? "auto, phone locale" : "auto, unknown country";
+        if (idx < 0) idx = 0;
+    }
+    const yt::Region& r = yt::RegionAt(idx);
+    iSession.gl = r.gl;
+    iSession.hl = r.hl;
+    if (aDrop) {
+        Reset();
+        iSet.iVisitor.clear(); iSet.iClientVersion.clear(); iSet.iSessionAt = 0;
+        iSession.version.clear();
+        iSet.Save();
+    }
+    LogF("region: gl %s hl %s (%s)", r.gl, r.hl, how);
 }
 
 CYtSession::~CYtSession()
@@ -162,7 +187,7 @@ void CYtSession::Ensure(MSessionWaiter& aWaiter)
     iWaiters.Append(&aWaiter);
     if (iBusy) return;
     iBusy = ETrue;
-    yt::Request r = yt::SessionRequest();
+    yt::Request r = yt::SessionRequest(iSession.gl);
     TInt id = iHub.Send(*this, 1, r, KNetPrioUser);
     if (id <= 0) Finish(id < 0 ? id : KErrGeneral);
 }

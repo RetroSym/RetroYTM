@@ -65,6 +65,7 @@ public:
     void HostOpenL(TInt aPageType, const CUiItem* aItem);
     void HostRefresh();
     void HostFlush();
+    void HostScaleChanged();
     void HostBack();
     void HostExit();
     TInt HostPageType();

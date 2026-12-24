@@ -22,6 +22,8 @@ CUiPlayer* CUiPlayer::NewL(CUiView& aView)
 void CUiPlayer::ConstructL()
     {
     iTint = KUiTint;
+    iVolUntil = 0;
+    iVolSeen = -1;
     iStaticDirty = ETrue;
     iLyrAuto = ETrue;
     iCurLine = -1;
@@ -394,7 +396,12 @@ void CUiPlayer::RenderStaticL()
         if (rep != EUiRepeatOff) p.Circle(w - iView.U(46), cy + iView.U(17), iView.U(2), KUiAcc);
         // volume
         TInt vy = cy + iView.U(62);
-        if (vy + iView.U(14) < h - iView.U(52))
+        if (vy + iView.U(14) < h - iView.U(52) && !VolShown())
+            {
+            bgc = Grad(vy);
+            p.TextCentre(cx, vy - iView.U(7), _L("VOL"), UiBlend(bgc, KUiFg, 450), iView.U(11));
+            }
+        else if (vy + iView.U(14) < h - iView.U(52))
             {
             bgc = Grad(vy);
             p.Icon(EIcMinus, iView.U(40), vy, iView.U(16), off);
@@ -466,12 +473,17 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
     TInt vy = ay + a + iView.U(36);
     TUint32 vbg = Grad(vy);
     TUint32 off = UiBlend(vbg, KUiFg, 550);
-    p.Icon(EIcMinus, ax + iView.U(12), vy, iView.U(16), off);
-    p.Icon(EIcPlus, ax + a - iView.U(12), vy, iView.U(16), off);
-    TInt vx1 = ax + iView.U(32), vx2 = ax + a - iView.U(32);
-    TInt v = m.VolumePermille();
-    p.RRect(vx1, vy - iView.U(2), vx2, vy + iView.U(2), iView.U(2), UiBlend(vbg, KUiFg, 250));
-    p.Pill(vx1, vy - iView.U(2), vx1 + (vx2 - vx1) * v / 1000, vy + iView.U(2), UiBlend(vbg, KUiFg, 800));
+    if (!VolShown())
+        p.TextCentre(ax + a / 2, vy - iView.U(7), _L("VOL"), UiBlend(vbg, KUiFg, 450), iView.U(11));
+    else
+        {
+        p.Icon(EIcMinus, ax + iView.U(12), vy, iView.U(16), off);
+        p.Icon(EIcPlus, ax + a - iView.U(12), vy, iView.U(16), off);
+        TInt vx1 = ax + iView.U(32), vx2 = ax + a - iView.U(32);
+        TInt v = m.VolumePermille();
+        p.RRect(vx1, vy - iView.U(2), vx2, vy + iView.U(2), iView.U(2), UiBlend(vbg, KUiFg, 250));
+        p.Pill(vx1, vy - iView.U(2), vx1 + (vx2 - vx1) * v / 1000, vy + iView.U(2), UiBlend(vbg, KUiFg, 800));
+        }
     if (ListTab() == ENowLyrics)
         {
         _LIT(KSrc, "Lyrics from LRCLIB");
@@ -637,6 +649,7 @@ TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
         TInt vy = cy + iView.U(62);
         if (y >= vy - iView.U(20) && y < vy + iView.U(20))
             {
+            if (!VolShown()) { a.iType = EActVol; a.iArg = 0; a.iBox = TRect(iView.U(76), vy - iView.U(20), w - iView.U(76), vy + iView.U(20)); return x >= iView.U(76) && x < w - iView.U(76); }
             if (x < iView.U(76)) { a.iType = EActVol; a.iArg = -1; a.iBox = TRect(0, vy - iView.U(20), iView.U(76), vy + iView.U(20)); return ETrue; }
             if (x >= w - iView.U(76)) { a.iType = EActVol; a.iArg = 1; a.iBox = TRect(w - iView.U(76), vy - iView.U(20), w, vy + iView.U(20)); return ETrue; }
             }
@@ -709,9 +722,15 @@ TBool CUiPlayer::HitLand(const TPoint& aPt, TUiAction& a)
     TInt vy = iArtY + iArtA + iView.U(36);
     if (y >= vy - iView.U(20) && y < vy + iView.U(20))
         {
-        if (x < iArtX + iView.U(40))
+        if (!VolShown())
+            {
+            a.iType = EActVol; a.iArg = 0;
+            a.iBox = TRect(iArtX + iView.U(40), vy - iView.U(20), iArtX + iArtA - iView.U(40), vy + iView.U(20));
+            if (x >= iArtX + iView.U(40) && x < iArtX + iArtA - iView.U(40)) return ETrue;
+            }
+        else if (x < iArtX + iView.U(40))
             { a.iType = EActVol; a.iArg = -1; a.iBox = TRect(0, vy - iView.U(20), iArtX + iView.U(40), vy + iView.U(20)); return ETrue; }
-        if (x >= iArtX + iArtA - iView.U(40) && x < iListX)
+        if (VolShown() && x >= iArtX + iArtA - iView.U(40) && x < iListX)
             { a.iType = EActVol; a.iArg = 1; a.iBox = TRect(iArtX + iArtA - iView.U(40), vy - iView.U(20), iListX, vy + iView.U(20)); return ETrue; }
         }
     return HitList(aPt, a);
@@ -802,9 +821,32 @@ void CUiPlayer::PointerUp(const TPoint& aPt, TInt64 aT)
     iView.Redraw();
     }
 
+TBool CUiPlayer::VolShown() const
+    {
+    return iView.Model().Setting(ESetVolBar) == 0 || iVolUntil > 0;
+    }
+
+void CUiPlayer::ShowVolume()
+    {
+    if (iView.Model().Setting(ESetVolBar) == 0) return;
+    iVolUntil = UiNowUs() + 2000000;
+    iStaticDirty = ETrue;
+    iView.Redraw();
+    }
+
 TBool CUiPlayer::Animate(TInt64 aNow)
     {
-    return iScroll.Step(aNow);
+    TBool more = iScroll.Step(aNow);
+    if (iVolUntil > 0)
+        {
+        if (aNow >= iVolUntil)
+            {
+            iVolUntil = 0;
+            iStaticDirty = ETrue;      // the bar goes away
+            }
+        more = ETrue;
+        }
+    return more;
     }
 
 TBool CUiPlayer::Busy() const
@@ -849,6 +891,11 @@ void CUiPlayer::Deactivated()
 void CUiPlayer::ModelChanged(TInt aWhat, TInt aFeed)
     {
     if (aWhat & EChgEq) iStaticDirty = ETrue;      // the equaliser button shows on / off
+    {
+    TInt v = iView.Model().VolumePermille();
+    if (iVolSeen >= 0 && v != iVolSeen) ShowVolume();   // a volume key (or the +/- buttons)
+    iVolSeen = v;
+    }
     if (aWhat & EChgPlayer)
         {
         iStaticDirty = ETrue;

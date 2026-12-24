@@ -108,6 +108,7 @@ void CService::FromQItem(const TQItem& aItem, yt::Item& aOut)
     aOut.durSecs = aItem.iDurSecs;
 }
 
+extern volatile TInt gNetStuck;       // net.cpp
 void CService::ErrText(TInt aErr, TInt aHttp, TDes& aOut)
 {
     switch (aErr) {
@@ -117,7 +118,10 @@ void CService::ErrText(TInt aErr, TInt aHttp, TDes& aOut)
     case -4: aOut = _L("Secure connection failed"); break;
     case -5: aOut.Format(_L("Server answered HTTP %d"), aHttp); break;
     case -12: aOut = _L("Timed out"); break;
-    case -14: aOut = _L("No network connection"); break;
+    case -14:
+        if (gNetStuck) aOut = _L("Phone network service stuck. Restart the phone");
+        else aOut = _L("No network connection");
+        break;
     default: aOut.Format(_L("Network error %d"), aErr); break;
     }
 }

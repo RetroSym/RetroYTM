@@ -187,7 +187,8 @@ static Request MusicRequest(const Session& s, const char* endpoint, const Str& i
     Request r;
     Str client = "{\"clientName\":\"WEB_REMIX\",\"clientVersion\":" +
                          Q(s.version.empty() ? "1.20251201.01.00" : s.version) +
-                         ",\"hl\":\"en\",\"gl\":\"US\"";
+                         ",\"hl\":" + Q(s.hl.empty() ? "en" : s.hl) +
+                         ",\"gl\":" + Q(s.gl.empty() ? "US" : s.gl);
     AddHdr(r.headers, "Content-Type", "application/json");
     AddHdr(r.headers, "User-Agent", kWebUa);
     AddHdr(r.headers, "Origin", "https://music.youtube.com");
@@ -222,9 +223,30 @@ static Request ContinuationRequest(const Session& s, const char* endpoint, const
     return r;
 }
 
-Request SessionRequest() {
+static const Region kRegions[] = {
+    {"United States", "US", "en", 1},     {"United Kingdom", "GB", "en-GB", 44},
+    {"Canada", "CA", "en", 1},            {"Australia", "AU", "en", 61},
+    {"India", "IN", "en", 91},            {"Ireland", "IE", "en", 353},
+    {"New Zealand", "NZ", "en", 64},      {"South Africa", "ZA", "en", 27},
+    {"Singapore", "SG", "en", 65},        {"United Arab Emirates", "AE", "en", 971},
+    {"Germany", "DE", "en", 49},          {"France", "FR", "en", 33},
+    {"Spain", "ES", "en", 34},            {"Italy", "IT", "en", 39},
+    {"Netherlands", "NL", "en", 31},      {"Sweden", "SE", "en", 46},
+    {"Norway", "NO", "en", 47},           {"Finland", "FI", "en", 358},
+    {"Denmark", "DK", "en", 45},          {"Poland", "PL", "en", 48},
+    {"Brazil", "BR", "en", 55},           {"Mexico", "MX", "en", 52},
+    {"Japan", "JP", "en", 81},            {"South Korea", "KR", "en", 82}
+};
+int RegionCount() { return (int)(sizeof(kRegions) / sizeof(kRegions[0])); }
+const Region& RegionAt(int i) { return kRegions[i < 0 || i >= RegionCount() ? 0 : i]; }
+int RegionFromDial(int dial) {
+    for (int i = 0; i < RegionCount(); i++) if (kRegions[i].dial == dial) return i;
+    return -1;
+}
+
+Request SessionRequest(const Str& gl) {
     Request r;
-    r.url = "https://music.youtube.com/";
+    r.url = gl.empty() ? Str("https://music.youtube.com/") : Str("https://music.youtube.com/?gl=") + gl;
     AddHdr(r.headers, "Cookie", "SOCS=CAI");
     AddHdr(r.headers, "User-Agent", kSafariUa);
     return r;
@@ -373,7 +395,8 @@ bool LoadClients(const Str& text, Vec<Client>& out) {
 Request PlayerRequest(const Session& s, const Client& c, const Str& videoId) {
     Request r;
     Str ctx = "{\"clientName\":" + Q(c.name) + ",\"clientVersion\":" + Q(c.version) +
-                      ",\"userAgent\":" + Q(c.ua) + ",\"hl\":\"en\",\"gl\":\"US\",\"deviceMake\":" +
+                      ",\"userAgent\":" + Q(c.ua) + ",\"hl\":" + Q(s.hl.empty() ? "en" : s.hl) +
+                      ",\"gl\":" + Q(s.gl.empty() ? "US" : s.gl) + ",\"deviceMake\":" +
                       Q(c.make.empty() ? "Apple" : c.make) + ",\"deviceModel\":" + Q(c.model) +
                       ",\"osName\":" + Q(c.os) + ",\"osVersion\":" + Q(c.osVersion);
     if (!s.visitor.empty()) ctx += ",\"visitorData\":" + Q(s.visitor);
