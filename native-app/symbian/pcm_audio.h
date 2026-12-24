@@ -13,6 +13,7 @@
 #include "omtp.h"
 #include "mp3dec.h"
 #include "vorbisdec.h"
+#include "opusdec.h"
 
 // OMTP jack phase fix switch (set from the UI thread, read once per buffer)
 void PcmSetOmtpFix(TBool aOn);
@@ -87,6 +88,8 @@ private:
     yt::FlacDecoder iDec;
     yt::VorbisDecoder iOgg;   // .ogg / .oga (Vorbis)
     TBool iIsOgg;
+    yt::OpusDecoder iOpus;    // .opus, and Opus in .ogg / .oga
+    TBool iIsOpus;
     yt::Mp3Decoder iMp3;      // own MP3 decode (only when the OMTP fix is on)
     TBool iIsMp3;
     TInt iPerfFrames;

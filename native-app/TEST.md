@@ -3,6 +3,18 @@
 Install `dist/RetroYTMn.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.2.36 Opus
+- [ ] Copy a .opus file (e.g. `ffmpeg -i in.flac -c:a libopus -b:a 128k x.opus`), an Opus-in-.ogg and an Opus-in-.oga
+      to the music folder: all three show in On this phone after the rescan with title / artist / album from the tags.
+- [ ] Each plays (log: "player pcm backend", "pcm opus 48000 Hz 16-bit 2 ch"); a Vorbis .ogg still plays
+      (log "pcm ogg ..."), so the sniff picks the right decoder.
+- [ ] Sound is clean (no clicks between 20 ms packets), the duration shown is right, the song ends on time.
+- [ ] Seek forward / back with the bar, several times: lands at the tapped time at once, no burst of noise.
+- [ ] Mono / low-bitrate speech Opus (`-b:a 16k -application voip`) plays at normal pitch and speed.
+- [ ] Speed: log "pcm perf: 400 frames, N ms decode": 400 Opus frames = 8 s of audio, so N/8 = ms CPU per
+      audio second (PC: about 4 ms; expect roughly 60-150 ms on the 808: unmeasured). UI stays smooth while playing.
+- [ ] A 5.1 Opus file or a file over 12 MB: does not play, log "pcm open failed (opus): ...", the app keeps running.
+
 ## 0.2.35: 603 tester fixes, cover swipe, songs by language
 - [ ] Phone without E: (Nokia 603): data goes to F:, or C:\Data\RetroYTMN\ as a last resort (log line "boot: data dir").
       On C: the song cache keeps 3 songs and the cover cache about 60 files. Covers show.

@@ -14,15 +14,26 @@ core_for() {   # extra core sources per test
     hls|id3) echo "../core/$1.cpp ../core/json.cpp" ;;   # json.cpp defines yt::Str::npos (own containers)
     mp3dec) echo "../core/mp3dec.cpp ../core/flac.cpp $OUT/mp3impl.o" ;;   # minimp3 is C: built with gcc below
     vorbisdec) echo "../core/vorbisdec.cpp ../core/flac.cpp $OUT/vorbisimpl.o" ;;   # stb_vorbis is C
+    opusdec) echo "../core/opusdec.cpp ../core/vorbisdec.cpp ../core/flac.cpp $OUT/vorbisimpl.o $OUT/libopus.a" ;;   # libopus is C
     gfx) echo "-Isymbian_mock ../core/aa.cpp ../symbian/ui_gfx.cpp" ;;   # painter on a mock Symbian gc
     *) echo "../core/$1.cpp" ;;
   esac
 }
+build_opus() {   # fixed-point decoder-only libopus, the same defines as build.sh
+  rm -rf "$OUT/opus"; mkdir -p "$OUT/opus"
+  for c in ../core/opus/src/*.c ../core/opus/celt/*.c ../core/opus/silk/*.c; do
+    gcc -std=gnu89 -O2 $OPUS_DEFS -I../core/opus/include -I../core/opus/celt -I../core/opus/silk \
+      -c "$c" -o "$OUT/opus/$(basename "$c" .c).o" || return 1
+  done
+  rm -f "$OUT/libopus.a"; ar rcs "$OUT/libopus.a" "$OUT"/opus/*.o
+}
+OPUS_DEFS="-DOPUS_BUILD -DFIXED_POINT -DDISABLE_FLOAT_API -DNONTHREADSAFE_PSEUDOSTACK"
 fail=0
 for t in test_*.cpp; do
   m=${t#test_}; m=${m%.cpp}
   [ -n "$1" ] && [ "$1" != "$m" ] && continue
-  [ "$m" = vorbisdec ] && gcc -std=gnu99 -O1 -c ../core/vorbis/vorbis_impl.c -I../core/vorbis -o "$OUT/vorbisimpl.o"
+  case "$m" in vorbisdec|opusdec) gcc -std=gnu99 -O1 -c ../core/vorbis/vorbis_impl.c -I../core/vorbis -o "$OUT/vorbisimpl.o" ;; esac
+  [ "$m" = opusdec ] && build_opus
   [ "$m" = mp3dec ] && gcc -std=gnu99 -O1 -c ../core/mp3/minimp3_impl.c -I../core -I../core/mp3 -o "$OUT/mp3impl.o"
   if ! $CXX $FLAGS "$t" $(core_for "$m") -o "$OUT/$m" 2>"$OUT/$m.log"; then
     echo "BUILD FAIL $m"; cat "$OUT/$m.log"; fail=1; continue

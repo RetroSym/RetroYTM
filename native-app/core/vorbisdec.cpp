@@ -72,7 +72,7 @@ bool VorbisDecoder::Open(FlacInput* aIn) {
         m.err = error == VORBIS_outofmem ? "ogg needs too much memory"
               : (error == VORBIS_invalid_stream || error == VORBIS_missing_capture_pattern ||
                  error == VORBIS_invalid_first_page || error == VORBIS_invalid_setup
-                 ? "not an Ogg Vorbis file (Opus is not supported yet)" : "cannot open the ogg file");
+                 ? "not an Ogg Vorbis file" : "cannot open the ogg file");
         m.Close();
         return false;
     }
@@ -128,49 +128,48 @@ bool VorbisDecoder::SeekSample(unsigned long long aSample) {
     return true;
 }
 
-bool OggReadTags(FlacInput* aIn, Tags& aTags, FlacInfo* aInfoOut) {
-    unsigned char buf[65536];
-    if (!aIn->Seek(0)) return false;
+bool OggHeadPackets(FlacInput* aIn, Vec<unsigned char>& aId, Vec<unsigned char>& aComments) {
+    aId.clear(); aComments.clear();
+    const size_t kRead = 65536;
+    unsigned char* buf = (unsigned char*)malloc(kRead);   // heap: the UI thread stack is only 64 KB
+    if (!buf || !aIn->Seek(0)) { free(buf); return false; }
     size_t n = 0;
-    while (n < sizeof buf) { size_t r = aIn->Read(buf + n, sizeof buf - n); if (r == 0) break; n += r; }
-    if (n < 27 || memcmp(buf, "OggS", 4) != 0) return false;
+    while (n < kRead) { size_t r = aIn->Read(buf + n, kRead - n); if (r == 0) break; n += r; }
     // walk the pages: packet 0 is the identification header, packet 1 the comments
-    Vec<unsigned char> pkt;
     int pktNo = 0;
-    bool haveId = false;
     size_t pos = 0;
     while (pktNo < 2 && pos + 27 <= n && memcmp(buf + pos, "OggS", 4) == 0) {
         int segs = buf[pos + 26];
         if (pos + 27 + (size_t)segs > n) break;
         size_t off = pos + 27 + (size_t)segs;
-        for (int i = 0; i < segs; i++) {
+        for (int i = 0; i < segs && pktNo < 2; i++) {
             size_t len = buf[pos + 27 + (size_t)i];
-            if (pktNo < 2) {
-                if (off + len > n) return haveId;      // the header runs past what was read
-                for (size_t k = 0; k < len; k++) pkt.push_back(buf[off + k]);
-                if (len < 255) {                       // packet complete
-                    if (pktNo == 0) {
-                        if (pkt.size() < 30 || memcmp(&pkt[0], "\x01vorbis", 7) != 0) return false;
-                        if (aInfoOut) {
-                            const unsigned char* p = &pkt[0];
-                            aInfoOut->channels = p[11];
-                            aInfoOut->sampleRate = (unsigned int)p[12] | ((unsigned int)p[13] << 8) |
-                                                   ((unsigned int)p[14] << 16) | ((unsigned int)p[15] << 24);
-                            aInfoOut->bitsPerSample = 16;
-                        }
-                        haveId = true;
-                    } else if (pkt.size() > 7 && memcmp(&pkt[0], "\x03vorbis", 7) == 0) {
-                        ParseVorbisComment(&pkt[0] + 7, pkt.size() - 7, aTags);
-                    }
-                    pkt.clear();
-                    pktNo++;
-                }
-            }
+            if (off + len > n) { pktNo = 2; break; }      // the header runs past what was read
+            Vec<unsigned char>& pkt = pktNo == 0 ? aId : aComments;
+            for (size_t k = 0; k < len; k++) pkt.push_back(buf[off + k]);
+            if (len < 255) pktNo++;                        // packet complete
             off += len;
         }
         pos = off;
     }
-    return haveId;
+    free(buf);
+    return aId.size() > 0;
+}
+
+bool OggReadTags(FlacInput* aIn, Tags& aTags, FlacInfo* aInfoOut) {
+    Vec<unsigned char> id, com;
+    if (!OggHeadPackets(aIn, id, com)) return false;
+    if (id.size() < 30 || memcmp(&id[0], "\x01vorbis", 7) != 0) return false;
+    if (aInfoOut) {
+        const unsigned char* p = &id[0];
+        aInfoOut->channels = p[11];
+        aInfoOut->sampleRate = (unsigned int)p[12] | ((unsigned int)p[13] << 8) |
+                               ((unsigned int)p[14] << 16) | ((unsigned int)p[15] << 24);
+        aInfoOut->bitsPerSample = 16;
+    }
+    if (com.size() > 7 && memcmp(&com[0], "\x03vorbis", 7) == 0)
+        ParseVorbisComment(&com[0] + 7, com.size() - 7, aTags);
+    return true;
 }
 
 }
