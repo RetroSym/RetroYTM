@@ -2,7 +2,7 @@
 
 A native C++ music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch). No Python, no relay: it talks HTTPS straight to the music service with [RetroTLS](https://github.com/RetroSym/retrotls-s60) (BearSSL). Inspired by the desktop client ytm-rs.
 
-Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.2.36**.
+Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.2.37**.
 
 ### What it does
 - Plays **all the music on the phone** (memory card folders) offline, with tags and embedded album covers. The *On this phone* page has sections: Shuffle all, All songs, Artists, Albums, Folders and Recently added.
@@ -13,6 +13,10 @@ Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/R
 - **Landscape layout** and a Screen rotation setting (Auto / Portrait / Landscape, in Settings > Display), made for landscape phones such as the Nokia E6.
 - Queue, shuffle, repeat, seek, likes, mini and full player, sleep timer, keeps playing in the background and with the screen locked.
 - **Offline downloads** to a folder you choose (for example `F:\YTM`), as `Artist - Title.aac` with tags. Downloads of songs you already played are copied at once.
+- **Ogg Vorbis (.ogg, .oga) and Opus (.opus) files** play from the phone's memory card, with tags, through the app's own decoders.
+- **Format pill** on Now Playing: the file type and quality (for example FLAC 24-bit / 48 kHz) and where the song comes from: Streaming, Cached (streamed and kept in the song cache) or Offline (a download or a file on the phone).
+- **Volume slider** always on Now Playing, with - and + buttons, next to the hardware volume keys.
+- Settings for text size (Normal, Large, Larger), a Region for Home, a hidden status bar and a Minimize button; menus open over the current screen with a blurred backdrop.
 - Hardware volume keys and **Bluetooth earbud taps** (play/pause, next, previous) control the player.
 - Offline mode: with no network it starts on your phone music and resumes the last song and position.
 - Optional sign-in with a cookie file (see below) for the account's liked music, playlists, albums and artists.
