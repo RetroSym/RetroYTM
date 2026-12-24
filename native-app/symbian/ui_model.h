@@ -82,7 +82,7 @@ enum TUiRepeat { EUiRepeatOff = 0, EUiRepeatAll, EUiRepeatOne };
 enum TUiCommand
     {
     ECmdToggle = 1, ECmdNext, ECmdPrev, ECmdSeekMs, ECmdJump, ECmdLike, ECmdDislike,
-    ECmdShuffle, ECmdRepeat, ECmdVolume, ECmdItemMenu, ECmdQueueMenu, ECmdPlayerMenu
+    ECmdShuffle, ECmdRepeat, ECmdVolume, ECmdVolumeSet, ECmdItemMenu, ECmdQueueMenu, ECmdPlayerMenu
     };
 
 enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetOmtpFix, ESetOfflineMode, ESetVolBar, ESetCount };

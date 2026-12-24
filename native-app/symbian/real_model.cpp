@@ -1247,6 +1247,7 @@ void CRealModel::Command(TInt aCmd, const CUiItem* aItem, TInt aArg)
         break;
         }
     case ECmdVolume: iPlayer->SetVolumeStep(aArg > 0 ? 1 : -1); break;
+    case ECmdVolumeSet: iPlayer->SetVolume(aArg); break;
     case ECmdItemMenu:
         if (aItem)
             {
@@ -2610,7 +2611,6 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     ROW(ESkRotation, _L("Screen rotation"), sub, EIcGear);
     ROW(ESkScale, _L("Size"), st.iUiScale == 1 ? _L("Large") : (st.iUiScale == 2 ? _L("Larger") : _L("Normal")), EIcGear);
     ROW(ESkStatusBar, _L("Status bar"), st.iStatusBar ? _L("Shown (clock, battery, signal)") : _L("Hidden: full screen"), EIcGear);
-    ROW(ESkVolBar, _L("Volume bar"), st.iVolBar ? _L("Speaker button and volume keys open a card") : _L("Always: a bar under the controls"), EIcGear);
     TITLE(_L("Text"));
     ROW(ESkRomanize, _L("Romanise titles"), st.iRomanize ? _L("On: Indic scripts in Latin letters") : _L("Off"), EIcNote);
     TITLE(_L("Music on this phone"));

@@ -128,7 +128,7 @@ public:
 enum TUiActType
     {
     EActNone = 0, EActBack, EActTab, EActSearch, EActQuery, EActAppMenu, EActOpen, EActItemMenu,
-    EActToggle, EActNext, EActPrev, EActNowOpen, EActNowClose, EActNowTab, EActSeek, EActLike,
+    EActToggle, EActNext, EActPrev, EActNowOpen, EActNowClose, EActNowTab, EActSeek, EActVolBar, EActLike,
     EActDislike, EActShuffle, EActRepeat, EActVol, EActJump, EActQMenu, EActLib, EActChip,
     EActFilter, EActShelfMore, EActPlayAll, EActRetry, EActRecent, EActSetting, EActPlayerMenu,
     EActMore, EActNop,

@@ -187,9 +187,8 @@ Host tests cover only the request builders (region); everything else here needs 
       and Home says "Phone network service stuck. Restart the phone". Normal starts: no such lines.
 
 ### 0.2.36 feedback round (tester)
-- [ ] Now Playing, Settings > Display > Volume bar = "When changing volume": a small speaker button where the bar was;
-      tap it and the bar (- / +) shows for about 4 s (a volume key or - / + extends it), then goes away. "Always" is
-      unchanged (default).
+- [ ] Now Playing: the volume slider (- bar +) is always on screen under the controls (808 portrait and landscape).
+      Tap - / + = one step; tap or drag the bar = set the level; volume keys move it too. No Volume bar setting.
 - [ ] Settings > Display > Status bar: Shown (default) / Hidden. Hidden = full screen, the view fills the screen;
       the choice survives a restart.
 - [ ] Settings > Minimize (above Exit) and the app menu "Minimize": the app goes to the background, the music keeps
@@ -206,9 +205,7 @@ Host tests cover only the request builders (region); everything else here needs 
       OGG "OGG 44.1 kHz", MP3 / M4A the file type; an online song "AAC" + blue dot "Streaming"; a finished
       download or a file on the phone: green dot "Offline". Check portrait and landscape (rotate the 808) and a
       240x320 screen: the pill is cut with ".." rather than overlapping.
-- [ ] Settings > Display > Volume bar = "Button / volume keys (card)" (new default; an old "vol_bar" value is ignored).
-      Speaker button at the top right of Now Playing, beside the equaliser / menu. Tap it or press a volume key: a card
-      with - / + and the level opens for about 4 s; each press keeps it open. Tap outside = nothing; it closes by itself.
-      "Always" gives the old bar under the controls (it did not fit on the 808 since the status bar came back, so
-      Always may show no bar on the 808: that is why the card is the default).
+- [ ] Pill: the dot sits centred between the format text and the Streaming / Offline label, same gap each side.
+- [ ] Open the top-right 3-dot menu on Now Playing (and any other sheet menu): the player stays visible behind it,
+      blurred and darkened, not black. Close = player redraws clean. Check it opens without a visible delay.
 - [ ] The cover is a little smaller on the 808 (260 px at 360x640) to make room for the pill.

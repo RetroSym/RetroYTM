@@ -22,8 +22,7 @@ CUiPlayer* CUiPlayer::NewL(CUiView& aView)
 void CUiPlayer::ConstructL()
     {
     iTint = KUiTint;
-    iVolUntil = 0;
-    iVolSeen = -1;
+    iVolSeeking = EFalse;
     iFmtKind = 0;
     iStaticDirty = ETrue;
     iLyrAuto = ETrue;
@@ -332,18 +331,6 @@ void CUiPlayer::PaintContent(TUiPainter& aP, TInt aY0, TInt aY1)
     }
 
 // ------------------------------------------------------------------ static layer
-// a small loudspeaker with two sound waves (the button that shows the volume bar)
-static void DrawSpeaker(TUiPainter& p, TInt cx, TInt cy, TUint32 aCol)
-    {
-    TPoint body[6] = { TPoint(cx - p.U(11), cy - p.U(5)), TPoint(cx - p.U(5), cy - p.U(5)), TPoint(cx + p.U(2), cy - p.U(11)),
-                       TPoint(cx + p.U(2), cy + p.U(11)), TPoint(cx - p.U(5), cy + p.U(5)), TPoint(cx - p.U(11), cy + p.U(5)) };
-    p.Poly(body, 6, aCol);
-    TPoint w1[3] = { TPoint(cx + p.U(6), cy - p.U(5)), TPoint(cx + p.U(9), cy), TPoint(cx + p.U(6), cy + p.U(5)) };
-    TPoint w2[3] = { TPoint(cx + p.U(10), cy - p.U(9)), TPoint(cx + p.U(14), cy), TPoint(cx + p.U(10), cy + p.U(9)) };
-    p.Lines(w1, 3, aCol, p.U(2));
-    p.Lines(w2, 3, aCol, p.U(2));
-    }
-
 // "FLAC 24-bit / 48 kHz  (dot) Offline": what the file is and where it comes from
 void CUiPlayer::DrawFmtPill(TUiPainter& p, TInt aCx, TInt aCy, TInt aMaxW)
     {
@@ -351,16 +338,16 @@ void CUiPlayer::DrawFmtPill(TUiPainter& p, TInt aCx, TInt aCy, TInt aMaxW)
     const TInt sz = iView.U(11);
     TPtrC lab = iFmtKind == 2 ? TPtrC(_L("Streaming")) : TPtrC(_L("Offline"));
     TBuf<64> txt(iFmt);
-    TInt gap = iView.U(8), dotW = iView.U(8);
+    TInt gap = iView.U(6), dotW = iView.U(6);
     TInt tw = p.Width(txt, sz, ETrue), lw = p.Width(lab, sz, ETrue);
-    TInt inner = tw + (iFmtKind ? gap + dotW + gap / 2 + lw : 0);
+    TInt inner = tw + (iFmtKind ? gap + dotW + gap + lw : 0);
     if (inner > aMaxW - iView.U(20))
         {
         TBuf<64> fit;
-        p.Fit(txt, sz, aMaxW - iView.U(20) - (iFmtKind ? gap + dotW + gap / 2 + lw : 0), ETrue, fit);
+        p.Fit(txt, sz, aMaxW - iView.U(20) - (iFmtKind ? gap + dotW + gap + lw : 0), ETrue, fit);
         txt = fit;
         tw = p.Width(txt, sz, ETrue);
-        inner = tw + (iFmtKind ? gap + dotW + gap / 2 + lw : 0);
+        inner = tw + (iFmtKind ? gap + dotW + gap + lw : 0);
         }
     TInt pw = inner + iView.U(20), ph = iView.U(20);
     TInt x1 = aCx - pw / 2, y1 = aCy - ph / 2;
@@ -370,68 +357,10 @@ void CUiPlayer::DrawFmtPill(TUiPainter& p, TInt aCx, TInt aCy, TInt aMaxW)
     if (iFmtKind)
         {
         x += tw + gap;
-        p.Circle(x + dotW / 2, aCy, iView.U(3), iFmtKind == 2 ? 0x4fc3f7 : 0x7bd88f);
-        x += dotW + gap / 2;
+        p.Circle(x + dotW / 2, aCy, iView.U(3), iFmtKind == 2 ? 0x4fc3f7 : 0x7bd88f);   // centred between the two words
+        x += dotW + gap;
         p.Text(x, y1 + (ph - sz) / 2 - 1, lab, UiBlend(Grad(aCy), KUiFg, 800), sz, ETrue);
         }
-    }
-
-TRect CUiPlayer::VolCard() const
-    {
-    TInt w = iView.W();
-    TInt cw = Min(w - iView.U(40), iView.U(300)), chh = iView.U(92);
-    TInt y = iLand ? iView.U(110) : iView.U(190);
-    return TRect((w - cw) / 2, y, (w + cw) / 2, y + chh);
-    }
-
-void CUiPlayer::DrawVolCard(TUiPainter& p)
-    {
-    TRect c = VolCard();
-    p.RRect(c.iTl.iX, c.iTl.iY, c.iBr.iX, c.iBr.iY, iView.U(16), 0x2a2a30);
-    p.RFrame(c.iTl.iX, c.iTl.iY, c.iBr.iX, c.iBr.iY, iView.U(16), 0x4a4a52, 1);
-    TInt cy = c.iTl.iY + iView.U(36), r = iView.U(20);
-    TInt bx = c.iTl.iX + iView.U(16) + r, px = c.iBr.iX - iView.U(16) - r;
-    p.Circle(bx, cy, r, 0x3c3c44);
-    p.Icon(EIcMinus, bx, cy, iView.U(18), KUiFg);
-    p.Circle(px, cy, r, 0x3c3c44);
-    p.Icon(EIcPlus, px, cy, iView.U(18), KUiFg);
-    TInt x1 = bx + r + iView.U(14), x2 = px - r - iView.U(14);
-    TInt v = iView.Model().VolumePermille();
-    p.Pill(x1, cy - iView.U(3), x2, cy + iView.U(3), 0x55555d);
-    TInt fx = x1 + (x2 - x1) * v / 1000;
-    p.Pill(x1, cy - iView.U(3), Max(fx, x1 + iView.U(6)), cy + iView.U(3), KUiAcc);
-    p.Circle(fx, cy, iView.U(8), KUiFg);
-    TBuf<40> t;
-    t.Format(_L("Volume %d%%   (volume keys work too)"), v / 10);
-    p.TextCentre((c.iTl.iX + c.iBr.iX) / 2, c.iTl.iY + iView.U(68), t, UiBlend(0x2a2a30, KUiFg, 600), iView.U(11));
-    }
-
-// the card's buttons and the speaker button in the top bar; EFalse when the touch is neither
-TBool CUiPlayer::HitVol(const TPoint& aPt, TUiAction& a)
-    {
-    if (iVolUntil > 0)
-        {
-        TRect c = VolCard();
-        if (c.Contains(aPt))
-            {
-            a.iType = EActVol;
-            a.iArg = aPt.iX < c.iTl.iX + iView.U(64) ? -1 : (aPt.iX >= c.iBr.iX - iView.U(64) ? 1 : 0);
-            a.iBox = a.iArg < 0 ? TRect(c.iTl.iX, c.iTl.iY, c.iTl.iX + iView.U(64), c.iBr.iY)
-                   : (a.iArg > 0 ? TRect(c.iBr.iX - iView.U(64), c.iTl.iY, c.iBr.iX, c.iBr.iY) : TRect(0, 0, 0, 0));
-            return ETrue;
-            }
-        }
-    if (!VolShown())
-        {
-        TInt w = iView.W();
-        if (aPt.iY < iView.U(56) && aPt.iX >= w - iView.U(152) && aPt.iX < w - iView.U(104))
-            {
-            a.iType = EActVol; a.iArg = 0;
-            a.iBox = TRect(w - iView.U(152), 0, w - iView.U(104), iView.U(56));
-            return ETrue;
-            }
-        }
-    return EFalse;
     }
 
 void CUiPlayer::RenderStaticL()
@@ -461,7 +390,6 @@ void CUiPlayer::RenderStaticL()
         p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
         EqButton(p);
-        if (!VolShown()) DrawSpeaker(p, w - iView.U(128), iView.U(28), KUiFg);
         iFmtKind = m.PlayerFormat(iFmt);
         DrawFmtPill(p, w / 2, iView.U(67), w - iView.U(24));
         // 280 on 360x640; smaller on a short portrait screen (480x640) so the controls fit
@@ -486,9 +414,9 @@ void CUiPlayer::RenderStaticL()
         TBool liked = it && m.Liked(*it);
         p.Icon(liked ? EIcThumbUpOn : EIcThumbUp, px1 + iView.U(22), py + iView.U(20), iView.U(20), KUiFg);
         p.Icon(EIcThumbDown, px2 - iView.U(22), py + iView.U(20), iView.U(20), KUiFg);
-        iSeekY = y + iView.U(70);
+        iSeekY = y + iView.U(64);
         // controls
-        iCtrlY = iSeekY + iView.U(62);
+        iCtrlY = iSeekY + iView.U(56);
         TInt cy = iCtrlY;
         bgc = Grad(cy);
         iView.PlayButton(p, cx, cy, iView.U(72), ETrue, KUiFg, 0x111111);
@@ -501,8 +429,8 @@ void CUiPlayer::RenderStaticL()
         p.Icon(rep == EUiRepeatOne ? EIcRepeat1 : EIcRepeat, w - iView.U(46), cy, iView.U(22), rep != EUiRepeatOff ? KUiAcc : off);
         if (rep != EUiRepeatOff) p.Circle(w - iView.U(46), cy + iView.U(17), iView.U(2), KUiAcc);
         // volume
-        TInt vy = cy + iView.U(62);
-        if (vy + iView.U(14) < h - iView.U(52) && VolShown())
+        TInt vy = cy + iView.U(54);
+        if (vy + iView.U(14) < h - iView.U(52))
             {
             bgc = Grad(vy);
             p.Icon(EIcMinus, iView.U(40), vy, iView.U(16), off);
@@ -510,6 +438,7 @@ void CUiPlayer::RenderStaticL()
             TInt v = m.VolumePermille();
             p.RRect(iView.U(76), vy - iView.U(2), w - iView.U(76), vy + iView.U(2), iView.U(2), UiBlend(bgc, KUiFg, 250));
             p.Pill(iView.U(76), vy - iView.U(2), iView.U(76) + (w - iView.U(152)) * v / 1000, vy + iView.U(2), UiBlend(bgc, KUiFg, 800));
+            p.Circle(iView.U(76) + (w - iView.U(152)) * v / 1000, vy, iView.U(6), KUiFg);
             }
         }
     else
@@ -517,7 +446,6 @@ void CUiPlayer::RenderStaticL()
         p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
         EqButton(p);
-        if (!VolShown()) DrawSpeaker(p, w - iView.U(128), iView.U(28), KUiFg);
         TInt a = iView.U(48);
         if (it) iView.Art(p, it, iView.U(24), iView.U(56), a);
         TUint32 bgc = Grad(iView.U(80));
@@ -561,7 +489,6 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
     p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
     p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
     TBool eq = EqButton(p);
-    if (!VolShown()) DrawSpeaker(p, w - iView.U(128), iView.U(28), KUiFg);
     iFmtKind = m.PlayerFormat(iFmt);
     DrawFmtPill(p, iArtX + iArtA / 2, iView.U(30), iArtA + iView.U(20));
     // art square on the left with the portrait player's soft shadow
@@ -578,14 +505,14 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
     TInt vy = ay + a + iView.U(36);
     TUint32 vbg = Grad(vy);
     TUint32 off = UiBlend(vbg, KUiFg, 550);
-    if (VolShown())
-        {
+    {
         p.Icon(EIcMinus, ax + iView.U(12), vy, iView.U(16), off);
         p.Icon(EIcPlus, ax + a - iView.U(12), vy, iView.U(16), off);
         TInt vx1 = ax + iView.U(32), vx2 = ax + a - iView.U(32);
         TInt v = m.VolumePermille();
         p.RRect(vx1, vy - iView.U(2), vx2, vy + iView.U(2), iView.U(2), UiBlend(vbg, KUiFg, 250));
         p.Pill(vx1, vy - iView.U(2), vx1 + (vx2 - vx1) * v / 1000, vy + iView.U(2), UiBlend(vbg, KUiFg, 800));
+        p.Circle(vx1 + (vx2 - vx1) * v / 1000, vy, iView.U(6), KUiFg);
         }
     if (ListTab() == ENowLyrics)
         {
@@ -594,7 +521,7 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
         }
     // title and artist, top right (the menu button is at the far right)
     TInt rx = iSeekX1;
-    TInt tw = w - iView.U(VolShown() ? (eq ? 104 : 56) : (eq ? 152 : 104)) - rx;
+    TInt tw = w - iView.U(eq ? 104 : 56) - rx;
     p.TextFit(rx, iView.U(14), title, KUiFg, iView.U(18), tw, ETrue);
     p.TextFit(rx, iView.U(38), artist, UiBlend(Grad(iView.U(44)), KUiFg, 750), iView.U(13), tw);
     // tab strip over the list
@@ -693,7 +620,6 @@ void CUiPlayer::Draw(TUiPainter& aP, const TRect& /*aArea*/)
     else if (iDown && !iDragging && iPress.iType != EActNone && iPress.iType != EActSeek)
         iView.Veil(gc, iPress.iBox);
     DrawSeek(aP);
-    if (iVolUntil > 0) DrawVolCard(aP);
     }
 
 // the equaliser button left of the menu button (when the model has an equaliser);
@@ -732,7 +658,6 @@ TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
     for (TInt i = 0; i < 3; i++)
         if (y >= ty && x >= w * i / 3 && x < w * (i + 1) / 3)
             { a.iType = EActNowTab; a.iArg = i + 1; a.iBox = TRect(w * i / 3, ty, w * (i + 1) / 3, h); return ETrue; }
-    if (HitVol(aPt, a)) return ETrue;
     BOX(EActNowClose, 0, 0, iView.U(60), iView.U(56));
     BOX(EActPlayerMenu, w - iView.U(60), 0, w, iView.U(56));
     if (HitEq(aPt, a)) return ETrue;
@@ -751,12 +676,14 @@ TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
         BOX(EActNext, cx + iView.U(42), cy - iView.U(34), cx + iView.U(102), cy + iView.U(34));
         BOX(EActShuffle, iView.U(14), cy - iView.U(30), iView.U(76), cy + iView.U(30));
         BOX(EActRepeat, w - iView.U(76), cy - iView.U(30), w - iView.U(14), cy + iView.U(30));
-        TInt vy = cy + iView.U(62);
+        TInt vy = cy + iView.U(54);
         if (y >= vy - iView.U(20) && y < vy + iView.U(20))
             {
-            if (!VolShown()) return EFalse;
             if (x < iView.U(76)) { a.iType = EActVol; a.iArg = -1; a.iBox = TRect(0, vy - iView.U(20), iView.U(76), vy + iView.U(20)); return ETrue; }
             if (x >= w - iView.U(76)) { a.iType = EActVol; a.iArg = 1; a.iBox = TRect(w - iView.U(76), vy - iView.U(20), w, vy + iView.U(20)); return ETrue; }
+            iVolX1 = iView.U(76); iVolX2 = w - iView.U(76);
+            a.iType = EActVolBar; a.iBox = TRect(iVolX1, vy - iView.U(20), iVolX2, vy + iView.U(20));
+            return ETrue;
             }
         return EFalse;
         }
@@ -798,7 +725,6 @@ TBool CUiPlayer::HitLand(const TPoint& aPt, TUiAction& a)
     {
     TInt w = iView.W();
     TInt x = aPt.iX, y = aPt.iY;
-    if (HitVol(aPt, a)) return ETrue;
     if (x < iView.U(60) && y < iView.U(56))
         { a.iType = EActNowClose; a.iBox = TRect(0, 0, iView.U(60), iView.U(56)); return ETrue; }
     if (x >= w - iView.U(60) && y < iView.U(56))
@@ -828,11 +754,16 @@ TBool CUiPlayer::HitLand(const TPoint& aPt, TUiAction& a)
     TInt vy = iArtY + iArtA + iView.U(36);
     if (y >= vy - iView.U(20) && y < vy + iView.U(20))
         {
-        if (!VolShown()) return HitList(aPt, a);
         if (x < iArtX + iView.U(40))
             { a.iType = EActVol; a.iArg = -1; a.iBox = TRect(0, vy - iView.U(20), iArtX + iView.U(40), vy + iView.U(20)); return ETrue; }
-        if (VolShown() && x >= iArtX + iArtA - iView.U(40) && x < iListX)
+        if (x >= iArtX + iArtA - iView.U(40) && x < iListX)
             { a.iType = EActVol; a.iArg = 1; a.iBox = TRect(iArtX + iArtA - iView.U(40), vy - iView.U(20), iListX, vy + iView.U(20)); return ETrue; }
+        if (x >= iArtX + iView.U(40) && x < iArtX + iArtA - iView.U(40))
+            {
+            iVolX1 = iArtX + iView.U(32); iVolX2 = iArtX + iArtA - iView.U(32);
+            a.iType = EActVolBar; a.iBox = TRect(iVolX1, vy - iView.U(20), iVolX2, vy + iView.U(20));
+            return ETrue;
+            }
         }
     return HitList(aPt, a);
     }
@@ -853,12 +784,26 @@ void CUiPlayer::PointerDown(const TPoint& aPt, TInt64 aT)
         iSeeking = ETrue;
         PointerDrag(aPt, aT);
         }
+    else if (iPress.iType == EActVolBar)
+        {
+        iVolSeeking = ETrue;
+        PointerDrag(aPt, aT);
+        }
     iView.Redraw();
     }
 
 void CUiPlayer::PointerDrag(const TPoint& aPt, TInt64 aT)
     {
     if (!iDown) return;
+    if (iVolSeeking)
+        {
+        // the slider: 0..10 steps like the volume keys
+        TInt x = Max(iVolX1, Min(iVolX2, aPt.iX));
+        TInt step = ((x - iVolX1) * 10 + (iVolX2 - iVolX1) / 2) / Max(1, iVolX2 - iVolX1);
+        if (step * 100 != iView.Model().VolumePermille()) iView.Model().Command(ECmdVolumeSet, NULL, step);
+        iView.Redraw();
+        return;
+        }
     if (iSeeking)
         {
         TInt bx1 = iSeekX1, bx2 = iSeekX2;
@@ -884,6 +829,13 @@ void CUiPlayer::PointerUp(const TPoint& aPt, TInt64 aT)
     {
     if (!iDown) return;
     iDown = EFalse;
+    if (iVolSeeking)
+        {
+        iVolSeeking = EFalse;
+        iPress.iType = EActNone;
+        iView.Redraw();
+        return;
+        }
     if (iSeeking)
         {
         iSeeking = EFalse;
@@ -922,30 +874,9 @@ void CUiPlayer::PointerUp(const TPoint& aPt, TInt64 aT)
     iView.Redraw();
     }
 
-TBool CUiPlayer::VolShown() const
-    {
-    return iView.Model().Setting(ESetVolBar) == 0;       // the always-on bar; otherwise the speaker button + card
-    }
-
-void CUiPlayer::ShowVolume()
-    {
-    if (VolShown()) return;
-    iVolUntil = UiNowUs() + 4000000;
-    iView.Redraw();
-    }
-
 TBool CUiPlayer::Animate(TInt64 aNow)
     {
-    TBool more = iScroll.Step(aNow);
-    if (iVolUntil > 0)
-        {
-        if (aNow >= iVolUntil)
-            {
-            iVolUntil = 0;             // the card goes away
-            }
-        more = ETrue;
-        }
-    return more;
+    return iScroll.Step(aNow);
     }
 
 TBool CUiPlayer::Busy() const
@@ -990,11 +921,7 @@ void CUiPlayer::Deactivated()
 void CUiPlayer::ModelChanged(TInt aWhat, TInt aFeed)
     {
     if (aWhat & EChgEq) iStaticDirty = ETrue;      // the equaliser button shows on / off
-    {
-    TInt v = iView.Model().VolumePermille();
-    if (iVolSeen >= 0 && v != iVolSeen) ShowVolume();   // a volume key (or the +/- buttons)
-    iVolSeen = v;
-    }
+    if (aWhat & EChgPlayer) iStaticDirty = ETrue;      // the volume bar follows the keys too
     if (aWhat & EChgPlayer)
         {
         iStaticDirty = ETrue;

@@ -394,8 +394,7 @@ void CUiView::DoAction(const TUiAction& a)
     case EActShuffle: iModel.Command(ECmdShuffle, NULL, 0); break;
     case EActRepeat: iModel.Command(ECmdRepeat, NULL, 0); break;
     case EActVol:
-        if (a.iArg == 0) iPlayer->ShowVolume();     // tap on the small VOL label (hidden bar)
-        else iModel.Command(ECmdVolume, NULL, a.iArg);
+        iModel.Command(ECmdVolume, NULL, a.iArg);
         break;
     case EActJump: iModel.Command(ECmdJump, NULL, a.iArg); break;
     case EActQMenu: iModel.Command(ECmdQueueMenu, NULL, a.iArg); break;
@@ -669,16 +668,47 @@ void CUiView::SheetClose(TInt aResult)
     Redraw();
     }
 
-// black veil over the whole back buffer (the screen under the sheet)
+// the screen under the sheet: soft blur (box, radius 3, two passes) and half dark.
+// Straight pixel work, so it looks the same on every phone (a masked blit came out solid black)
+static void BlurLine(TUint32* aP, TInt aStep, TInt aN, TUint32* aTmp)
+    {
+    const TInt R = 3, W = 2 * R + 1;
+    TInt sr = 0, sg = 0, sb = 0;
+    for (TInt i = -R; i <= R; i++)
+        {
+        TUint32 c = aP[Min(Max(i, 0), aN - 1) * aStep];
+        sr += (c >> 16) & 255; sg += (c >> 8) & 255; sb += c & 255;
+        }
+    for (TInt i = 0; i < aN; i++)
+        {
+        aTmp[i] = ((sr / W) << 16) | ((sg / W) << 8) | (sb / W);
+        TUint32 o = aP[Max(i - R, 0) * aStep], n = aP[Min(i + R + 1, aN - 1) * aStep];
+        sr += ((n >> 16) & 255) - ((o >> 16) & 255);
+        sg += ((n >> 8) & 255) - ((o >> 8) & 255);
+        sb += (n & 255) - (o & 255);
+        }
+    for (TInt i = 0; i < aN; i++) aP[i * aStep] = aTmp[i];
+    }
+
 void CUiView::DimScreen()
     {
-    if (!iDimBlack || !iDimMask) return;
-    CFbsBitGc& gc = iBack->Gc();
-    TInt vh = iDimBlack->Size().iHeight;
-    if (vh <= 0) return;
-    for (TInt y = 0; y < H(); y += vh)
-        gc.BitBltMasked(TPoint(0, y), iDimBlack->Bitmap(), TRect(0, 0, W(), Min(vh, H() - y)),
-                        iDimMask->Bitmap(), EFalse);
+    CFbsBitmap* bmp = iBack->Bitmap();
+    if (bmp->DisplayMode() != EColor16MU) return;
+    TInt w = W(), h = H();
+    TUint32* tmp = (TUint32*)User::Alloc(Max(w, h) * 4);
+    if (!tmp) return;
+    bmp->LockHeap();
+    TUint32* px = (TUint32*)bmp->DataAddress();
+    TInt stride = bmp->DataStride() / 4;
+    for (TInt y = 0; y < h; y++) BlurLine(px + y * stride, 1, w, tmp);
+    for (TInt x = 0; x < w; x++) BlurLine(px + x, stride, h, tmp);
+    for (TInt y = 0; y < h; y++)
+        {
+        TUint32* r = px + y * stride;
+        for (TInt x = 0; x < w; x++) r[x] = (r[x] >> 1) & 0x7F7F7F;
+        }
+    bmp->UnlockHeap();
+    User::Free(tmp);
     }
 
 // slide in over 180 ms, easing out

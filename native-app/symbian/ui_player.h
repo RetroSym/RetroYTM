@@ -18,7 +18,6 @@ public:
     static CUiPlayer* NewL(CUiView& aView);
     ~CUiPlayer();
     void SetTab(TInt aTab);
-    void ShowVolume();         // "volume bar: when changing": show it for about 4 s
     TInt Tab() const { return iTab; }
     // CUiScreen
     TBool FullScreen() const { return ETrue; }
@@ -89,15 +88,11 @@ private:
     TPoint iDownPt;
     TInt64 iDownT;
     TBool iDragging;
-    TBool VolShown() const;    // true: the always-on bar (Settings > Volume bar = Always)
     void DrawFmtPill(TUiPainter& aP, TInt aCx, TInt aCy, TInt aMaxW);
-    void DrawVolCard(TUiPainter& aP);
-    TRect VolCard() const;
-    TBool HitVol(const TPoint& aPt, TUiAction& aA);
     TBuf<64> iFmt;        // "FLAC 24-bit / 48 kHz" of the song shown
     TInt iFmtKind;        // 0 none, 1 offline (file on the phone / downloaded), 2 streaming    // always (setting) or inside the 4 s window
-    TInt64 iVolUntil;     // hidden-bar mode: shown until this time (us), 0 = hidden
-    TInt iVolSeen;        // last volume (permille) seen, -1 = none yet
+    TBool iVolSeeking;    // a finger on the volume slider
+    TInt iVolX1, iVolX2;  // slider ends (x) of the row last hit-tested
     TBool iArtDown;       // the press started on the cover
     TBool iListTouch;
     TBool iSeeking;
