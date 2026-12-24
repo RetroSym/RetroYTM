@@ -89,7 +89,13 @@ private:
     TPoint iDownPt;
     TInt64 iDownT;
     TBool iDragging;
-    TBool VolShown() const;    // always (setting) or inside the 4 s window
+    TBool VolShown() const;    // true: the always-on bar (Settings > Volume bar = Always)
+    void DrawFmtPill(TUiPainter& aP, TInt aCx, TInt aCy, TInt aMaxW);
+    void DrawVolCard(TUiPainter& aP);
+    TRect VolCard() const;
+    TBool HitVol(const TPoint& aPt, TUiAction& aA);
+    TBuf<64> iFmt;        // "FLAC 24-bit / 48 kHz" of the song shown
+    TInt iFmtKind;        // 0 none, 1 offline (file on the phone / downloaded), 2 streaming    // always (setting) or inside the 4 s window
     TInt64 iVolUntil;     // hidden-bar mode: shown until this time (us), 0 = hidden
     TInt iVolSeen;        // last volume (permille) seen, -1 = none yet
     TBool iArtDown;       // the press started on the cover

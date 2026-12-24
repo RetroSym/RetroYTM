@@ -160,6 +160,8 @@ public:
     virtual TBool Shuffle() = 0;
     virtual TInt Repeat() = 0;
     virtual TInt VolumePermille() = 0;
+    // "FLAC 24-bit / 48 kHz" of the current song into aOut; returns 0 = nothing to show, 1 = offline, 2 = streaming
+    virtual TInt PlayerFormat(TDes& aOut) { aOut.Zero(); return 0; }
     virtual TInt Queue(const RPointerArray<CUiItem>*& aItems) = 0;   // returns the current index
     virtual TInt Lyrics(const CUiLyrics*& aLyrics) = 0;              // TUiLoad
     virtual TBool Liked(const CUiItem& aItem) = 0;

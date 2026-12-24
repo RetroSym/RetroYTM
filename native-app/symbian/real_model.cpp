@@ -2610,7 +2610,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     ROW(ESkRotation, _L("Screen rotation"), sub, EIcGear);
     ROW(ESkScale, _L("Size"), st.iUiScale == 1 ? _L("Large") : (st.iUiScale == 2 ? _L("Larger") : _L("Normal")), EIcGear);
     ROW(ESkStatusBar, _L("Status bar"), st.iStatusBar ? _L("Shown (clock, battery, signal)") : _L("Hidden: full screen"), EIcGear);
-    ROW(ESkVolBar, _L("Volume bar"), st.iVolBar ? _L("When changing volume (tap VOL to show)") : _L("Always"), EIcGear);
+    ROW(ESkVolBar, _L("Volume bar"), st.iVolBar ? _L("Speaker button and volume keys open a card") : _L("Always: a bar under the controls"), EIcGear);
     TITLE(_L("Text"));
     ROW(ESkRomanize, _L("Romanise titles"), st.iRomanize ? _L("On: Indic scripts in Latin letters") : _L("Off"), EIcNote);
     TITLE(_L("Music on this phone"));
@@ -2636,6 +2636,46 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
 #undef TITLE
 #undef ROW
     return ETrue;
+    }
+
+// ------------------------------------------------------------------ now playing: format and source
+// "FLAC 24-bit / 48 kHz" (a file on the phone), "AAC" (YouTube Music audio). Returns 0 = nothing known,
+// 1 = offline (file on the phone, or a finished download), 2 = streaming
+static void KHzText(TInt aRate, TDes& aOut)
+    {
+    if (aRate <= 0) return;
+    if (aRate % 1000 == 0) aOut.AppendNum(aRate / 1000);
+    else { aOut.AppendNum(aRate / 1000); aOut.Append('.'); aOut.AppendNum((aRate % 1000) / 100); }
+    aOut.Append(_L(" kHz"));
+    }
+
+TInt CRealModel::PlayerFormat(TDes& aOut)
+    {
+    aOut.Zero();
+    if (!iCurrent || !iCurrent->iId) return 0;
+    TBuf<24> id;
+    if (iCurrent->iId->Length() < id.MaxLength()) id.Copy(*iCurrent->iId);
+    if (id.Left(4) == _L("loc:"))
+        {
+        const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(id) : NULL;
+        if (!s || !s->iPath) return 0;
+        TInt dot = s->iPath->LocateReverse('.');
+        if (dot < 0) return 0;
+        TBuf<8> ext(s->iPath->Mid(dot + 1).Left(8));
+        ext.UpperCase();
+        if (ext == _L("OGA")) ext.Copy(_L("OGG"));
+        aOut.Copy(ext);
+        TBool flac = ext == _L("FLAC");
+        if (flac && s->iBits > 0)
+            {
+            aOut.Append(' '); aOut.AppendNum(s->iBits); aOut.Append(_L("-bit"));
+            if (s->iRate > 0) { aOut.Append(_L(" / ")); KHzText(s->iRate, aOut); }
+            }
+        else if (s->iRate > 0) { aOut.Append(' '); KHzText(s->iRate, aOut); }
+        return 1;
+        }
+    aOut.Copy(_L("AAC"));
+    return iPlayer->IsDownload(id) || iPlayer->IsSaved(id) ? 1 : 2;
     }
 
 // ------------------------------------------------------------------ settings
@@ -2950,7 +2990,7 @@ void CRealModel::SettingL(TInt aArg)
         CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(2);
         CleanupStack::PushL(o);
         o->AppendL(_L("Always"));
-        o->AppendL(_L("When changing volume"));
+        o->AppendL(_L("Button / volume keys (card)"));
         TInt k = Choose(_L("Volume bar"), *o);
         CleanupStack::PopAndDestroy(o);
         if (k < 0) break;

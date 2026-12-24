@@ -46,6 +46,7 @@ public:
     TBool Shuffle() { return iPlayer->Queue().Shuffle(); }
     TInt Repeat() { return iPlayer->Queue().Repeat(); }
     TInt VolumePermille() { return iPlayer->Volume() * 100; }
+    TInt PlayerFormat(TDes& aOut);
     TInt Queue(const RPointerArray<CUiItem>*& aItems) { aItems = &iQueue; return iPlayer->Queue().Index(); }
     TInt Lyrics(const CUiLyrics*& aLyrics);
     TBool Liked(const CUiItem& aItem);
