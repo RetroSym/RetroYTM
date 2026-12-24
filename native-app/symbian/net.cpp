@@ -864,6 +864,7 @@ static TInt WorkerMain(TAny* aArg)
     if (err == KErrNone && (!w->iCtx || !w->iFbuf)) err = KErrNoMemory;
     if (err == KErrNone) {
         rtls_init(w->iCtx);
+        rtls_set_resume(w->iCtx, 0);     // a resumed session to youtube.com gets the bot check (phone only)
         w->SetupIo();
         TUint32 seed[4] = { User::FastCounter(), Math::Random(), User::TickCount(), (TUint32)w };
         rtls_entropy_add(w->iCtx, seed, sizeof seed);

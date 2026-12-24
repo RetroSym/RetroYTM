@@ -97,13 +97,14 @@ private:
         TInt iTag, iStage, iClient, iStartClient;
         TInt iBase, iTried;                    // iClient = (iBase + iTried) % clients; iBase = last good client
         TBool iSessionRetried, iWaiting, iNetRetried, iBot;
+        TInt iHost, iHostsTried;      // which API host (0 www, 1 music, 2 googleapis) and how many were used
         yt::Str iVid, iMasterGroupTrack, iMediaUrl;
         yt::PlayerInfo iInfo;
         MResolveObserver* iObs;
         TJob() : iTag(0), iStage(0), iClient(0), iStartClient(0), iBase(0), iTried(0), iSessionRetried(EFalse),
-                 iWaiting(ETrue), iNetRetried(EFalse), iBot(EFalse), iObs(NULL) {}
+                 iWaiting(ETrue), iNetRetried(EFalse), iBot(EFalse), iHost(0), iHostsTried(1), iObs(NULL) {}
     };
-    CStreamAdapter(CNetHub& aHub, CYtSession& aSess) : iHub(aHub), iSess(aSess), iCb(NULL), iGood(0) {}
+    CStreamAdapter(CNetHub& aHub, CYtSession& aSess) : iHub(aHub), iSess(aSess), iCb(NULL), iGoodHost(0), iGood(0) {}
     static TInt FailCb(TAny* aPtr);
     virtual void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
     virtual void SessionReady(TInt aErr);
@@ -117,6 +118,7 @@ private:
     CYtSession& iSess;
     CAsyncCallBack* iCb;
     yt::Str iUa;
+    TInt iGoodHost;              // API host that answered last (the bot check differs per edge host)
     TInt iGood;                  // client that resolved last: tried first (this run only)
     RPointerArray<TJob> iJobs;
 };

@@ -266,6 +266,7 @@ TInt CStreamAdapter::Resolve(const TDesC8& aVideoId, TInt aTag, TInt aAttempt, M
     TInt n = (TInt)iSess.Clients().size();
     j->iTag = aTag; j->iTried = aAttempt < 0 ? 0 : aAttempt; j->iStartClient = j->iTried;
     j->iBase = iGood < n ? iGood : 0;
+    j->iHost = iGoodHost;
     j->iClient = n > 0 ? (j->iBase + j->iTried) % n : 0;
     j->iVid = tc::Str8(aVideoId); j->iObs = &aObs;
     if (iJobs.Append(j) != KErrNone) { delete j; return KErrNoMemory; }
@@ -308,12 +309,31 @@ void CStreamAdapter::SendPlayer(TJob* aJ)
     if (aJ->iClient >= (TInt)cl.size()) { Fail(aJ, KErrNotFound); return; }
     aJ->iStage = EStPlayer;
     yt::Request r = yt::PlayerRequest(iSess.S(), cl[aJ->iClient], aJ->iVid);
+    if (aJ->iHost > 0) {
+        static const char* const hosts[] = { "www.youtube.com", "music.youtube.com", "youtubei.googleapis.com" };
+        const char* hn = hosts[aJ->iHost];
+        r.url = yt::Str("https://") + hn + "/youtubei/v1/player?prettyPrint=false";
+        yt::Str o = "Origin: https://www.youtube.com";
+        size_t p = r.headers.find(o);
+        if (p != yt::Str::npos) r.headers = r.headers.substr(0, p) + "Origin: https://" + hn + r.headers.substr(p + o.size());
+    }
     TInt id = iHub.Send(*this, aJ->iTag, r, KNetPrioPlayback);
     if (id <= 0) Fail(aJ, id < 0 ? id : KErrGeneral);
 }
 
 void CStreamAdapter::NextClient(TJob* aJ, const char* aWhy)
 {
+    {   // once per run: the exact request the phone sent, to compare with a PC replay
+        static TBool dumped = EFalse;
+        const yt::Vec<yt::Client>& dc = iSess.Clients();
+        if (!dumped && aJ->iClient < (TInt)dc.size()) {
+            dumped = ETrue;
+            yt::Request dr = yt::PlayerRequest(iSess.S(), dc[aJ->iClient], aJ->iVid);
+            LogF("reqdump url %s", dr.url.c_str());
+            for (size_t h = 0; h < dr.headers.size(); h += 380) LogF("reqdump hdr@%d %s", (int)h, dr.headers.substr(h, 380).c_str());
+            for (size_t o = 0; o < dr.body.size(); o += 380) LogF("reqdump body@%d %s", (int)o, dr.body.substr(o, 380).c_str());
+        }
+    }
     LogF("resolve %s client %d: %s (visitor %d chars, session %d s)", aJ->iVid.c_str(), aJ->iClient, aWhy, (int)iSess.S().visitor.size(), (int)iSess.AgeSecs());
     TInt n = (TInt)iSess.Clients().size();
     aJ->iTried++;
@@ -322,6 +342,16 @@ void CStreamAdapter::NextClient(TJob* aJ, const char* aWhy)
         // a stale visitorData is the usual cause: once more with a new one. The bot check
         // ("Sign in to confirm you're not a bot") on every client also cleared with a new
         // one (36d 22:05:17) while the old was 4 min "young": refetch then too, at most once a minute
+        // the bot check answers differ per API host: try the other hosts before a new session
+        if (aJ->iBot && aJ->iHostsTried < 3) {
+            aJ->iHost = (aJ->iHost + 1) % 3;
+            aJ->iHostsTried++;
+            LogF("resolve %s: bot check on every client, trying API host %d", aJ->iVid.c_str(), aJ->iHost);
+            aJ->iTried = aJ->iStartClient;
+            aJ->iClient = n > 0 ? (aJ->iBase + aJ->iTried) % n : 0;
+            SendPlayer(aJ);
+            return;
+        }
         if (!aJ->iSessionRetried && (!iSess.Young() || (aJ->iBot && iSess.AgeSecs() >= 60))) {
             LogF("resolve %s: every client refused, new session and once more", aJ->iVid.c_str());
             aJ->iSessionRetried = ETrue;
@@ -365,6 +395,7 @@ void CStreamAdapter::Succeed(TJob* aJ, const yt::Playlist& aPl, const yt::Str&)
     }
     iUa = iSess.Clients()[aJ->iClient].ua;
     iGood = aJ->iClient;
+    iGoodHost = aJ->iHost;
     Remove(aJ);
     MResolveObserver* o = aJ->iObs;
     TInt tag = aJ->iTag;
@@ -374,13 +405,13 @@ void CStreamAdapter::Succeed(TJob* aJ, const yt::Playlist& aPl, const yt::Str&)
     if (aPl.segments.size()) {
         const yt::Str& u0 = aPl.segments[0].uri;
         size_t ip = u0.find("ip=");
-        if (ip == yt::Str::npos) ip = u0.find("%2Fip%2F");
+        if (ip == yt::Str::npos) ip = u0.find("/ip/");
         if (ip != yt::Str::npos) {
-            ip += 3;
+            ip += u0[ip] == '/' ? 4 : 3;
             while (ip < u0.size() && ipb.Length() < 45 && u0[ip] != '&' && u0[ip] != '/') ipb.Append((TUint8)u0[ip++]);
         }
     }
-    LogF("resolve ok: %d segments, %d ms, client %d, seen as %s, visitor %d chars, session %d s", info ? info->iSegUrls.Count() : 0, info ? info->iTotalMs : 0, iGood,
+    LogF("resolve ok: %d segments, %d ms, client %d host %d, seen as %s, visitor %d chars, session %d s", info ? info->iSegUrls.Count() : 0, info ? info->iTotalMs : 0, iGood, iGoodHost,
          tc::Str8(ipb).c_str(), (int)iSess.S().visitor.size(), (int)iSess.AgeSecs());
     o->ResolveDone(tag, err, info);
     delete info;
