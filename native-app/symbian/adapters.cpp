@@ -314,7 +314,7 @@ void CStreamAdapter::SendPlayer(TJob* aJ)
 
 void CStreamAdapter::NextClient(TJob* aJ, const char* aWhy)
 {
-    LogF("resolve %s client %d: %s", aJ->iVid.c_str(), aJ->iClient, aWhy);
+    LogF("resolve %s client %d: %s (visitor %d chars, session %d s)", aJ->iVid.c_str(), aJ->iClient, aWhy, (int)iSess.S().visitor.size(), (int)iSess.AgeSecs());
     TInt n = (TInt)iSess.Clients().size();
     aJ->iTried++;
     aJ->iClient = n > 0 ? (aJ->iBase + aJ->iTried) % n : 0;
@@ -369,7 +369,19 @@ void CStreamAdapter::Succeed(TJob* aJ, const yt::Playlist& aPl, const yt::Str&)
     MResolveObserver* o = aJ->iObs;
     TInt tag = aJ->iTag;
     delete aJ;
-    LogF("resolve ok: %d segments, %d ms, client %d", info ? info->iSegUrls.Count() : 0, info ? info->iTotalMs : 0, iGood);
+    // which public address YouTube saw (the segment URLs carry ip=): a flagged mobile address explains bot checks
+    TBuf8<48> ipb;
+    if (aPl.segments.size()) {
+        const yt::Str& u0 = aPl.segments[0].uri;
+        size_t ip = u0.find("ip=");
+        if (ip == yt::Str::npos) ip = u0.find("%2Fip%2F");
+        if (ip != yt::Str::npos) {
+            ip += 3;
+            while (ip < u0.size() && ipb.Length() < 45 && u0[ip] != '&' && u0[ip] != '/') ipb.Append((TUint8)u0[ip++]);
+        }
+    }
+    LogF("resolve ok: %d segments, %d ms, client %d, seen as %s, visitor %d chars, session %d s", info ? info->iSegUrls.Count() : 0, info ? info->iTotalMs : 0, iGood,
+         tc::Str8(ipb).c_str(), (int)iSess.S().visitor.size(), (int)iSess.AgeSecs());
     o->ResolveDone(tag, err, info);
     delete info;
 }
