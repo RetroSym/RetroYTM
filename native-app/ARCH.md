@@ -1,6 +1,6 @@
 # RetroYTM native (Avkon C++), target Nokia 808 (Belle, S60 3.2 SDK, gcce urel)
 
-Goal: 60 fps scrolling, instant taps. Port of ../pys60 (the reference behaviour; read its .py files).
+Goal: 60 fps scrolling, instant taps. Native rewrite of the first (Python) version, which is no longer in this repo.
 App UID 0xE7A3D505 (UIDS.md). Toolchain: see ~/Dev/symbian/retrokeys/camkey (Avkon exe template:
 build.sh, group/*.mmp, data/*.rss) and ../../retrotls (core/rtls.*, BearSSL, symbian/src/retrotls.cpp).
 Old GCC (3.4/4.x gcce): no in-class member initialisers, no C++11, no STL exceptions, no templates tricks.
@@ -49,9 +49,9 @@ symbian/net.h: class MNetObserver { virtual void NetDone(TInt aId, TInt aErr, TI
   TInt Post(url, headers, body, prio); TInt GetToFile(url, headers, const TDesC& aPath, TBool aAppend, TInt aPrio, TInt aRangeFrom=0);
   void Cancel(TInt aId); ... } callbacks arrive on the UI thread active scheduler (CAsyncCallBack/RThread::RequestComplete), never on the worker.
 symbian/player.h: class CPlayer { Play(path), Pause, Resume, Seek(ms), PositionMs, DurationMs, SetVolumeStep(+/-1), state callbacks via MPlayerObserver,
-  volume keys via RemCon target re-registered when playback starts (see ../pys60 notes: must re-register on every play) }.
+  volume keys via RemCon target re-registered when playback starts (must re-register on every play) }.
 ui: single full-screen CCoeControl, 360x640 logical, double-buffered offscreen CFbsBitmap, 16 ms CPeriodic only while animating,
-  cached row/tile bitmaps (render once, blit when scrolling), kinetic fling like pys60/ui.py, dark theme, tinted player screen, lyrics tab.
+  cached row/tile bitmaps (render once, blit when scrolling), kinetic fling, dark theme, tinted player screen, lyrics tab.
 
 ## Milestones (all agents report at the end: files, what builds/passes, what is missing)
 M1 each module compiles + host tests (core) / compiles for gcce urel (symbian). M2 coordinator integrates + installs on phone.
