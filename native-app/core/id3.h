@@ -13,6 +13,8 @@ struct Tags {
     Str title;   // empty when absent
     Str artist;
     Str album;
+    Str genre;   // TCON / GENRE (raw text)
+    Str lang;    // TLAN / LANGUAGE (raw text, ISO 639 code or name)
 };
 
 // data = start of an ID3v2.2/2.3/2.4 tag ("ID3" at data[0]), len = bytes available.

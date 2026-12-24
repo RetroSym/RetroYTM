@@ -1,6 +1,7 @@
 #include "localscan.h"
 #include "textconv.h"
 #include "id3.h"
+#include "lang.h"
 #include "flac_file.h"
 #include "webp_cover.h"
 #include "log.h"
@@ -66,7 +67,7 @@ const CLocalSong* CLocalScan::FindId(const TDesC& aId) const
 }
 
 // ------------------------------------------------------------------ index file
-// one line per song: path \t size \t mtime \t title \t artist \t album \t rate \t bits \t channels (UTF-8)
+// one line per song: path \t size \t mtime \t title \t artist \t album \t rate \t bits \t channels \t language (UTF-8)
 void CLocalScan::SaveIndex()
 {
     RFile f;
@@ -81,8 +82,9 @@ void CLocalScan::SaveIndex()
         buf += tc::ToUtf8(*s.iTitle); buf += '\t';
         buf += tc::ToUtf8(*s.iArtist); buf += '\t';
         buf += tc::ToUtf8(*s.iAlbum); buf += '\t';
-        sprintf(n, "%d\t%d\t%d\n", s.iRate, s.iBits, s.iChannels);
+        sprintf(n, "%d\t%d\t%d\t", s.iRate, s.iBits, s.iChannels);
         buf += n;
+        buf += tc::ToUtf8(s.iLang); buf += '\n';
         if (buf.size() > 8192 || i == iSongs.Count() - 1) {
             if (f.Write(tc::Ptr8(buf)) != KErrNone) break;
             buf.clear();
@@ -127,12 +129,14 @@ TInt CLocalScan::LoadIndex()
         yt::Vec<yt::Str> f6;
         SplitTabs(tc::Str8(line), f6);
         if (f6.size() < 6) continue;
-        if (f6.size() < 9) { oldIndex = ETrue; continue; }   // older cache: rescan to read audio specs
+        if (f6.size() < 10) { oldIndex = ETrue; continue; }  // older cache: rescan to read audio specs and the language
         CLocalSong* s = new CLocalSong;
         if (!s) break;
         s->iPath = U16(f6[0]); s->iTitle = U16(f6[3]); s->iArtist = U16(f6[4]); s->iAlbum = U16(f6[5]);
         s->iSize = atoi(f6[1].c_str()); s->iMtime = atoi(f6[2].c_str());
         s->iRate = atoi(f6[6].c_str()); s->iBits = atoi(f6[7].c_str()); s->iChannels = atoi(f6[8].c_str());
+        tc::ToUtf16(f6[9], s->iLang);
+        if (s->iLang.Length() == 0) s->iLang.Copy(_L("Other"));
         yt::Str id = yt::MakeId(f6[0]);
         tc::ToUtf16(id, s->iId);
         if (!s->iPath || !s->iTitle || !s->iArtist || !s->iAlbum || iSongs.Append(s) != KErrNone) delete s;
@@ -289,6 +293,7 @@ void CLocalScan::AddFile(const TDesC& aDir, const TEntry& aEntry)
     s->iTitle = U16(title); s->iArtist = U16(artist); s->iAlbum = U16(tg.album);
     s->iSize = aEntry.iSize; s->iMtime = secs.Int();
     s->iRate = (TInt)fi.sampleRate; s->iBits = (TInt)fi.bitsPerSample; s->iChannels = (TInt)fi.channels;
+    tc::ToUtf16(yt::GuessLanguage(tg.lang, tg.genre, tg.album, artist, path8, title), s->iLang);
     tc::ToUtf16(yt::MakeId(path8), s->iId);
     if (!s->iPath || !s->iTitle || !s->iArtist || !s->iAlbum || iSongs.Append(s) != KErrNone) delete s;
 }

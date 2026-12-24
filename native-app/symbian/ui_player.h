@@ -88,6 +88,7 @@ private:
     TPoint iDownPt;
     TInt64 iDownT;
     TBool iDragging;
+    TBool iArtDown;       // the press started on the cover
     TBool iListTouch;
     TBool iSeeking;
     TInt iSeekMs;

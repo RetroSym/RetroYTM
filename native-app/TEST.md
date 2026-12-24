@@ -3,6 +3,24 @@
 Install `dist/RetroYTMn.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.2.35: 603 tester fixes, cover swipe, songs by language
+- [ ] Phone without E: (Nokia 603): data goes to F:, or C:\Data\RetroYTMN\ as a last resort (log line "boot: data dir").
+      On C: the song cache keeps 3 songs and the cover cache about 60 files. Covers show.
+- [ ] Settings > Network > Offline mode: on = no connection is ever started, no "no network" toasts, starts on
+      "On this phone", search says "Offline mode is on". Off = connects again.
+- [ ] Top search button on any "On this phone" / Hi-Res page asks "Search this phone" and lists matching files.
+- [ ] Exit (Settings > Exit, or the player menu) closes the app: not in the task list afterwards (at most 4 s).
+- [ ] Phone Gallery shows no song covers (cache files are .tmb); old .jpg covers are removed at start.
+- [ ] Now Playing: swipe left on the cover = next song, swipe right = previous (portrait and landscape).
+      A short or mostly vertical swipe does nothing; swipe down still closes the player; list / lyrics scrolling
+      and the seek bar are unchanged.
+- [ ] Library > On this phone > Languages (and Hi-Res Audio > Languages, hi-res songs only): a list of languages
+      with song counts; tap one = its songs (sort chips, Play / Shuffle as on other local lists).
+      First start after the update rescans once (index format changed). Telugu / Hindi / Tamil songs land in the
+      right language by tag, genre / folder word or script; Latin-script titles with no hint are under "Other".
+      Log: "local: languages grouped, N songs in M ms" (about 3000 songs: well under a second).
+- [ ] Hi-Res artist and album rows now open their songs (the prefix check was off by one before).
+
 ## 0.2.2: hang fix, offline
 - [ ] Log has `hb: <frames> <net> <decodes> <stage> idle N thumbs fetching M` every second (every 30 s in the
       background). Open a long playlist, scroll a bit, wait: `idle` drops back to 0, no `wd: UI thread stuck`.

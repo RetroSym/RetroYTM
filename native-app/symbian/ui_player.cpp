@@ -40,6 +40,10 @@ void CUiPlayer::LayoutL()
         iTopH = iView.U(112);
         iBottomY = h - iView.U(52) - iView.U(108);
         iListX = 0;
+        // Now Playing cover box (same sizes as RenderStaticL): swipe sideways on it = next / previous
+        iArtA = Max(iView.U(120), Min(iView.U(280), h - iView.U(302)));
+        iArtX = (w - iArtA) / 2;
+        iArtY = iView.U(58);
         iSeekX1 = iView.U(24);
         iSeekX2 = w - iView.U(24);
         iLyrSize = iView.U(22);
@@ -353,8 +357,7 @@ void CUiPlayer::RenderStaticL()
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
         EqButton(p);
         // 280 on 360x640; smaller on a short portrait screen (480x640) so the controls fit
-        TInt a = Max(iView.U(120), Min(iView.U(280), h - iView.U(302)));
-        TInt ax = (w - a) / 2, ay = iView.U(58);
+        TInt a = iArtA, ax = iArtX, ay = iArtY;
         for (TInt k = 6; k > 0; k--)
             {
             // a soft see-through shadow (layers add up towards the middle)
@@ -721,6 +724,7 @@ void CUiPlayer::PointerDown(const TPoint& aPt, TInt64 aT)
     iDownT = aT;
     iDragging = EFalse;
     iStopped = EFalse;
+    iArtDown = (iLand || iTab == ENowPlayer) && TRect(iArtX, iArtY, iArtX + iArtA, iArtY + iArtA).Contains(aPt);
     iListTouch = ListTab() != ENowPlayer && aPt.iY >= iTopH && aPt.iY < iBottomY && aPt.iX >= iListX;
     if (iListTouch) iStopped = iScroll.Down(aT, aPt.iY);
     Hit(aPt, iPress);
@@ -770,6 +774,9 @@ void CUiPlayer::PointerUp(const TPoint& aPt, TInt64 aT)
     if (iDragging)
         {
         if (iListTouch) iScroll.Up(aT, aPt.iY);
+        // a sideways swipe on the cover: left = next song, right = previous
+        else if (iArtDown && Abs(aPt.iX - iDownPt.iX) > iView.U(70) && Abs(aPt.iX - iDownPt.iX) > 2 * Abs(aPt.iY - iDownPt.iY))
+            iView.Model().Command(aPt.iX < iDownPt.iX ? ECmdNext : ECmdPrev, NULL, 0);
         // a swipe down on the player closes it (like the down arrow)
         else if (aPt.iY - iDownPt.iY > iView.U(120) && Abs(aPt.iX - iDownPt.iX) < iView.U(80))
             {

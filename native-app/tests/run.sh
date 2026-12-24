@@ -10,6 +10,7 @@ mkdir -p "$OUT"
 core_for() {   # extra core sources per test
   case "$1" in
     ytm) echo "../core/json.cpp ../core/ytm.cpp" ;;
+    lang) echo "../core/lang.cpp ../core/id3.cpp ../core/json.cpp" ;;
     hls|id3) echo "../core/$1.cpp ../core/json.cpp" ;;   # json.cpp defines yt::Str::npos (own containers)
     mp3dec) echo "../core/mp3dec.cpp ../core/flac.cpp $OUT/mp3impl.o" ;;   # minimp3 is C: built with gcc below
     gfx) echo "-Isymbian_mock ../core/aa.cpp ../symbian/ui_gfx.cpp" ;;   # painter on a mock Symbian gc

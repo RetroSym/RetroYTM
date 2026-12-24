@@ -181,6 +181,8 @@ const char* FrameKey(const unsigned char* id, size_t n) {
     if (s == "TIT2" || s == "TT2") return "title";
     if (s == "TPE1" || s == "TP1") return "artist";
     if (s == "TALB" || s == "TAL") return "album";
+    if (s == "TCON" || s == "TCO") return "genre";
+    if (s == "TLAN" || s == "TLA") return "lang";
     return 0;
 }
 
@@ -221,6 +223,8 @@ bool ReadTagsV2(const unsigned char* data, size_t len, Tags& out) {
         Str* field = 0;
         if (strcmp(key, "title") == 0) field = &out.title;
         else if (strcmp(key, "artist") == 0) field = &out.artist;
+        else if (strcmp(key, "genre") == 0) field = &out.genre;
+        else if (strcmp(key, "lang") == 0) field = &out.lang;
         else field = &out.album;
         if (!field->empty()) continue;
         Str t = TextFrame(body, n);

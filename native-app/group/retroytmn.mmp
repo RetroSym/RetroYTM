@@ -24,7 +24,7 @@ SOURCE          ui_eq.cpp
 
 SOURCEPATH      ..\core
 SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
-SOURCE          flac.cpp resample.cpp omtp.cpp mp3dec.cpp webp_cover.cpp
+SOURCE          flac.cpp resample.cpp omtp.cpp mp3dec.cpp webp_cover.cpp lang.cpp
 
 // minimp3 (CC0, see core\mp3\COPYING), compiled as C
 SOURCEPATH      ..\core\mp3

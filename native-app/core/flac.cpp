@@ -469,6 +469,8 @@ static void ParseVorbisComment(const unsigned char* aB, size_t aN, Tags& aTags)
         if (KeyEq(c, eq, "TITLE")) { if (aTags.title.empty()) aTags.title = Str(val, vlen2); }
         else if (KeyEq(c, eq, "ARTIST")) { if (aTags.artist.empty()) aTags.artist = Str(val, vlen2); }
         else if (KeyEq(c, eq, "ALBUM")) { if (aTags.album.empty()) aTags.album = Str(val, vlen2); }
+        else if (KeyEq(c, eq, "GENRE")) { if (aTags.genre.empty()) aTags.genre = Str(val, vlen2); }
+        else if (KeyEq(c, eq, "LANGUAGE")) { if (aTags.lang.empty()) aTags.lang = Str(val, vlen2); }
     }
 }
 

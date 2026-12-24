@@ -14,6 +14,7 @@ public:
     ~CLocalSong() { delete iPath; delete iTitle; delete iArtist; delete iAlbum; }
     HBufC* iPath; HBufC* iTitle; HBufC* iArtist; HBufC* iAlbum;
     TBuf<16> iId;                // "loc:%08x"
+    TBuf<20> iLang;              // guessed language name (core/lang.h), "Other" when unknown
     TInt iSize, iMtime;          // change detection
     TInt iRate, iBits, iChannels; // FLAC STREAMINFO (0 when unknown)
     TBool HiRes() const { return iBits > 16 || iRate > 48000; }
