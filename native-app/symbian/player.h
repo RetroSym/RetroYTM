@@ -156,6 +156,7 @@ private:
     void DeleteDl(CDownload*& aD);
     CDownload* FindDl(TInt aTag);
     void FailDl(CDownload* aD, const TDesC& aWhy);
+    void LogFirstAudio();
     void NextSeg(CDownload* aD);
     void DownloadDone(CDownload* aD);
     void Prefetch();
@@ -198,5 +199,7 @@ private:
     RQItemArray iDlq;
     RQItemArray iDownloads;
     RArray<TBuf<24> > iRefetched;
+    TInt64 iTapUs;          // StartL time of a not-local song until its first audio (0 = none)
+    const char* iTapHow;    // stream / prefetched / cached ...
 };
 #endif

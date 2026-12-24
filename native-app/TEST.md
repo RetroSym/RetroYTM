@@ -3,6 +3,24 @@
 Install `dist/RetroYTMn.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.2.36 Streaming
+- [ ] Tap an online song that is not cached: log "perf: tap -> first audio N ms (stream, M ms buffered)".
+      Note N for 5 songs (was about 4-6 s from tap; M is now ~13800, 2 segments, was ~21000).
+- [ ] Next song after the current finished downloading: "perf: tap -> first audio N ms (prefetched, ...)", N under 1 s.
+- [ ] Segment lines "net: id N prio 1 GET rr...googlevideo.com ... reused" while thumbnails load (were all new-conn
+      in 0.2.36 logs); thumbnails still arrive.
+- [ ] "resolve ok: ... client K": the next song starts at client K (its first "resolve" line, if any, names K).
+- [ ] A song refused by every client ("LOGIN_REQUIRED Sign in to confirm you're not a bot"): log "every client
+      refused, new session and once more" (at most once a minute), then either "resolve ok" or
+      "player <id>: no playable stream, retrying once", and only after that "Cannot play" and "perf: tap -> Cannot play".
+- [ ] Wi-Fi off while a song loads: "resolve <id> client N: net -14 ..., once more", then one failure, no session
+      fetch, no walk over all clients.
+- [ ] Leave the app idle (nothing playing) for 2 min: "net: idle 90 s, connection closed"; next tap reconnects.
+- [ ] If "-4" shows again (DNS/RConnection): log "net: -4 from the network service: new socket-server session",
+      then either the request works ("net: network service works again") or "network service busy, retry in 15 s"
+      and the screen says "Phone network service busy. Restart the phone if it stays"; there is no storm
+      of "DNS lookup failed -4" / "connection up" lines (at most one round each 15 s).
+
 ## 0.2.36 Opus
 - [ ] Copy a .opus file (e.g. `ffmpeg -i in.flac -c:a libopus -b:a 128k x.opus`), an Opus-in-.ogg and an Opus-in-.oga
       to the music folder: all three show in On this phone after the rescan with title / artist / album from the tags.
