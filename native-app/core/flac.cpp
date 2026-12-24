@@ -378,10 +378,82 @@ bool FlacDecoder::Rewind()
     return true;
 }
 
+// Finds the first valid frame header at or after aOff (header CRC-8 checked). Returns its
+// byte offset and first sample. Used to seek in files without a SEEKTABLE.
+static bool ProbeFrame(FlacInput* aIn, unsigned long long aOff, unsigned long long aEnd,
+                       unsigned int aInfoBlock, unsigned long long& aFoundOff, unsigned long long& aSample)
+{
+    unsigned char buf[4096 + 32];
+    unsigned long long scanned = 0;
+    while (scanned < 262144ULL && aOff + scanned < aEnd) {
+        if (!aIn->Seek(aOff + scanned)) return false;
+        size_t n = aIn->Read(buf, sizeof(buf));
+        if (n < 20) return false;
+        for (size_t i = 0; i + 20 <= n && i < 4096; i++) {
+            if (buf[i] != 0xFF || (buf[i + 1] & 0xFE) != 0xF8) continue;
+            unsigned bs = buf[i + 2] >> 4, sr = buf[i + 2] & 15;
+            if (bs == 0 || sr == 15 || (buf[i + 3] & 1) || ((buf[i + 3] >> 4) > 10)) continue;
+            size_t p = i + 4;
+            unsigned char lead = buf[p];
+            int extra = lead < 0x80 ? 0 : lead < 0xC0 ? -1 : lead < 0xE0 ? 1 : lead < 0xF0 ? 2 :
+                        lead < 0xF8 ? 3 : lead < 0xFC ? 4 : lead < 0xFE ? 5 : 6;
+            if (extra < 0) continue;
+            unsigned long long num = extra == 0 ? lead : (unsigned long long)(lead & (0x3F >> extra));
+            p++;
+            bool ok = true;
+            for (int k = 0; k < extra; k++, p++) {
+                if ((buf[p] & 0xC0) != 0x80) { ok = false; break; }
+                num = (num << 6) | (buf[p] & 0x3F);
+            }
+            if (!ok) continue;
+            unsigned blk = 0;
+            if (bs == 1) blk = 192;
+            else if (bs <= 5) blk = 576u << (bs - 2);
+            else if (bs == 6) { blk = buf[p] + 1u; p++; }
+            else if (bs == 7) { blk = ((buf[p] << 8) | buf[p + 1]) + 1u; p += 2; }
+            else blk = 256u << (bs - 8);
+            if (sr == 12) p++; else if (sr == 13 || sr == 14) p += 2;
+            if (Crc8(buf + i, p - i) != buf[p]) continue;
+            aFoundOff = aOff + scanned + i;
+            aSample = (buf[i + 1] & 1) ? num : num * (aInfoBlock ? aInfoBlock : blk);
+            return true;
+        }
+        scanned += 4096;
+    }
+    return false;
+}
+
 bool FlacDecoder::SeekSample(unsigned long long aSample)
 {
     Impl& d = *iImpl;
     if (!d.in || d.audioOffset == 0) return false;
+    unsigned long long size = d.in->SizeBytes();
+    unsigned long long total = d.info.totalSamples;
+    if (d.seek.size() == 0 && aSample > 0 && size > d.audioOffset && total > 0) {
+        // no seek table: bisect-ish on the byte offset using frame header sample numbers
+        unsigned long long span = size - d.audioOffset;
+        unsigned long long rate = d.info.sampleRate ? d.info.sampleRate : 44100;
+        unsigned long long lead = rate / 2;               // land about 0.5 s early
+        unsigned long long tgt = aSample > lead ? aSample - lead : 0;
+        unsigned int fixedBlk = d.info.minBlockSize == d.info.maxBlockSize ? d.info.maxBlockSize : 0;
+        unsigned long long off = d.audioOffset + (unsigned long long)((double)span * (double)tgt / (double)total);
+        for (int it = 0; it < 12; it++) {
+            unsigned long long fo, fs;
+            if (!ProbeFrame(d.in, off, size, fixedBlk, fo, fs)) break;
+            if (fs <= aSample && aSample - fs <= rate * 2) {
+                if (!d.in->Seek(fo)) return false;
+                d.ResetBitReader();
+                d.decodedFrames = fs;
+                d.lastBlock = d.lastBits = d.lastRate = 0;
+                d.error = 0;
+                return true;
+            }
+            double bps = (double)(fo - d.audioOffset + 1) / (double)(fs + 1);   // bytes per sample so far
+            if (fs > aSample) off = fo > (unsigned long long)((fs - tgt) * bps) ? fo - (unsigned long long)((fs - tgt) * bps) : d.audioOffset;
+            else off = fo + (unsigned long long)((tgt - fs) * bps);
+            if (off < d.audioOffset) off = d.audioOffset;
+        }
+    }
     unsigned long long pos = 0;
     unsigned long long off = d.audioOffset;
     for (size_t i = 0; i < d.seek.size(); i++) {

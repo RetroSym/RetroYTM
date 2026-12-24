@@ -2,6 +2,7 @@
 #include <coemain.h>
 #include <eikenv.h>
 #include <eikappui.h>
+#include <aknappui.h>
 #include <eikon.hrh>
 #include <e32keys.h>
 #include <apgtask.h>
@@ -68,7 +69,7 @@ void CUiView::ConstructL(MUiThumbSource* aThumbSource)
     UiLog(_L("boot: view hook model"));
     iModel.SetObserver(this);
     iModel.SetHost(this);
-    SetExtentToWholeScreen();
+    SetRect(iAvkonAppUi->ClientRect());
     ActivateL();
     iTopDirty = iBottomDirty = ETrue;
     UiLog(_L("boot: view home page activated"));
@@ -1340,7 +1341,7 @@ void CUiView::Relayout()
 void CUiView::HandleResourceChange(TInt aType)
     {
     CCoeControl::HandleResourceChange(aType);
-    if (aType == KEikDynamicLayoutVariantSwitch) SetExtentToWholeScreen();
+    if (aType == KEikDynamicLayoutVariantSwitch) SetRect(iAvkonAppUi->ClientRect());
     }
 
 void CUiView::HandlePointerEventL(const TPointerEvent& aEvent)

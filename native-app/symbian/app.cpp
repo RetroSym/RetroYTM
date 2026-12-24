@@ -79,7 +79,7 @@ void CYtmAppUi::ConstructL()
 
 void CYtmAppUi::ConstructPartsL()
     {
-    if (StatusPane()) StatusPane()->MakeVisible(EFalse);
+    // status pane stays visible (Belle drag-down status bar); the view fills ClientRect()
     if (Cba()) Cba()->MakeVisible(EFalse);
     RFs& fs = iEikonEnv->FsSession();
     TEntry e;
