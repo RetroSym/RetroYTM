@@ -263,10 +263,13 @@ TInt CStreamAdapter::Resolve(const TDesC8& aVideoId, TInt aTag, TInt aAttempt, M
     CancelResolve(aTag);
     TJob* j = new TJob;
     if (!j) return KErrNoMemory;
-    j->iTag = aTag; j->iClient = aAttempt < 0 ? 0 : aAttempt; j->iStartClient = j->iClient;
+    TInt n = (TInt)iSess.Clients().size();
+    j->iTag = aTag; j->iTried = aAttempt < 0 ? 0 : aAttempt; j->iStartClient = j->iTried;
+    j->iBase = iGood < n ? iGood : 0;
+    j->iClient = n > 0 ? (j->iBase + j->iTried) % n : 0;
     j->iVid = tc::Str8(aVideoId); j->iObs = &aObs;
     if (iJobs.Append(j) != KErrNone) { delete j; return KErrNoMemory; }
-    if (j->iClient >= (TInt)iSess.Clients().size()) {
+    if (j->iTried >= n) {
         // no more clients: report from the scheduler's next turn, not inside this call
         j->iWaiting = EFalse;
         j->iStage = -1;
@@ -312,12 +315,18 @@ void CStreamAdapter::SendPlayer(TJob* aJ)
 void CStreamAdapter::NextClient(TJob* aJ, const char* aWhy)
 {
     LogF("resolve %s client %d: %s", aJ->iVid.c_str(), aJ->iClient, aWhy);
-    aJ->iClient++;
-    if (aJ->iClient >= (TInt)iSess.Clients().size()) {
-        if (!aJ->iSessionRetried && !iSess.Young()) {
-            // a stale visitorData is the usual cause: once more with a new one
+    TInt n = (TInt)iSess.Clients().size();
+    aJ->iTried++;
+    aJ->iClient = n > 0 ? (aJ->iBase + aJ->iTried) % n : 0;
+    if (aJ->iTried >= n) {
+        // a stale visitorData is the usual cause: once more with a new one. The bot check
+        // ("Sign in to confirm you're not a bot") on every client also cleared with a new
+        // one (36d 22:05:17) while the old was 4 min "young": refetch then too, at most once a minute
+        if (!aJ->iSessionRetried && (!iSess.Young() || (aJ->iBot && iSess.AgeSecs() >= 60))) {
+            LogF("resolve %s: every client refused, new session and once more", aJ->iVid.c_str());
             aJ->iSessionRetried = ETrue;
-            aJ->iClient = aJ->iStartClient;
+            aJ->iTried = aJ->iStartClient;
+            aJ->iClient = n > 0 ? (aJ->iBase + aJ->iTried) % n : 0;
             aJ->iWaiting = ETrue;
             iSess.Reset();
             iSess.Ensure(*this);
@@ -355,11 +364,12 @@ void CStreamAdapter::Succeed(TJob* aJ, const yt::Playlist& aPl, const yt::Str&)
         if (aJ->iInfo.hasLoudness) info->iLoudnessCb = (TInt)(aJ->iInfo.loudness * 100.0);
     }
     iUa = iSess.Clients()[aJ->iClient].ua;
+    iGood = aJ->iClient;
     Remove(aJ);
     MResolveObserver* o = aJ->iObs;
     TInt tag = aJ->iTag;
     delete aJ;
-    LogF("resolve ok: %d segments, %d ms", info ? info->iSegUrls.Count() : 0, info ? info->iTotalMs : 0);
+    LogF("resolve ok: %d segments, %d ms, client %d", info ? info->iSegUrls.Count() : 0, info ? info->iTotalMs : 0, iGood);
     o->ResolveDone(tag, err, info);
     delete info;
 }
@@ -369,6 +379,16 @@ void CStreamAdapter::NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aB
     TJob* j = Find(aTag);
     if (!j) return;
     if (aErr != KErrNone) {
+        if (aErr != -5 /* RTLS_E_HTTP */ && aErr != -6 /* RTLS_E_PROTO */ && aErr != -7 /* RTLS_E_REDIRECTS */) {
+            // the network failed, not the client: other clients (and a new session) would only hit
+            // the same dead network (36f: 6 requests and a session drop per song). Same client once more.
+            LogF("resolve %s client %d: net %d http %d%s", j->iVid.c_str(), j->iClient, aErr, aHttp,
+                j->iNetRetried ? "" : ", once more");
+            if (j->iNetRetried) { Fail(j, aErr); return; }
+            j->iNetRetried = ETrue;
+            SendPlayer(j);
+            return;
+        }
         TBuf8<48> w;
         w.Format(_L8("net %d http %d"), aErr, aHttp);
         w.Append(TChar(0));
@@ -380,7 +400,11 @@ void CStreamAdapter::NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aB
     if (j->iStage == EStPlayer) {
         yt::PlayerInfo info;
         if (!yt::ParsePlayer(body, info)) { NextClient(j, "player answer is not JSON"); return; }
-        if (info.status != "OK") { NextClient(j, (info.status + " " + info.reason).c_str()); return; }
+        if (info.status != "OK") {
+            if (info.status == "LOGIN_REQUIRED") j->iBot = ETrue;
+            NextClient(j, (info.status + " " + info.reason).c_str());
+            return;
+        }
         if (info.hls.empty()) { NextClient(j, "no HLS manifest (direct client)"); return; }
         j->iInfo = info;
         j->iStage = EStMaster;

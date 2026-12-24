@@ -60,6 +60,7 @@ public:
     const yt::Vec<yt::Client>& Clients() const { return iClients; }
     TBool Have() const;                        // fresh visitorData present
     TBool Young() const;                       // fetched in the last 10 minutes
+    TInt AgeSecs() const { return iAt ? UnixNow() - iAt : KMaxTInt; }
     // Calls aWaiter.SessionReady once there is a session; synchronously when it is already there.
     void Ensure(MSessionWaiter& aWaiter);
     void Reset();                              // forget visitorData (stale)
@@ -94,13 +95,15 @@ private:
     struct TJob
     {
         TInt iTag, iStage, iClient, iStartClient;
-        TBool iSessionRetried, iWaiting;
+        TInt iBase, iTried;                    // iClient = (iBase + iTried) % clients; iBase = last good client
+        TBool iSessionRetried, iWaiting, iNetRetried, iBot;
         yt::Str iVid, iMasterGroupTrack, iMediaUrl;
         yt::PlayerInfo iInfo;
         MResolveObserver* iObs;
-        TJob() : iTag(0), iStage(0), iClient(0), iStartClient(0), iSessionRetried(EFalse), iWaiting(ETrue), iObs(NULL) {}
+        TJob() : iTag(0), iStage(0), iClient(0), iStartClient(0), iBase(0), iTried(0), iSessionRetried(EFalse),
+                 iWaiting(ETrue), iNetRetried(EFalse), iBot(EFalse), iObs(NULL) {}
     };
-    CStreamAdapter(CNetHub& aHub, CYtSession& aSess) : iHub(aHub), iSess(aSess), iCb(NULL) {}
+    CStreamAdapter(CNetHub& aHub, CYtSession& aSess) : iHub(aHub), iSess(aSess), iCb(NULL), iGood(0) {}
     static TInt FailCb(TAny* aPtr);
     virtual void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
     virtual void SessionReady(TInt aErr);
@@ -114,6 +117,7 @@ private:
     CYtSession& iSess;
     CAsyncCallBack* iCb;
     yt::Str iUa;
+    TInt iGood;                  // client that resolved last: tried first (this run only)
     RPointerArray<TJob> iJobs;
 };
 

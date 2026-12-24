@@ -1,7 +1,9 @@
 #include "player.h"
 #include "log.h"
 
-static const TInt KStartMs = 20000;      // start playing once this much audio is converted
+// start playing once this much audio is converted. Was 20 s = 3 HLS segments (~6.9 s each); a segment
+// comes in 75-300 ms (25x realtime, 0.2.36 logs), so 2 are enough and the first audio is a segment sooner
+static const TInt KStartMs = 12000;
 static const TInt KRestartMs = 8000;     // restarting after the end of what we had
 static const TInt KMaxRetry = 2;
 static const TInt KMaxAttempt = 6;       // client chain retries via Resolve(aAttempt)
@@ -50,6 +52,13 @@ static void Id8(const TDesC& aId, TDes8& aOut)
     aOut.Copy(aId.Left(aOut.MaxLength()));
 }
 
+static TInt64 NowUs()
+{
+    TTime t;
+    t.UniversalTime();
+    return t.Int64();
+}
+
 // ------------------------------------------------------------------ download
 class CDownload : public CBase
 {
@@ -80,10 +89,11 @@ public:
     TInt iState;
     RPointerArray<HBufC8> iSegs;
     TInt iSi, iFrames, iRate, iTotalMs, iDurMs, iLoudCb, iRetries, iAttempt;
+    TBool iAutoRetried;      // this is the one automatic retry after a failed start
     TBuf<64> iError;
 private:
     CDownload() : iState(EDlResolving), iSi(0), iFrames(0), iRate(0), iTotalMs(0), iDurMs(0),
-                  iLoudCb(KNoLoudness), iRetries(0), iAttempt(0) {}
+                  iLoudCb(KNoLoudness), iRetries(0), iAttempt(0), iAutoRetried(EFalse) {}
 };
 
 // ------------------------------------------------------------------ setup
@@ -94,7 +104,7 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
       iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
-      iDl(NULL), iPre(NULL), iBg(NULL)
+      iDl(NULL), iPre(NULL), iBg(NULL), iTapUs(0), iTapHow("")
 {
 }
 
@@ -588,15 +598,20 @@ void CPlayer::StartL(TInt aIndex)
     iLocalDurMs = 0;
     TQItem item = iQ->At(aIndex);
     TRAPD(he, iHistory->AddL(item));
+    iTapUs = IsLocal(item) ? 0 : NowUs();
     if (iPre && iPre->iItem.iId == item.iId) {
         iDl = iPre; iPre = NULL; iDl->iPri = 0;
+        iTapHow = iDl->iState == EDlDone ? "prefetched" : "prefetching";
     } else if (iBg && iBg->iItem.iId == item.iId) {
         iDl = iBg; iBg = NULL; iDl->iPri = 0;
+        iTapHow = "saving";
         Pump();
     } else if (CachedItem(item)) {
         iDl = NULL;
+        iTapHow = "cached";
     } else {
         DropPrefetch();
+        iTapHow = "stream";
         iDl = StartDownload(item, 0);
         if (!iDl) User::Leave(KErrNoMemory);
     }
@@ -716,6 +731,7 @@ void CPlayer::MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& aDu
     if (iVol) iVol->Start();              // re-register the volume key target at every play
     iFails = 0;
     LogF("player playing dur %d ms, volume keys seen %d", iAudioDurMs, iVol ? iVol->Seen() : -1);
+    LogFirstAudio();
     SetState(EPlayPlaying);
     Changed();
 }
@@ -743,6 +759,7 @@ void CPlayer::PcmOpened(TInt aError, TInt aDurMs)
     if (iVol) iVol->Start();
     iFails = 0;
     LogF("player pcm playing dur %d ms, volume keys seen %d", iAudioDurMs, iVol ? iVol->Seen() : -1);
+    LogFirstAudio();
     SetState(EPlayPlaying);
     Changed();
 }
@@ -864,7 +881,22 @@ void CPlayer::Tick()
     const TQItem* c = iQ->Current();
     if (c) {
         if (iDl && iDl->iState == EDlError && iDl->iItem.iId == c->iId) {
-            if (iState != EPlayError) {
+            if (iState == EPlayLoading && !iDl->iAutoRetried && !iOpening && !iAudio && !iPcm) {
+                // nothing plays yet: one more full try (new session/client chain/connection) before "Cannot play"
+                TQItem item = iDl->iItem;
+                TBuf8<24> id8;
+                Id8(item.iId, id8);
+                TBuf8<64> why;
+                why.Copy(iDl->iError);
+                LogF("player %S: %S, retrying once", &id8, &why);
+                DeleteDl(iDl);
+                iDl = StartDownload(item, 0);
+                if (iDl) iDl->iAutoRetried = ETrue;
+                else SetError(KErrNoMemory, _L("out of memory"));
+                Changed();
+            } else if (iState != EPlayError) {
+                if (iTapUs) LogF("perf: tap -> Cannot play %d ms (%s)", (TInt)((NowUs() - iTapUs) / 1000), iTapHow);
+                iTapUs = 0;
                 SetError(KErrGeneral, iDl->iError);
                 Changed();
             } else if (++iErrTicks > KErrSkipTicks && iFails < 3 && iQ->Index() + 1 < iQ->Count()) {
@@ -951,8 +983,18 @@ void CPlayer::FailDl(CDownload* aD, const TDesC& aWhy)
     aD->iError.Copy(aWhy.Left(aD->iError.MaxLength()));
     TBuf8<24> id8;
     Id8(aD->iItem.iId, id8);
-    LogF("player download %S failed", &id8);
+    TBuf8<64> why;
+    why.Copy(aWhy.Left(why.MaxLength()));
+    LogF("player download %S failed: %S", &id8, &why);
     Changed();
+}
+
+// first audio of a song started from the queue (tap, next, auto-advance): "perf: tap -> first audio"
+void CPlayer::LogFirstAudio()
+{
+    if (!iTapUs) return;
+    LogF("perf: tap -> first audio %d ms (%s, %d ms buffered)", (TInt)((NowUs() - iTapUs) / 1000), iTapHow, iOpenedMs);
+    iTapUs = 0;
 }
 
 void CPlayer::ResolveDone(TInt aTag, TInt aErr, const CStreamInfo* aInfo)
@@ -960,7 +1002,10 @@ void CPlayer::ResolveDone(TInt aTag, TInt aErr, const CStreamInfo* aInfo)
     CDownload* d = FindDl(aTag);
     if (!d || d->iState != EDlResolving) return;
     if (aErr != KErrNone || !aInfo || aInfo->iSegUrls.Count() == 0) {
-        FailDl(d, _L("no playable stream"));
+        TBuf<64> why;
+        if (aErr == KErrNone || aErr == KErrNotFound) why.Copy(_L("no playable stream"));
+        else why.Format(_L("network error %d"), aErr);    // RTLS code from the stream source
+        FailDl(d, why);
         return;
     }
     d->iSegs.ResetAndDestroy();

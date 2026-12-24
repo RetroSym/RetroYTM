@@ -34,6 +34,8 @@ const TInt KFileBuf = 16384;
 const TInt KMaxHeaders = 32768;
 const TInt KMaxPostBody = 0x40000;
 const TInt KMaxRetries = 3;
+const TInt KIdleCloseUs = 90000000;  // no request for 90 s: close the connection (a long-held one went bad after a screen-off sleep, 0.2.36 log)
+const TInt KGraceMs = 300;           // after a playback request, hold thumbs/prefetch this long so the next segment reuses the connection
 
 struct TJob {
     volatile TInt iState;
@@ -127,6 +129,9 @@ public:
     TInt iFailErr;
     TInt iThumbN, iThumbErr, iThumbMs;   // thumbnail jobs: logged 1 line per 20
     rtls_io iIo;
+    TInt iLastPrio;         // priority / end tick of the last job (host-affinity grace)
+    TUint32 iLastEnd;
+    TBool iSsReset;         // this job already reconnected the socket server after -4
 
     TInt Wait(TRequestStatus& aStat, TInt aSecs, TInt aWhich);
     void CancelOp(TInt aWhich);
@@ -141,7 +146,38 @@ public:
     TInt Flush();
     TBool ShouldAbort();
     void AddTiming() { iTimings[iTimingN++ & 15] = User::FastCounter(); }
+    void SetStuck(TBool aOn) { iM->iStuck = aOn ? 1 : 0; gNetStuck = aOn ? 1 : 0; }
+    TInt ResetSs();
+    void BackOff(TInt aErr) { iFailTick = User::NTickCount(); iFailErr = aErr; }
+    TBool HoldLow();
 };
+
+static TInt MsSince(TUint32 aTick)
+{
+    TInt us = 1000;
+    HAL::Get(HALData::ENanoTickPeriod, us);     // microseconds per nano tick
+    return (TInt)(((TInt64)(TUint32)(User::NTickCount() - aTick) * (us > 0 ? us : 1000)) / 1000);
+}
+
+// KErrNoMemory (-4) from ESock (DNS, RConnection::Open/Start, socket open), seen on the 808 until a
+// restart: close every handle of this worker, then a new socket-server session (once per job).
+// Runs inside rtls callbacks: no rtls_drop here (StopNet closes the socket, as cb_connect always did)
+TInt CWorker::ResetSs()
+{
+    iSsReset = ETrue;
+    StopNet();
+    iSs.Close();
+    TInt err = iSs.Connect();
+    LogF("net: -4 from the network service: new socket-server session (%d)", err);
+    return err;
+}
+
+// a playback request just finished: its follow-up (next segment / next client) comes within
+// a UI turn; a thumbnail run first would close that kept-alive connection (36f: all new-conn)
+TBool CWorker::HoldLow()
+{
+    return iLastEnd && iLastPrio <= KNetPrioPlayback && MsSince(iLastEnd) < KGraceMs;
+}
 
 // Abort the running job: user cancel, shutdown, or a more urgent job waiting
 // while this one is prefetch/thumbnail class (it is requeued).
@@ -311,21 +347,18 @@ TInt CWorker::StartNet()
             // -4 seen on the 808 for every request until the phone was restarted: try a new
             // socket-server session once before giving up
             LogF("net: RConnection::Open failed %d", err);
-            iSs.Close();
-            TInt cerr = iSs.Connect();
+            TInt cerr = ResetSs();
             if (cerr == KErrNone) err = iConn.Open(iSs);
             else err = cerr;
             if (err != KErrNone) {
-                LogF("net: RConnection::Open failed again %d (new session: %d); the phone's network service looks stuck", err, cerr);
-                iM->iStuck = 1; gNetStuck = 1;
-                iFailTick = User::NTickCount();
-                iFailErr = err;
-                iM->iOffline = 1;
+                // not "offline": the UI then says the phone's network service is busy (gNetStuck)
+                LogF("net: RConnection::Open failed again %d (new session: %d); the phone's network service looks stuck, retry in 15 s", err, cerr);
+                SetStuck(ETrue);
+                BackOff(err);
                 return err;
             }
             LogLine("net: RConnection::Open worked on a new socket-server session");
         }
-        iM->iStuck = 0; gNetStuck = 0;
         iConnOpen = ETrue;
         TRequestStatus st;
         TCommDbConnPref pref;
@@ -337,6 +370,7 @@ TInt CWorker::StartNet()
         if (err == KErrNone || err == KErrCancel) break;
         LogF("net: start attempt %d failed %d", attempt + 1, err);
         StopNet();
+        if (err == KErrNoMemory && !iSsReset && ResetSs() != KErrNone) break;
         if (attempt == 1) {
             TUint cnt = 0;
             if (iConn.Open(iSs) == KErrNone) {
@@ -357,9 +391,13 @@ TInt CWorker::StartNet()
     if (err != KErrNone) {
         StopNet();
         if (err == KErrCancel) return err;     // preempted / cancelled: not an offline sign
+        BackOff(err);
+        if (err == KErrNoMemory) {
+            LogF("net: connection start failed -4 even on a new socket-server session (IAP %d): network service busy, retry in 15 s", iap);
+            SetStuck(ETrue);
+            return err;
+        }
         LogF("net: offline (connection start failed %d, IAP %d), retry in 15 s", err, iap);
-        iFailTick = User::NTickCount();
-        iFailErr = err;
         iM->iOffline = 1;
         return err;
     }
@@ -442,7 +480,7 @@ static int cb_connect(void* ctx, const char* host, int port, int* oserr)
     CWorker* w = W(ctx);
     const TInt KMaxAddrs = 8;
     const TInt KPerAddrSecs = 8;
-    for (TInt attempt = 0; attempt < 2; attempt++) {
+    for (TInt attempt = 0; attempt < 3; attempt++) {   // 3rd only after a -4 socket-server reset
         TInt err = w->StartNet();
         if (err == KErrCancel) return RTLS_E_CANCEL;
         if (err != KErrNone) { *oserr = err; return RTLS_E_NET; }
@@ -471,6 +509,17 @@ static int cb_connect(void* ctx, const char* host, int port, int* oserr)
             }
             if (err == KErrCancel) return RTLS_E_CANCEL;
             if (err == KErrNone && n == 0) err = KErrNotFound;
+            if (err == KErrNoMemory) {
+                LogLine("net: DNS lookup failed -4");
+                if (!w->iSsReset && w->ResetSs() == KErrNone) continue;
+                // every job did 2 connection restarts here at ~25/s before (36f 22:25:53): back off instead
+                LogLine("net: DNS still -4 on a new socket-server session: network service busy, retry in 15 s");
+                w->SetStuck(ETrue);
+                w->StopNet();
+                w->BackOff(KErrNoMemory);
+                *oserr = KErrNoMemory;
+                return RTLS_E_NET;
+            }
             if (err != KErrNone) {
                 LogF("net: DNS lookup failed %d", err);
                 if (!w->iFreshConn && attempt == 0 && err != KErrTimedOut) { w->StopNet(); continue; }
@@ -488,12 +537,16 @@ static int cb_connect(void* ctx, const char* host, int port, int* oserr)
             TRequestStatus st;
             w->iSock.Connect(addr, st);
             err = w->Wait(st, n > 1 ? KPerAddrSecs : KConnectSecs, W_SOCKET);
-            if (err == KErrNone) return 0;
+            if (err == KErrNone) {
+                if (gNetStuck) { w->SetStuck(EFalse); LogLine("net: network service works again"); }
+                return 0;
+            }
             w->iSock.Close();
             w->iSockOpen = EFalse;
             if (err == KErrCancel) return RTLS_E_CANCEL;
             lastErr = err;
         }
+        if (lastErr == KErrNoMemory && !w->iSsReset && w->ResetSs() == KErrNone) continue;
         if (!w->iFreshConn && attempt == 0 && lastErr != KErrTimedOut) { w->StopNet(); continue; }
         *oserr = lastErr;
         return lastErr == KErrTimedOut ? RTLS_E_TIMEOUT : RTLS_E_CONNECT;
@@ -659,6 +712,7 @@ void CWorker::RunJob(TJob* aJob)
     iFlen = 0;
     iPreempted = EFalse;
     iSawReuse = EFalse;
+    iSsReset = EFalse;
     aJob->iBodyLen = 0;
     aJob->iDone = 0;
     aJob->iTotal = -1;
@@ -751,7 +805,8 @@ void CWorker::RunJob(TJob* aJob)
     iJob = NULL;
 }
 
-static TJob* NextQueued(TNetImpl* aM)
+// aHoldLow: leave prefetch/thumbnail jobs queued (playback grace, see HoldLow)
+static TJob* NextQueued(TNetImpl* aM, TBool aHoldLow)
 {
     TJob* best = NULL;
     aM->iLock.Wait();
@@ -761,6 +816,7 @@ static TJob* NextQueued(TNetImpl* aM)
         if (!best || j->iPrio < best->iPrio || (j->iPrio == best->iPrio && j->iId < best->iId))
             best = j;
     }
+    if (best && aHoldLow && best->iPrio >= KNetPrioPrefetch) best = NULL;
     if (best) best->iState = ST_RUNNING;
     aM->iLock.Signal();
     return best;
@@ -818,9 +874,21 @@ static TInt WorkerMain(TAny* aArg)
     for (;;) {
         Sweep(m);
         if (m->iQuit) break;
-        TJob* j = NextQueued(m);
+        TBool hold = w->HoldLow();
+        TJob* j = NextQueued(m, hold);
         if (!j) {
             if (m->iDropReq) { m->iDropReq = 0; w->DropConn(); w->StopNet(); LogLine("net: idle, connection closed"); continue; }
+            if (hold) {
+                TInt left = KGraceMs - MsSince(w->iLastEnd);
+                m->iSem.Wait((left > 0 ? left : 1) * 1000);
+                continue;
+            }
+            if (w->iConnOpen || (w->iCtx && rtls_idle(w->iCtx))) {
+                if (m->iSem.Wait(KIdleCloseUs) == KErrTimedOut) {
+                    w->DropConn(); w->StopNet(); LogLine("net: idle 90 s, connection closed");
+                }
+                continue;
+            }
             m->iSem.Wait();
             continue;
         }
@@ -831,7 +899,10 @@ static TInt WorkerMain(TAny* aArg)
             j->iErr = RTLS_E_CANCEL;
             m->iLock.Wait(); j->iState = ST_DELIVER; m->iLock.Signal();
         } else {
+            TInt prio = j->iPrio;      // j may be swept by the UI once delivered
             w->RunJob(j);
+            w->iLastPrio = prio;
+            w->iLastEnd = User::NTickCount();
         }
         SignalUi(m, arg.iStat);
     }
