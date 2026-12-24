@@ -13,6 +13,11 @@ core_for() {   # extra core sources per test
     hls|id3) echo "../core/$1.cpp ../core/json.cpp" ;;   # json.cpp defines yt::Str::npos (own containers)
     mp3dec) echo "../core/mp3dec.cpp ../core/flac.cpp $OUT/mp3impl.o" ;;   # minimp3 is C: built with gcc below
     gfx) echo "-Isymbian_mock ../core/aa.cpp ../symbian/ui_gfx.cpp" ;;   # painter on a mock Symbian gc
+    hrquality) echo "../core/hrquality.cpp" ;;                      # Hi-Res streaming (core/hr*)
+    hrmatch) echo "../core/hrmatch.cpp ../core/hrquality.cpp ../core/json.cpp" ;;
+    hrprobe) echo "../core/hrprobe.cpp ../core/hrquality.cpp ../core/flac.cpp ../core/id3.cpp ../core/json.cpp" ;;
+    hrstream) echo "../core/hrstream.cpp ../core/hrprobe.cpp ../core/hrquality.cpp ../core/flac.cpp ../core/id3.cpp ../core/json.cpp" ;;
+    hrsource) echo "../core/hrsource.cpp ../core/hrmatch.cpp ../core/hrquality.cpp ../core/json.cpp" ;;
     *) echo "../core/$1.cpp" ;;
   esac
 }
