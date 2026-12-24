@@ -1,4 +1,5 @@
 #include "localscan.h"
+#include "vorbisdec.h"
 #include "textconv.h"
 #include "id3.h"
 #include "lang.h"
@@ -18,7 +19,7 @@ static TBool IsMusicExt(const TDesC& aName)
     return e.CompareF(_L(".mp3")) == 0 || e.CompareF(_L(".aac")) == 0 || e.CompareF(_L(".m4a")) == 0 ||
            e.CompareF(_L(".mp4")) == 0 || e.CompareF(_L(".wma")) == 0 || e.CompareF(_L(".amr")) == 0 ||
            e.CompareF(_L(".wav")) == 0 || e.CompareF(_L(".mid")) == 0 ||
-           e.CompareF(_L(".flac")) == 0;
+           e.CompareF(_L(".flac")) == 0 || e.CompareF(_L(".ogg")) == 0 || e.CompareF(_L(".oga")) == 0;
 }
 
 static TBool SkipDir(const TDesC& aName)
@@ -257,6 +258,12 @@ void CLocalScan::AddFile(const TDesC& aDir, const TEntry& aEntry)
         RFlacInput in;
         if (in.Open(iFs, path) == KErrNone) {
             yt::FlacReadTags(&in, tg, NULL, &fi);
+            in.Close();
+        }
+    } else if (path.Length() > 4 && (path.Right(4).CompareF(_L(".ogg")) == 0 || path.Right(4).CompareF(_L(".oga")) == 0)) {
+        RFlacInput in;
+        if (in.Open(iFs, path) == KErrNone) {
+            yt::OggReadTags(&in, tg, &fi);
             in.Close();
         }
     } else if (path.Length() > 4 && path.Right(4).CompareF(_L(".mp3")) == 0) {

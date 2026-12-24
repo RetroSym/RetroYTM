@@ -204,6 +204,8 @@ public:
                            TInt aKey, TBool aReplace) = 0;
     virtual void HostOpenL(TInt aPageType, const CUiItem* aItem) = 0;   // detail / settings / search
     virtual void HostRefresh() = 0;          // rebuild the page on top (rows changed)
+    virtual void HostStatusBar(TBool /*aShow*/) {}     // Settings > Display > Status bar
+    virtual void HostMinimize() {}                   // send the app to the background (music keeps playing)
     virtual void HostScaleChanged() {}       // Settings > Display > Size changed: unit + layout again
     virtual void HostFlush() {}              // draw what is pending now (a tap answers before slow work)
     virtual void HostBack() = 0;

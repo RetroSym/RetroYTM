@@ -22,6 +22,7 @@ enum TUiLibKey
     };
 const TInt KSetBench = 100;
 const TInt KSetExit = 101;
+const TInt KSetMinimize = 102;
 const TInt KListKeyLiked = 1;      // list page key of the phone's Liked songs (real_model EKeyLiked)
 const TInt KListKeyLocal = 3;      // real_model EKeyLocal / EKeyDownloads / EKeyCached / local sublists
 const TInt KListKeyDownloads = 4;

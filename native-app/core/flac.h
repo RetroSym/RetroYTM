@@ -120,6 +120,8 @@ private:
 // Reads VORBIS_COMMENT tags (title/artist/album) and, when aPictureOut is
 // non-null, the first PICTURE block (front cover preferred) into it as raw
 // JPEG/PNG bytes. aPictureOut is cleared first.
+// A Vorbis comment block (vendor string, then count and KEY=value entries) into aTags; also used for Ogg.
+void ParseVorbisComment(const unsigned char* aB, size_t aN, Tags& aTags);
 bool FlacReadTags(FlacInput* aIn, Tags& aTags, Vec<unsigned char>* aPictureOut, FlacInfo* aInfoOut = 0);
 
 }  // namespace yt

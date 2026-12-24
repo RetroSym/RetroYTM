@@ -18,7 +18,7 @@ public:
     static CUiPlayer* NewL(CUiView& aView);
     ~CUiPlayer();
     void SetTab(TInt aTab);
-    void ShowVolume();         // "volume bar: when changing": show it for about 2 s
+    void ShowVolume();         // "volume bar: when changing": show it for about 4 s
     TInt Tab() const { return iTab; }
     // CUiScreen
     TBool FullScreen() const { return ETrue; }
@@ -89,7 +89,7 @@ private:
     TPoint iDownPt;
     TInt64 iDownT;
     TBool iDragging;
-    TBool VolShown() const;    // always (setting) or inside the 2 s window
+    TBool VolShown() const;    // always (setting) or inside the 4 s window
     TInt64 iVolUntil;     // hidden-bar mode: shown until this time (us), 0 = hidden
     TInt iVolSeen;        // last volume (permille) seen, -1 = none yet
     TBool iArtDown;       // the press started on the cover

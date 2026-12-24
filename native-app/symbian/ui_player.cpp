@@ -331,6 +331,18 @@ void CUiPlayer::PaintContent(TUiPainter& aP, TInt aY0, TInt aY1)
     }
 
 // ------------------------------------------------------------------ static layer
+// a small loudspeaker with two sound waves (the button that shows the volume bar)
+static void DrawSpeaker(TUiPainter& p, TInt cx, TInt cy, TUint32 aCol)
+    {
+    TPoint body[6] = { TPoint(cx - p.U(11), cy - p.U(5)), TPoint(cx - p.U(5), cy - p.U(5)), TPoint(cx + p.U(2), cy - p.U(11)),
+                       TPoint(cx + p.U(2), cy + p.U(11)), TPoint(cx - p.U(5), cy + p.U(5)), TPoint(cx - p.U(11), cy + p.U(5)) };
+    p.Poly(body, 6, aCol);
+    TPoint w1[3] = { TPoint(cx + p.U(6), cy - p.U(5)), TPoint(cx + p.U(9), cy), TPoint(cx + p.U(6), cy + p.U(5)) };
+    TPoint w2[3] = { TPoint(cx + p.U(10), cy - p.U(9)), TPoint(cx + p.U(14), cy), TPoint(cx + p.U(10), cy + p.U(9)) };
+    p.Lines(w1, 3, aCol, p.U(2));
+    p.Lines(w2, 3, aCol, p.U(2));
+    }
+
 void CUiPlayer::RenderStaticL()
     {
     UpdateTint();
@@ -399,7 +411,7 @@ void CUiPlayer::RenderStaticL()
         if (vy + iView.U(14) < h - iView.U(52) && !VolShown())
             {
             bgc = Grad(vy);
-            p.TextCentre(cx, vy - iView.U(7), _L("VOL"), UiBlend(bgc, KUiFg, 450), iView.U(11));
+            DrawSpeaker(p, cx, vy, UiBlend(bgc, KUiFg, 700));
             }
         else if (vy + iView.U(14) < h - iView.U(52))
             {
@@ -474,7 +486,7 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
     TUint32 vbg = Grad(vy);
     TUint32 off = UiBlend(vbg, KUiFg, 550);
     if (!VolShown())
-        p.TextCentre(ax + a / 2, vy - iView.U(7), _L("VOL"), UiBlend(vbg, KUiFg, 450), iView.U(11));
+        DrawSpeaker(p, ax + a / 2, vy, UiBlend(vbg, KUiFg, 700));
     else
         {
         p.Icon(EIcMinus, ax + iView.U(12), vy, iView.U(16), off);
@@ -829,7 +841,7 @@ TBool CUiPlayer::VolShown() const
 void CUiPlayer::ShowVolume()
     {
     if (iView.Model().Setting(ESetVolBar) == 0) return;
-    iVolUntil = UiNowUs() + 2000000;
+    iVolUntil = UiNowUs() + 4000000;
     iStaticDirty = ETrue;
     iView.Redraw();
     }

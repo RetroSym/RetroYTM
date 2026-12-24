@@ -173,3 +173,18 @@ Host tests cover only the request builders (region); everything else here needs 
 - [ ] Stuck network service (cannot be forced; only if it happens again): log "net: RConnection::Open failed -4",
       then either "Open worked on a new socket-server session" (the retry helped) or "failed again ... looks stuck"
       and Home says "Phone network service stuck. Restart the phone". Normal starts: no such lines.
+
+### 0.2.36 feedback round (tester)
+- [ ] Now Playing, Settings > Display > Volume bar = "When changing volume": a small speaker button where the bar was;
+      tap it and the bar (- / +) shows for about 4 s (a volume key or - / + extends it), then goes away. "Always" is
+      unchanged (default).
+- [ ] Settings > Display > Status bar: Shown (default) / Hidden. Hidden = full screen, the view fills the screen;
+      the choice survives a restart.
+- [ ] Settings > Minimize (above Exit) and the app menu "Minimize": the app goes to the background, the music keeps
+      playing, the app comes back from the task switcher.
+- [ ] Ogg Vorbis (.ogg / .oga) on the phone: the files appear under Library > On this phone (title / artist / album
+      from the Vorbis comments, language and genre grouping too), play through the own PCM player (log "pcm ogg 44100
+      Hz 16-bit 2 ch"), seek and pause/play work, the end of a song goes to the next. Check CPU: no stutter on the
+      808 (the decoder is plain C, software float); note a long song's "perf:" lines. Not supported: Opus in Ogg
+      (.opus), files over 12 MB, more than 2 channels: the log says why ("pcm open failed (ogg): ...").
+      Host tests: tests/test_vorbisdec.cpp (decode within 1 LSB of ffmpeg, exact seek, tags).

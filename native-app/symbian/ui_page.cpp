@@ -504,6 +504,7 @@ void CUiPage::BuildL()
                 m.Setting(ESetOmtpFix) ? _L("On: mono, for CTIA headsets in an OMTP jack") : _L("Off: normal stereo"), EIcGear);
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("App"));
         LibRowL(EActSetting, KSetBench, _L("Scroll test"), _L("60 rows, frame stats in the log"), EIcQueue);
+        LibRowL(EActSetting, KSetMinimize, _L("Minimize"), _L("Keep playing in the background"), EIcDown);
         LibRowL(EActSetting, KSetExit, _L("Exit"), _L("Close RetroYTM"), EIcClose);
         break;
         }

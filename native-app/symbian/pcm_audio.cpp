@@ -76,7 +76,7 @@ CPcmAudio* CPcmAudio::NewL(MPcmAudioObserver& aObs, RFs& aFs)
 }
 
 CPcmAudio::CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs)
-    : CActive(CActive::EPriorityStandard), iObs(aObs), iFs(aFs), iIsMp3(EFalse), iPerfFrames(0), iPerfTicks(0), iDs(NULL),
+    : CActive(CActive::EPriorityStandard), iObs(aObs), iFs(aFs), iIsMp3(EFalse), iIsOgg(EFalse), iPerfFrames(0), iPerfTicks(0), iDs(NULL),
       iDecodeBuf(NULL), iMaxBlock(4096), iTmp(NULL), iTmpCapFrames(0),
       iQ(NULL), iQCap(0), iQHead(0), iQCount(0),
       iSrcRate(0), iSrcBits(0), iChannels(0), iOutRate(0), iTotalSamples(0),
@@ -106,13 +106,13 @@ CPcmAudio::~CPcmAudio()
     delete[] iDecodeBuf;
 }
 
-TBool CPcmAudio::DecOpen() { return iIsMp3 ? iMp3.Open(&iInput) : iDec.Open(&iInput); }
-const yt::FlacInfo& CPcmAudio::DecInfo() const { return iIsMp3 ? iMp3.Info() : iDec.Info(); }
-int CPcmAudio::DecDecode(int* aOut) { return iIsMp3 ? iMp3.DecodeFrame(aOut) : iDec.DecodeFrame(aOut); }
-TBool CPcmAudio::DecSeek(unsigned long long aSample) { return iIsMp3 ? iMp3.SeekSample(aSample) : iDec.SeekSample(aSample); }
-TBool CPcmAudio::DecRewind() { return iIsMp3 ? iMp3.Rewind() : iDec.Rewind(); }
-unsigned long long CPcmAudio::DecFrames() const { return iIsMp3 ? iMp3.DecodedFrames() : iDec.DecodedFrames(); }
-const char* CPcmAudio::DecError() const { return iIsMp3 ? iMp3.Error() : iDec.Error(); }
+TBool CPcmAudio::DecOpen() { return iIsOgg ? iOgg.Open(&iInput) : (iIsMp3 ? iMp3.Open(&iInput) : iDec.Open(&iInput)); }
+const yt::FlacInfo& CPcmAudio::DecInfo() const { return iIsOgg ? iOgg.Info() : (iIsMp3 ? iMp3.Info() : iDec.Info()); }
+int CPcmAudio::DecDecode(int* aOut) { return iIsOgg ? iOgg.DecodeFrame(aOut) : (iIsMp3 ? iMp3.DecodeFrame(aOut) : iDec.DecodeFrame(aOut)); }
+TBool CPcmAudio::DecSeek(unsigned long long aSample) { return iIsOgg ? iOgg.SeekSample(aSample) : (iIsMp3 ? iMp3.SeekSample(aSample) : iDec.SeekSample(aSample)); }
+TBool CPcmAudio::DecRewind() { return iIsOgg ? iOgg.Rewind() : (iIsMp3 ? iMp3.Rewind() : iDec.Rewind()); }
+unsigned long long CPcmAudio::DecFrames() const { return iIsOgg ? iOgg.DecodedFrames() : (iIsMp3 ? iMp3.DecodedFrames() : iDec.DecodedFrames()); }
+const char* CPcmAudio::DecError() const { return iIsOgg ? iOgg.Error() : (iIsMp3 ? iMp3.Error() : iDec.Error()); }
 
 void CPcmAudio::Open(const TDesC& aPath)
 {
@@ -128,6 +128,7 @@ void CPcmAudio::Open(const TDesC& aPath)
     }
     TInt dotAt = aPath.LocateReverse('.');
     iIsMp3 = dotAt >= 0 && aPath.Mid(dotAt).CompareF(_L(".mp3")) == 0;
+    iIsOgg = dotAt >= 0 && (aPath.Mid(dotAt).CompareF(_L(".ogg")) == 0 || aPath.Mid(dotAt).CompareF(_L(".oga")) == 0);
 #ifdef YT_MP3_VFP
     if (iIsMp3) {
         TBool hw = VfpWorks();
@@ -136,7 +137,7 @@ void CPcmAudio::Open(const TDesC& aPath)
     }
 #endif
     if (!DecOpen()) {
-        LogF("pcm open failed (%s): %s", iIsMp3 ? "mp3" : "flac", DecError());
+        LogF("pcm open failed (%s): %s", iIsOgg ? "ogg" : (iIsMp3 ? "mp3" : "flac"), DecError());
         iInput.Close();
         QueueNotify(EPcmNotifyOpen, KErrCorrupt);
         return;
@@ -146,7 +147,7 @@ void CPcmAudio::Open(const TDesC& aPath)
     iSrcBits = (TInt)info.bitsPerSample;
     iChannels = (TInt)info.channels;
     iTotalSamples = info.totalSamples;
-    LogF("pcm %s %d Hz %d-bit %d ch", iIsMp3 ? "mp3" : "flac", iSrcRate, iSrcBits, iChannels);
+    LogF("pcm %s %d Hz %d-bit %d ch", iIsOgg ? "ogg" : (iIsMp3 ? "mp3" : "flac"), iSrcRate, iSrcBits, iChannels);
 
     if (iChannels < 1 || iChannels > 2 || iSrcRate == 0 ||
         (iSrcBits != 16 && iSrcBits != 20 && iSrcBits != 24 && iSrcBits != 32)) {

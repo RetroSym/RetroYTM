@@ -66,6 +66,8 @@ public:
     void HostRefresh();
     void HostFlush();
     void HostScaleChanged();
+    void HostStatusBar(TBool aShow);
+    void HostMinimize();
     void HostBack();
     void HostExit();
     TInt HostPageType();

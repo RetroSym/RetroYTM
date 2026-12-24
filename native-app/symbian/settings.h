@@ -46,6 +46,7 @@ public:
     TInt iSortOther;
     TBuf8<128> iEq;                    // equaliser and sound effects (core/eq.h EqFormat text)
     TInt iUiScale;                     // 0 Normal, 1 Large, 2 Larger (CUiView unit x1.0 / 1.15 / 1.3)
+    TInt iStatusBar;                   // 1 = the phone status bar stays visible (default), 0 = hidden, full screen
     TInt iVolBar;                      // Now Playing volume bar: 0 always, 1 only when changing volume
     TInt iRegion;                      // 0 = auto (phone locale), else an index into the region list (ytm.cpp)
     TInt iRotation;                    // screen rotation: -1 device default, 0 auto, 1 portrait, 2 landscape

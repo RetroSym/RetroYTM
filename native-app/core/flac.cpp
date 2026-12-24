@@ -516,7 +516,7 @@ static bool KeyEq(const unsigned char* aP, size_t aLen, const char* aKey)
     return i == aLen && aKey[i] == 0;
 }
 
-static void ParseVorbisComment(const unsigned char* aB, size_t aN, Tags& aTags)
+void ParseVorbisComment(const unsigned char* aB, size_t aN, Tags& aTags)
 {
     if (aN < 8) return;
     size_t pos = 0;

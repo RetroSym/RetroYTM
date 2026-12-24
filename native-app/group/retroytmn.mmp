@@ -24,11 +24,13 @@ SOURCE          ui_eq.cpp
 
 SOURCEPATH      ..\core
 SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
-SOURCE          flac.cpp resample.cpp omtp.cpp mp3dec.cpp webp_cover.cpp lang.cpp
+SOURCE          flac.cpp resample.cpp omtp.cpp mp3dec.cpp webp_cover.cpp lang.cpp vorbisdec.cpp
 
 // minimp3 (CC0, see core\mp3\COPYING), compiled as C
 SOURCEPATH      ..\core\mp3
 SOURCE          minimp3_impl.c
+SOURCEPATH      ..\core\vorbis
+SOURCE          vorbis_impl.c
 
 // libwebp decoder (BSD-3-Clause, see core\webp\COPYING), minimal decoder set
 SOURCEPATH      ..\core\webp\src\dec

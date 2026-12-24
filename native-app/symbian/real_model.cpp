@@ -35,7 +35,7 @@ enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion, ESkStatusBar
     };
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
@@ -143,6 +143,7 @@ void CRealModel::StartL()
     LogLine("boot: model start settings");
     CSettings& st = iSvc->Settings();
     if (st.iRotation >= 0) YtmApplyRotation(st.iRotation);   // the default was set at app start
+    if (!st.iStatusBar && iHost) iHost->HostStatusBar(EFalse);
     if (st.iUiScale > 0 && iHost)
         {
         gUiScalePct = st.iUiScale == 1 ? 115 : 130;
@@ -1920,6 +1921,7 @@ void CRealModel::AppMenuL()
     o->AppendL(_L("Clear the song cache"));
     o->AppendL(_L("About"));
     o->AppendL(_L("Exit"));
+    o->AppendL(_L("Minimize"));
     TInt i = Choose(_L("RetroYTM"), *o);
     CleanupStack::PopAndDestroy(o);
     switch (i)
@@ -1929,6 +1931,7 @@ void CRealModel::AppMenuL()
     case 2: SettingL(ESkClear); break;
     case 3: SettingL(ESkAbout); break;
     case 4: if (iHost) iHost->HostExit(); break;
+    case 5: if (iHost) iHost->HostMinimize(); break;
     default: break;
         }
     }
@@ -2606,6 +2609,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     }
     ROW(ESkRotation, _L("Screen rotation"), sub, EIcGear);
     ROW(ESkScale, _L("Size"), st.iUiScale == 1 ? _L("Large") : (st.iUiScale == 2 ? _L("Larger") : _L("Normal")), EIcGear);
+    ROW(ESkStatusBar, _L("Status bar"), st.iStatusBar ? _L("Shown (clock, battery, signal)") : _L("Hidden: full screen"), EIcGear);
     ROW(ESkVolBar, _L("Volume bar"), st.iVolBar ? _L("When changing volume (tap VOL to show)") : _L("Always"), EIcGear);
     TITLE(_L("Text"));
     ROW(ESkRomanize, _L("Romanise titles"), st.iRomanize ? _L("On: Indic scripts in Latin letters") : _L("Off"), EIcNote);
@@ -2627,6 +2631,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     ROW(KSetBench, _L("Scroll test"), _L("60 rows, frame stats in the log"), EIcQueue);
     sub.Copy(_L8("RetroYTM " RYTMN_VERSION));
     ROW(ESkAbout, _L("About"), sub, EIcLogo);
+    ROW(KSetMinimize, _L("Minimize"), _L("Keep playing in the background"), EIcDown);
     ROW(KSetExit, _L("Exit"), _L("Close RetroYTM (stops the music)"), EIcClose);
 #undef TITLE
 #undef ROW
@@ -2935,6 +2940,11 @@ void CRealModel::SettingL(TInt aArg)
         if (iHost) iHost->HostScaleChanged();
         break;
         }
+    case ESkStatusBar:
+        st.iStatusBar = st.iStatusBar ? 0 : 1;
+        st.Save();
+        if (iHost) iHost->HostStatusBar(st.iStatusBar != 0);
+        break;
     case ESkVolBar:
         {
         CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(2);
@@ -2996,6 +3006,7 @@ void CRealModel::SettingL(TInt aArg)
         Toast(t);
         break;
         }
+    case KSetMinimize: if (iHost) iHost->HostMinimize(); return;
     case KSetExit: if (iHost) iHost->HostExit(); return;
     default: break;
         }

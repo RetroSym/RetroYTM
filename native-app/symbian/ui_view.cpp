@@ -3,6 +3,7 @@
 #include <eikenv.h>
 #include <eikappui.h>
 #include <aknappui.h>
+#include <apgtask.h>
 #include <eikon.hrh>
 #include <e32keys.h>
 #include <apgtask.h>
@@ -407,6 +408,7 @@ void CUiView::DoAction(const TUiAction& a)
         break;
     case EActSetting:
         if (a.iArg == KSetExit) Exit();
+        else if (a.iArg == KSetMinimize) HostMinimize();
         else if (a.iArg == KSetBench) { TRAP_IGNORE(ShowBenchL()); }
         else
             {
@@ -517,6 +519,21 @@ void CUiView::HostOpenL(TInt aPageType, const CUiItem* aItem)
     }
 
 // draws the pending frame at once: a page opened by a tap shows (header, "Loading...") before its rows are built
+void CUiView::HostStatusBar(TBool aShow)
+    {
+    CEikStatusPane* sp = iAvkonAppUi->StatusPane();
+    if (!sp) return;
+    sp->MakeVisible(aShow);
+    SetRect(iAvkonAppUi->ClientRect());
+    }
+
+void CUiView::HostMinimize()
+    {
+    TApaTask task(CEikonEnv::Static()->WsSession());
+    task.SetWgId(CEikonEnv::Static()->RootWin().Identifier());
+    task.SendToBackground();
+    }
+
 void CUiView::HostScaleChanged()
     {
     SetUnit();
