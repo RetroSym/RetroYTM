@@ -28,6 +28,19 @@ EPOCROOT=$SDK/s60_32/
     -D__SYMBIAN32__ -D__GCCE__ -D__EPOC32__ -D__MARM__ -D__EABI__ -D__MARM_ARMV5__ \
     -c core/mp3/minimp3_vfp.c -o "$vo/minimp3_vfp.o"
   arm-none-symbianelf-ar rcs "${EPOCROOT}epoc32/release/armv5/urel/mp3vfp.lib" "$vo/minimp3_vfp.o"
+  # libopus decoder (BSD-3, core/opus): fixed point, no float API, no asm, scratch on a heap pseudo-stack
+  # (never alloca / VLAs on the 64 KB thread stack); own include paths, so its main.h / debug.h / config
+  # stay out of the app's USERINCLUDE. Linked as opusdec.lib.
+  oo="$B/opus"; mkdir -p "$oo"
+  for c in core/opus/src/*.c core/opus/celt/*.c core/opus/silk/*.c; do
+    arm-none-symbianelf-gcc -std=gnu89 -O2 -fno-unit-at-a-time -march=armv5te -mtune=arm1136j-s -msoft-float \
+      -pipe -Wall -nostdinc -include "$EPOCROOT/epoc32/include/gcce/gcce.h" -I"$EPOCROOT/epoc32/include" -I"$EPOCROOT/epoc32/include/stdapis" -I"$gccinc" \
+      -Icore/opus/include -Icore/opus/celt -Icore/opus/silk -DNDEBUG -DOPUS_BUILD -DFIXED_POINT -DDISABLE_FLOAT_API -DNONTHREADSAFE_PSEUDOSTACK \
+      -D__SYMBIAN32__ -D__GCCE__ -D__EPOC32__ -D__MARM__ -D__EABI__ -D__MARM_ARMV5__ \
+      -c "$c" -o "$oo/$(basename "$c" .c).o" 2>>"$oo/warn.log"
+  done
+  rm -f "${EPOCROOT}epoc32/release/armv5/urel/opusdec.lib"
+  arm-none-symbianelf-ar rcs "${EPOCROOT}epoc32/release/armv5/urel/opusdec.lib" "$oo"/*.o
 )
 (
   export EPOCROOT

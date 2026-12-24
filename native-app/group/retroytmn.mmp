@@ -24,7 +24,7 @@ SOURCE          ui_eq.cpp
 
 SOURCEPATH      ..\core
 SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
-SOURCE          flac.cpp resample.cpp omtp.cpp mp3dec.cpp webp_cover.cpp lang.cpp vorbisdec.cpp
+SOURCE          flac.cpp resample.cpp omtp.cpp mp3dec.cpp webp_cover.cpp lang.cpp vorbisdec.cpp opusdec.cpp
 
 // minimp3 (CC0, see core\mp3\COPYING), compiled as C
 SOURCEPATH      ..\core\mp3
@@ -53,11 +53,12 @@ START RESOURCE  retroytmn_reg.rss
 TARGETPATH      \private\10003a3f\import\apps
 END
 
-USERINCLUDE     ..\symbian ..\core ..\core\webp ..\core\mp3
+USERINCLUDE     ..\symbian ..\core ..\core\webp ..\core\mp3 ..\core\opus\include
 SYSTEMINCLUDE   \epoc32\include
 SYSTEMINCLUDE   \epoc32\include\stdapis
 
-STATICLIBRARY   rtlscore.lib bearssl.lib mp3vfp.lib
+// opusdec.lib: libopus fixed-point decoder (BSD-3, core\opus), built as C by build.sh
+STATICLIBRARY   rtlscore.lib bearssl.lib mp3vfp.lib opusdec.lib
 LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib eikctl.lib eikdlg.lib
 LIBRARY         avkon.lib ws32.lib apgrfx.lib fbscli.lib bitgdi.lib gdi.lib efsrv.lib bafl.lib
 LIBRARY         imageconversion.lib charconv.lib hal.lib
