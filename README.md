@@ -19,7 +19,7 @@ Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/R
 
 ### Requirements (what to install)
 - A **Nokia 808 PureView** (Symbian Belle). Other phones are untested.
-- **Only `RetroYTM-Native-<version>.sis`.** No Python and no other package is needed: it was installed and tested on a real 808 with that one file. (The SIS depends only on platform "S60 3rd Edition".) The app uses the phone's C library (Open C). The 808 has it already; if an install on another phone complains about a missing component, install `pips.sis` (Open C) first: [download](https://github.com/manojanasuri16/RetroArchive-vault/releases/download/pys60-2.0.0-runtime/pips.sis),.
+- **Only `RetroYTM-Native-<version>.sis`.** No Python and no other package is needed: it was installed and tested on a real 808 with that one file. (The SIS depends only on platform "S60 3rd Edition".) The app uses the phone's C library (Open C). The 808 has it already; if an install on another phone complains about a missing component, install `pips.sis` (Open C) first: [download](https://github.com/manojanasuri16/RetroArchive-vault/releases/download/pys60-2.0.0-runtime/pips.sis).
 - It is **self-signed**: in the phone's App. manager settings allow installing all software, and install from the file manager (the 808 refuses silent installs from a PC).
 - A data connection for streaming (Wi-Fi or mobile data; the app picks one by itself). Phone music needs none.
 - Updating from an older native version works over the top. Equaliser settings are kept between starts.
