@@ -2,7 +2,7 @@
 
 A native C++ music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch). No Python, no relay: it talks HTTPS straight to the music service with [RetroTLS](https://github.com/RetroSym/retrotls-s60) (BearSSL). Inspired by the desktop client ytm-rs.
 
-Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.2.37**.
+Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.2.38**.
 
 ### What it does
 - Plays **all the music on the phone** (memory card folders) offline, with tags and embedded album covers. The *On this phone* page has sections: Shuffle all, All songs, Artists, Albums, Folders and Recently added.
@@ -27,6 +27,7 @@ Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/R
 - It is **self-signed**: in the phone's App. manager settings allow installing all software, and install from the file manager (the 808 refuses silent installs from a PC).
 - A data connection for streaming (Wi-Fi or mobile data; the app picks one by itself). Phone music needs none.
 - Updating from an older native version works over the top. Equaliser settings are kept between starts.
+- **Known issue (0.2.38):** streaming sometimes fails with "Cannot play" because YouTube answers some requests from the phone with a "confirm you're not a bot" check. 0.2.38 does a full TLS handshake on every connection and tries the other API hosts, which cut the failures a lot in testing (about 2 in 13 songs) but did not remove them. Tap the song again, or play it once on Wi-Fi and it stays cached.
 
 ### Which phones
 Only the **Nokia 808 PureView** is tested. The rest is reasoning, not testing:
