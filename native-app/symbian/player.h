@@ -96,6 +96,8 @@ public:
     // ---- sound effects (equaliser, bass boost, stereo widening, loudness)
     CSoundFx& SoundFx() { return *iFx; }
     TInt StartVolumeKeys() { return iVol ? iVol->Start() : KErrNotSupported; }
+    // the video screen while it is shown: the volume and media keys go there
+    void SetKeyTarget(MVolKeyObserver* aTarget) { iKeyTarget = aTarget; }
 
     // ---- sleep timer
     void SetSleepMinutes(TInt aMin);                      // 0 = off
@@ -115,6 +117,9 @@ public:
     TInt ExportSaved();                                   // move saved songs to the export dir
     const RQItemArray& Downloads() const { return iDownloads; }
     TInt ClearCache();
+    // a finished song on the card (download or cache): its file size and length, for the
+    // quality label. EFalse when there is none (or it is still loading).
+    TBool KeptFile(const TDesC& aId, TInt& aBytes, TInt& aMs);
 
 private:
     CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentFetcher* aFetch);
@@ -176,6 +181,7 @@ private:
     CCache* iCache;
     CHistory* iHistory;
     CVolKeys* iVol;
+    MVolKeyObserver* iKeyTarget;   // video screen while shown
     CSoundFx* iFx;
     CPeriodic* iTimer;
     CMdaAudioPlayerUtility* iAudio;

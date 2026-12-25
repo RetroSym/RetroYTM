@@ -48,6 +48,10 @@ private:
     TBool HitList(const TPoint& aPt, TUiAction& aAct);
     TBool EqButton(TUiPainter& aP);              // draws it; EFalse = no equaliser
     TBool HitEq(const TPoint& aPt, TUiAction& aAct);
+    // the Song / Video switch at the top (headphones | video): its box, empty when hidden
+    TRect AvRect();
+    void DrawAvSwitch(TUiPainter& aP);
+    TBool HitAv(const TPoint& aPt, TUiAction& aAct);
     TUint32 Grad(TInt y) const;
     void UpdateTint();
     void RenderStaticL();

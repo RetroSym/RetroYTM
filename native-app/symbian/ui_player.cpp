@@ -390,6 +390,7 @@ void CUiPlayer::RenderStaticL()
         p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
         EqButton(p);
+        DrawAvSwitch(p);
         iFmtKind = m.PlayerFormat(iFmt);
         DrawFmtPill(p, w / 2, iView.U(67), w - iView.U(24));
         // 280 on 360x640; smaller on a short portrait screen (480x640) so the controls fit
@@ -446,6 +447,7 @@ void CUiPlayer::RenderStaticL()
         p.Icon(EIcDown, iView.U(30), iView.U(28), iView.U(24), KUiFg);
         p.Icon(EIcMore, w - iView.U(28), iView.U(28), iView.U(20), KUiFg);
         EqButton(p);
+        DrawAvSwitch(p);
         TInt a = iView.U(48);
         if (it) iView.Art(p, it, iView.U(24), iView.U(56), a);
         TUint32 bgc = Grad(iView.U(80));
@@ -519,9 +521,11 @@ void CUiPlayer::RenderLand(TUiPainter& p, const CUiItem* it, const TDesC& title,
         _LIT(KSrc, "Lyrics from LRCLIB");
         p.TextCentre(ax + a / 2, vy + iView.U(18), KSrc, UiBlend(Grad(vy + iView.U(24)), KUiFg, 600), iView.U(11));
         }
-    // title and artist, top right (the menu button is at the far right)
+    // title and artist, top right (the menu button is at the far right), the switch before it
     TInt rx = iSeekX1;
     TInt tw = w - iView.U(eq ? 104 : 56) - rx;
+    TRect av = AvRect();
+    if (!av.IsEmpty()) { tw = av.iTl.iX - iView.U(10) - rx; DrawAvSwitch(p); }
     p.TextFit(rx, iView.U(14), title, KUiFg, iView.U(18), tw, ETrue);
     p.TextFit(rx, iView.U(38), artist, UiBlend(Grad(iView.U(44)), KUiFg, 750), iView.U(13), tw);
     // tab strip over the list
@@ -644,6 +648,68 @@ TBool CUiPlayer::HitEq(const TPoint& aPt, TUiAction& a)
     return ETrue;
     }
 
+// ------------------------------------------------------------------ Song / Video switch
+// Like YouTube Music's: a small pill at the top, headphones (the song) | a screen with a play
+// mark (its music video). Portrait: centred between the close arrow and the equaliser / menu
+// buttons. Landscape: in the title row, left of those buttons.
+TRect CUiPlayer::AvRect()
+    {
+    if (iView.Model().AvMode() < 0) return TRect();
+    TInt w = iView.W();
+    TUiEq e;
+    TBool eq = iView.Model().Eq(e);
+    TInt right = w - iView.U(eq ? 106 : 62);       // left edge of the equaliser (or menu) button's box
+    TInt h = iView.U(34), cy = iView.U(28);
+    if (iLand)
+        {
+        TInt pw = iView.U(96);
+        return TRect(right - pw, cy - h / 2, right, cy + h / 2);
+        }
+    TInt left = iView.U(60);
+    TInt pw = Min(iView.U(112), right - left - iView.U(8));
+    if (pw < iView.U(72)) return TRect();
+    TInt cx = Max(left + pw / 2 + iView.U(4), Min(w / 2, right - pw / 2 - iView.U(4)));
+    return TRect(cx - pw / 2, cy - h / 2, cx + pw / 2, cy + h / 2);
+    }
+
+void CUiPlayer::DrawAvSwitch(TUiPainter& aP)
+    {
+    TRect r = AvRect();
+    if (r.IsEmpty()) return;
+    TInt mode = iView.Model().AvMode();
+    TUint32 bg = Grad(r.iTl.iY + r.Height() / 2);
+    TInt rad = r.Height() / 2;
+    aP.RRect(r.iTl.iX, r.iTl.iY, r.iBr.iX, r.iBr.iY, rad, UiBlend(bg, 0x000000, 380));
+    TInt mid = (r.iTl.iX + r.iBr.iX) / 2, pad = iView.U(3);
+    TBool video = mode == 1 || mode == 2;
+    // the lit half: the song, or the video (while it is being looked for too)
+    if (!video) aP.RRect(r.iTl.iX + pad, r.iTl.iY + pad, mid, r.iBr.iY - pad, rad - pad, UiBlend(bg, KUiFg, 150));
+    else aP.RRect(mid, r.iTl.iY + pad, r.iBr.iX - pad, r.iBr.iY - pad, rad - pad, UiBlend(bg, KUiFg, 150));
+    TInt cy = (r.iTl.iY + r.iBr.iY) / 2, is = iView.U(18);
+    TUint32 dim = UiBlend(bg, KUiFg, 520);
+    aP.Icon(EIcHeadphones, (r.iTl.iX + mid) / 2, cy, is, video ? dim : KUiFg);
+    if (mode == 2)
+        {
+        // looking for the video: three dots in place of its icon
+        TInt vx = (mid + r.iBr.iX) / 2;
+        for (TInt k = -1; k <= 1; k++) aP.Circle(vx + k * iView.U(6), cy, iView.U(2), KUiFg);
+        }
+    else aP.Icon(EIcVideoBox, (mid + r.iBr.iX) / 2, cy, is, video ? KUiFg : dim);
+    }
+
+TBool CUiPlayer::HitAv(const TPoint& aPt, TUiAction& a)
+    {
+    TRect r = AvRect();
+    if (r.IsEmpty()) return EFalse;
+    TRect hit(r.iTl.iX - iView.U(4), 0, r.iBr.iX + iView.U(4), iView.U(56));
+    if (!hit.Contains(aPt)) return EFalse;
+    TInt mid = (r.iTl.iX + r.iBr.iX) / 2;
+    a.iType = EActAvMode;
+    a.iArg = aPt.iX < mid ? 0 : 1;
+    a.iBox = a.iArg == 0 ? TRect(r.iTl.iX, r.iTl.iY, mid, r.iBr.iY) : TRect(mid, r.iTl.iY, r.iBr.iX, r.iBr.iY);
+    return ETrue;
+    }
+
 // ------------------------------------------------------------------ input
 TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
     {
@@ -661,6 +727,7 @@ TBool CUiPlayer::Hit(const TPoint& aPt, TUiAction& a)
     BOX(EActNowClose, 0, 0, iView.U(60), iView.U(56));
     BOX(EActPlayerMenu, w - iView.U(60), 0, w, iView.U(56));
     if (HitEq(aPt, a)) return ETrue;
+    if (HitAv(aPt, a)) return ETrue;
     TInt sy = iSeekY;
     if (x >= iView.U(14) && x < w - iView.U(14) && y >= sy - iView.U(20) && y < sy + iView.U(20))
         { a.iType = EActSeek; return ETrue; }
@@ -706,8 +773,20 @@ TBool CUiPlayer::HitList(const TPoint& aPt, TUiAction& a)
     for (TInt r = 0; r < iRowY.Count(); r++)
         if (c >= iRowY[r] && c < iRowY[r] + iRowH[r])
             {
-            if (iRowKind[r] != ERowItem || !iRowItem[r]) return EFalse;
             TInt top = iTopH + iRowY[r] - iScroll.Pos();
+            if (iRowKind[r] == ERowLyric)
+                {
+                // a synced line: play the song from where it starts
+                const CUiLyrics* l = NULL;
+                if (iView.Model().Lyrics(l) != ELoadOk || !l || !l->iSynced) return EFalse;
+                TInt i = iRowArg[r];
+                if (i < 0 || i >= l->iTimes.Count()) return EFalse;
+                a.iType = EActLyric;
+                a.iArg = l->iTimes[i];
+                a.iBox = TRect(iListX, top, w, top + iRowH[r]);
+                return ETrue;
+                }
+            if (iRowKind[r] != ERowItem || !iRowItem[r]) return EFalse;
             TBool menu = x >= w - iView.U(44);
             if (ListTab() == ENowQueue)
                 { a.iType = menu ? EActQMenu : EActJump; a.iArg = iRowArg[r]; }
@@ -730,6 +809,7 @@ TBool CUiPlayer::HitLand(const TPoint& aPt, TUiAction& a)
     if (x >= w - iView.U(60) && y < iView.U(56))
         { a.iType = EActPlayerMenu; a.iBox = TRect(w - iView.U(60), 0, w, iView.U(56)); return ETrue; }
     if (HitEq(aPt, a)) return ETrue;
+    if (HitAv(aPt, a)) return ETrue;
     TInt lw = w - iListX;
     if (y >= iView.U(56) && y < iTopH && x >= iListX && lw > 0)
         {
@@ -866,6 +946,17 @@ void CUiPlayer::PointerUp(const TPoint& aPt, TInt64 aT)
     if (aT - iDownT > 600000 && a.iType == EActJump) a.iType = EActQMenu;
     if (a.iType == EActNowTab)
         SetTab(a.iArg);
+    else if (a.iType == EActLyric)
+        {
+        // follow the lyrics again from the tapped line, highlighted at once
+        iView.Model().Command(ECmdSeekMs, NULL, Max(0, a.iArg));
+        iLyrAuto = ETrue;
+        TInt cur = CurrentLine();
+        for (TInt r = 0; r < iRowKind.Count(); r++)
+            if (iRowKind[r] == ERowLyric) iTiles->Invalidate(iRowY[r], iRowY[r] + iRowH[r]);
+        iCurLine = cur;
+        FollowLyrics(ETrue);
+        }
     else
         {
         if (a.iType == EActLike || a.iType == EActDislike) a.iItem = iView.Model().Current();

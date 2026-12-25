@@ -99,7 +99,7 @@ private:
 // ------------------------------------------------------------------ setup
 CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentFetcher* aFetch)
     : iObs(aObs), iFs(aFs), iSrc(aSrc), iFetch(aFetch), iTagger(NULL), iQ(NULL), iCache(NULL),
-      iHistory(NULL), iVol(NULL), iFx(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL),
+      iHistory(NULL), iVol(NULL), iKeyTarget(NULL), iFx(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL),
       iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
@@ -227,6 +227,21 @@ TBool CPlayer::IsSaved(const TDesC& aId)
 {
     TCacheEntry* e = iCache->Find(aId);
     return e && !e->iPartial && iCache->Exists(aId);
+}
+
+TBool CPlayer::KeptFile(const TDesC& aId, TInt& aBytes, TInt& aMs)
+{
+    aBytes = 0; aMs = 0;
+    TCacheEntry* e = iCache->Find(aId);
+    if (!e || e->iPartial) return EFalse;
+    TFileName path;
+    if (e->iFile.Length()) path.Copy(e->iFile);
+    else iCache->SongPath(aId, path);
+    TEntry en;
+    if (iFs.Entry(path, en) != KErrNone) return EFalse;
+    aBytes = en.iSize;
+    aMs = e->iDurMs;
+    return ETrue;
 }
 
 TBool CPlayer::IsDownload(const TDesC& aId) const
@@ -555,12 +570,14 @@ void CPlayer::SetVolumeStep(TInt aDelta) { SetVolume(iVolStep + aDelta); }
 
 void CPlayer::VolumeKey(TInt aDir)
 {
+    if (iKeyTarget) { iKeyTarget->VolumeKey(aDir); return; }
     LogF("player volume key %d -> step %d", aDir, iVolStep + aDir);
     SetVolume(iVolStep + aDir);
 }
 
 void CPlayer::MediaKey(TInt aCmd)
 {
+    if (iKeyTarget) { iKeyTarget->MediaKey(aCmd); return; }
     LogF("player media key %d (state %d)", aCmd, (TInt)iState);
     TBool playing = iState == EPlayPlaying || (iWantPlay && iState == EPlayLoading);
     switch (aCmd) {

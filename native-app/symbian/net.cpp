@@ -630,7 +630,7 @@ static int cb_sink(void* ctx, const unsigned char* data, size_t len)
         TInt err = KErrNotFound;
         w->iAppendBase = 0;
         if (j->iAppend) {
-            err = w->iFile.Open(w->iFs, *j->iPath, EFileWrite | EFileShareExclusive);
+            err = w->iFile.Open(w->iFs, *j->iPath, EFileWrite | EFileShareAny);
             if (err == KErrNone) {
                 TInt pos = 0;
                 err = w->iFile.Seek(ESeekEnd, pos);
@@ -639,7 +639,7 @@ static int cb_sink(void* ctx, const unsigned char* data, size_t len)
             }
         }
         if (err == KErrNotFound)
-            err = w->iFile.Replace(w->iFs, *j->iPath, EFileWrite | EFileShareExclusive);
+            err = w->iFile.Replace(w->iFs, *j->iPath, EFileWrite | EFileShareAny);
         if (err != KErrNone) return err;
         w->iFileOpen = ETrue;
         w->iFlen = 0;
@@ -758,7 +758,7 @@ void CWorker::RunJob(TJob* aJob)
         if (code == RTLS_OK && res && aJob->iRangeFrom > 0 && res->http_status == 200) {
             // server ignored the Range and sent the whole file: undo the append
             RFile f;
-            if (aJob->iAppend && f.Open(iFs, *aJob->iPath, EFileWrite | EFileShareExclusive) == KErrNone) {
+            if (aJob->iAppend && f.Open(iFs, *aJob->iPath, EFileWrite | EFileShareAny) == KErrNone) {
                 f.SetSize(iAppendBase);
                 f.Close();
             }

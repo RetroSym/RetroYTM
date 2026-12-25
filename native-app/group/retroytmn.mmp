@@ -21,10 +21,12 @@ SOURCE          ui_thumbs.cpp ui_model.cpp ui_text.cpp ui_fakemodel.cpp ui_log.c
 SOURCE          service.cpp adapters.cpp settings.cpp localscan.cpp scrobble.cpp thumbs.cpp auth.cpp
 SOURCE          net.cpp player.cpp pcm_audio.cpp queue.cpp cache.cpp volkeys.cpp soundfx.cpp
 SOURCE          ui_eq.cpp
+SOURCE          videomode.cpp ui_video.cpp vfetch.cpp
 
 SOURCEPATH      ..\core
 SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
 SOURCE          flac.cpp resample.cpp omtp.cpp mp3dec.cpp webp_cover.cpp lang.cpp vorbisdec.cpp opusdec.cpp
+SOURCE          aprobe.cpp vmap.cpp ytv.cpp mp4.cpp
 
 // minimp3 (CC0, see core\mp3\COPYING), compiled as C
 SOURCEPATH      ..\core\mp3
@@ -63,7 +65,7 @@ LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib eikctl.li
 LIBRARY         avkon.lib ws32.lib apgrfx.lib fbscli.lib bitgdi.lib gdi.lib efsrv.lib bafl.lib
 LIBRARY         imageconversion.lib charconv.lib hal.lib
 LIBRARY         esock.lib insock.lib commdb.lib random.lib
-LIBRARY         mediaclientaudio.lib mmfdevsound.lib estlib.lib libc.lib libm.lib
+LIBRARY         mediaclientaudio.lib mediaclientvideo.lib mmfdevsound.lib estlib.lib libc.lib libm.lib
 LIBRARY         remconcoreapi.lib remconinterfacebase.lib
 // sound effects on the music player (S60 Audio Effects API)
 LIBRARY         audioequalizereffect.lib bassboosteffect.lib stereowideningeffect.lib

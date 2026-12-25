@@ -135,6 +135,8 @@ CUiView::~CUiView()
     delete iPlayer;
     iStack.ResetAndDestroy();
     for (TInt i = 0; i < ETabCount; i++) delete iRoots[i];
+    delete iOfflineHome;
+    delete iDeadRoot;
     delete iThumbs;
     delete iBack;
     delete iTop;
@@ -171,14 +173,16 @@ TBool CUiView::HasMini()
 // the tabs on the left (this wide) and the mini player beside them
 TInt CUiView::TabsW() const
     {
+    if (NoTabs()) return 0;
     if (Land() && const_cast<CUiView*>(this)->HasMini()) return Min(U(192), iSize.iWidth / 2);
     return iSize.iWidth;
     }
 
 TRect CUiView::ContentRect() const
     {
-    if (Land()) return TRect(0, U(56), iSize.iWidth, iSize.iHeight - U(56));
-    TInt tabs = iSize.iHeight - U(56);
+    TBool mini = const_cast<CUiView*>(this)->HasMini();
+    if (Land()) return TRect(0, U(56), iSize.iWidth, iSize.iHeight - (NoTabs() && !mini ? 0 : U(56)));
+    TInt tabs = iSize.iHeight - (NoTabs() ? 0 : U(56));
     TInt bottom = const_cast<CUiView*>(this)->HasMini() ? tabs - U(52) : tabs;
     return TRect(0, U(56), iSize.iWidth, bottom);
     }
@@ -231,6 +235,7 @@ void CUiView::Back()
 
 void CUiView::SetTab(TInt aTab)
     {
+    if (NoTabs()) aTab = ETabHome;               // offline mode: the start page only
     if (iPlayerOpen) OpenPlayer(EFalse);
     TopPage()->Deactivated();
     iStack.ResetAndDestroy();
@@ -464,6 +469,10 @@ void CUiView::HostListL(const TDesC& aTitle, const TDesC& aEmpty, RPointerArray<
     {
     CleanupStack::PushL(TCleanupItem(DestroyItems, &aItems));
     CUiPage* top = TopPage();
+    // offline mode: the start page (On this phone) is filled even while a page is over it
+    if (aReplace && NoTabs() && !(top->Type() == EPageList && top->Key() == aKey) &&
+        iRoots[ETabHome]->Type() == EPageList && iRoots[ETabHome]->Key() == aKey)
+        top = iRoots[ETabHome];
     if (aReplace)
         {
         if (top->Type() == EPageList && top->Key() == aKey && aKey != 0)
@@ -1021,12 +1030,71 @@ void CUiView::RenderTop()
             p.Icon(EIcLogo, x + U(13), hh / 2, U(26), KUiAcc);
             _LIT(KName, "RetroYTM");
             p.Text(x + U(34), hh / 2 - U(11), KName, KUiFg, U(20), ETrue);
+            // the Online / Offline chip: a tap switches offline mode
+            TRect c = OfflineChip();
+            if (!c.IsEmpty())
+                {
+                TBool off = iModel.Setting(ESetOfflineMode) != 0;
+                TInt r = c.Height() / 2;
+                p.RRect(c.iTl.iX, c.iTl.iY, c.iBr.iX, c.iBr.iY, r, off ? KUiAccTint : KUiChip);
+                TInt dx = c.iTl.iX + U(12), cy = (c.iTl.iY + c.iBr.iY) / 2;
+                p.Circle(dx, cy, U(4), off ? KUiAcc : 0x7BD88F);
+                _LIT(KOn, "Online"); _LIT(KOff, "Offline");
+                if (c.Width() > U(40))
+                    p.Text(dx + U(10), cy - U(8), off ? KOff() : KOn(), off ? KUiFg : KUiSub, U(12), ETrue);
+                }
             }
         else
             p.TextFit(x, hh / 2 - U(11), pg->Title(), KUiFg, U(20), w - x - U(100), ETrue);
         p.Icon(EIcSearch, w - U(70), hh / 2, U(22), KUiFg);
         }
     p.Icon(EIcMore, w - U(24), hh / 2, U(20), KUiFg);
+    }
+
+// right of "RetroYTM", left of the search button; just the dot when the words don't fit
+TRect CUiView::OfflineChip()
+    {
+    if (iPlayerOpen) return TRect();
+    TInt hh = U(56), w = W();
+    _LIT(KName, "RetroYTM"); _LIT(KOff, "Offline");
+    TInt x1 = U(16) + U(34) + iFonts->Font(U(20), ETrue)->TextWidthInPixels(KName) + U(10);
+    TInt room = (w - U(94)) - x1;
+    TInt full = U(12) + U(10) + iFonts->Font(U(12), ETrue)->TextWidthInPixels(KOff) + U(12);
+    TInt cw = room >= full ? full : (room >= U(26) ? U(26) : 0);
+    if (cw == 0) return TRect();
+    TInt ch = U(26);
+    return TRect(x1, (hh - ch) / 2, x1 + cw, (hh - ch) / 2 + ch);
+    }
+
+// offline mode: the start page becomes the model's list page (On this phone) and the tabs go;
+// the Home page waits aside, with its feed, for the way back
+void CUiView::HostOfflineRoot(TBool aOn, TInt aKey, const TDesC& aTitle)
+    {
+    if (aOn == NoTabs()) { ChromeChanged(); return; }
+    // Pages above the start page stay (a switch from Settings returns to it with Back); no
+    // page is deleted here, since the tap that asked may come from one of them.
+    TBool rootShown = iStack.Count() == 0 && !iPlayerOpen;
+    if (rootShown) iRoots[iTab]->Deactivated();
+    if (aOn)
+        {
+        CUiPage* p = NULL;
+        TRAPD(err, p = CUiPage::NewL(*this, EPageList, NULL, &aTitle));
+        if (err != KErrNone || !p) { UiLog(_L("offline: no start page %d"), err); if (rootShown) iRoots[iTab]->Activated(); ChromeChanged(); return; }
+        p->SetKey(aKey);
+        TRAP_IGNORE(p->SetEmptyL(_L("Looking for music on this phone...")));
+        iOfflineHome = iRoots[ETabHome];
+        iRoots[ETabHome] = p;
+        }
+    else
+        {
+        delete iDeadRoot;
+        iDeadRoot = iRoots[ETabHome];       // deleted from the next frame
+        iRoots[ETabHome] = iOfflineHome;
+        iOfflineHome = NULL;
+        }
+    iTab = ETabHome;
+    if (rootShown) iRoots[iTab]->Activated();
+    ChromeChanged();
     }
 
 void CUiView::RenderBottom()
@@ -1040,6 +1108,7 @@ void CUiView::RenderBottom()
     p.Rect(0, 0, w, U(52) + U(56), KUiBg);
     const CUiItem* it = iModel.Current();
     if (it) DrawMini(p, it, 0, 0, w, U(52));
+    if (NoTabs()) return;
     // tabs
     TInt ty = U(52);
     p.Rect(0, ty, w, ty + 1, KUiLine);
@@ -1139,6 +1208,12 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
             if (x < U(56)) { a.iType = EActBack; a.iBox = TRect(0, 0, U(56), hh); return ETrue; }
             }
         if (x >= w - U(46)) { a.iType = EActAppMenu; a.iBox = TRect(w - U(46), 0, w, hh); return ETrue; }
+        if (!iStack.Count() && pg->Type() != EPageSearch)
+            {
+            TRect c = OfflineChip();
+            TRect hit(c.iTl.iX - U(6), 0, c.iBr.iX + U(6), hh);
+            if (!c.IsEmpty() && hit.Contains(aPt)) { a.iType = EActOffline; a.iBox = c; return ETrue; }
+            }
         if (pg->Type() == EPageSearch)
             {
             if (x >= x0 && x < w - U(52)) { a.iType = EActQuery; a.iBox = TRect(x0, U(9), w - U(52), hh - U(9)); }
@@ -1146,8 +1221,8 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
         else if (x >= w - U(94)) { a.iType = EActSearch; a.iBox = TRect(w - U(94), 0, w - U(46), hh); }
         return ETrue;
         }
-    TInt tabs = H() - U(56);
-    if (Land() && y >= tabs)
+    TInt tabs = H() - (NoTabs() && !Land() ? 0 : U(56));
+    if (Land() && y >= tabs && (!NoTabs() || HasMini()))
         {
         TInt tw = TabsW();
         if (x < tw)
@@ -1164,7 +1239,7 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
         else { a.iType = EActNowOpen; a.iBox = TRect(tw + U(8), tabs + U(4), bx - U(24), H() - U(3)); }
         return ETrue;
         }
-    if (y >= tabs)
+    if (y >= tabs && !NoTabs())
         {
         TInt i = x * ETabCount / w;
         if (i >= ETabCount) i = ETabCount - 1;
@@ -1225,7 +1300,14 @@ void CUiView::Render()
         s->Draw(p, c);
         gc.BitBlt(TPoint(0, 0), iTop->Bitmap());
         if (Land())
-            gc.BitBlt(TPoint(0, H() - U(56)), iBottom->Bitmap(), TRect(0, 0, W(), U(56)));
+            {
+            if (!NoTabs() || HasMini()) gc.BitBlt(TPoint(0, H() - U(56)), iBottom->Bitmap(), TRect(0, 0, W(), U(56)));
+            }
+        else if (NoTabs())
+            {
+            // offline mode: the mini player alone at the bottom (no tab bar)
+            if (HasMini()) gc.BitBlt(TPoint(0, H() - U(52)), iBottom->Bitmap(), TRect(0, 0, W(), U(52)));
+            }
         else if (HasMini())
             gc.BitBlt(TPoint(0, H() - U(108)), iBottom->Bitmap());
         else
@@ -1254,6 +1336,7 @@ void CUiView::Render()
 
 void CUiView::Frame()
     {
+    if (iDeadRoot) { delete iDeadRoot; iDeadRoot = NULL; }
     HB_STAGE("frame");
     TInt64 now = UiNowUs();
     CUiScreen* s = Active();
@@ -1383,6 +1466,7 @@ void CUiView::Relayout()
     HB_STAGE("relayout");
     for (TInt i = 0; i < ETabCount; i++)
         if (iRoots[i]) iRoots[i]->SizeChanged();
+    if (iOfflineHome) iOfflineHome->SizeChanged();
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->SizeChanged();
     if (iPlayer) iPlayer->SizeChanged();
     if (iEq) iEq->SizeChanged();
@@ -1480,6 +1564,7 @@ void CUiView::ModelChanged(TInt aWhat, TInt aFeed)
     {
     HB_STAGE("model changed");
     for (TInt i = 0; i < ETabCount; i++) iRoots[i]->ModelChanged(aWhat, aFeed);
+    if (iOfflineHome) iOfflineHome->ModelChanged(aWhat, aFeed);
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->ModelChanged(aWhat, aFeed);
     iPlayer->ModelChanged(aWhat, aFeed);
     iEq->ModelChanged(aWhat, aFeed);
@@ -1498,6 +1583,7 @@ void CUiView::ThumbReady(const TDesC8& aUrl)
     {
     HB_STAGE("thumb ready");
     for (TInt i = 0; i < ETabCount; i++) iRoots[i]->ThumbReady(aUrl);
+    if (iOfflineHome) iOfflineHome->ThumbReady(aUrl);
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->ThumbReady(aUrl);
     iPlayer->ThumbReady(aUrl);
     const CUiItem* cur = iModel.Current();

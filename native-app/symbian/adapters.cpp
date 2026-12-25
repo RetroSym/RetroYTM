@@ -37,6 +37,12 @@ TInt CNetHub::Get(MNetClient& aClient, TInt aTag, const yt::Str& aUrl, const yt:
     return Add(iNet->Get(tc::Ptr8(aUrl), tc::Ptr8(aHeaders), aPrio), aClient, aTag);
 }
 
+TInt CNetHub::GetToFile(MNetClient& aClient, TInt aTag, const yt::Str& aUrl, const yt::Str& aHeaders,
+                        const TDesC& aPath, TBool aAppend, TInt aPrio)
+{
+    return Add(iNet->GetToFile(tc::Ptr8(aUrl), tc::Ptr8(aHeaders), aPath, aAppend, aPrio), aClient, aTag);
+}
+
 TInt CNetHub::Post(MNetClient& aClient, TInt aTag, const yt::Str& aUrl, const yt::Str& aHeaders,
                    const yt::Str& aBody, TInt aPrio)
 {

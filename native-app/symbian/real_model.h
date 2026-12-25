@@ -12,6 +12,7 @@
 #include "ui_model.h"
 #include "service.h"
 #include "player.h"
+#include "videomode.h"
 
 class CUiThumbs;
 
@@ -23,7 +24,7 @@ _LIT(KFakeUiFlag, "E:\\Data\\RetroYTMN\\fakeui.txt");
 
 class CRealModel : public CBase, public MUiModel, public MServiceObserver, public MPlayerObserver,
                    public MLocalScanObserver, public MThumbObserver, public MUiThumbSource,
-                   public IExportTagger
+                   public IExportTagger, public MVideoModeHost
     {
 public:
     static CRealModel* NewL(RFs& aFs);
@@ -47,6 +48,18 @@ public:
     TInt Repeat() { return iPlayer->Queue().Repeat(); }
     TInt VolumePermille() { return iPlayer->Volume() * 100; }
     TInt PlayerFormat(TDes& aOut);
+    TInt AvMode();
+    // MVideoModeHost (the player's Song / Video switch)
+    void VmToast(const TDesC& aText) { Toast(aText); }
+    void VmChanged() { Notify(EChgPlayer); }
+    CUiFonts* VmFonts() { return iHost ? iHost->HostFonts() : NULL; }
+    TDisplayMode VmMode() { return iHost && iHost->HostMode() ? (TDisplayMode)iHost->HostMode() : EColor16MU; }
+    void VmVolume(TInt /*aStep*/) {}            // CPlayer::SetVolume saves it (PlayerVolumeChanged)
+    TInt VmChoose(const TDesC& aTitle, const MDesCArray& aOptions) { return Choose(aTitle, aOptions); }
+    TInt VmHeight() { return iVideoHeight; }
+    void VmSetHeight(TInt aHeight) { iVideoHeight = aHeight; }
+    void VmRestoreRotation();
+    void AvModeL(TInt aArg);
     TInt Queue(const RPointerArray<CUiItem>*& aItems) { aItems = &iQueue; return iPlayer->Queue().Index(); }
     TInt Lyrics(const CUiLyrics*& aLyrics);
     TBool Liked(const CUiItem& aItem);
@@ -154,6 +167,9 @@ private:
     static TInt SoonCb(TAny* aSelf);
     CAsyncCallBack* iSoon;
     TInt iSoonKey;
+    void KeptSubL(CUiItem& aIt, const TQItem& aQ);
+    void LocalHubKeptL(RPointerArray<CUiItem>& aItems);
+    void ApplyOfflineRoot();
     CUiItem* LocalItemL(const CLocalSong& aS);
     yt::Str iScrId, iScrT, iScrA, iScrAl;   // scratch for LocalItemL
     const RArray<TLocGroup>& LocGroupsL(TInt aKind, TBool aHiRes);
@@ -214,6 +230,8 @@ private:
 
     // player mirror
     CUiItem* iCurrent;
+    CVideoMode* iVideoMode;     // the Song / Video switch's video side (made on its first use)
+    TInt iVideoHeight;          // video quality (360p unless changed in the video's menu)
     RPointerArray<CUiItem> iQueue;
     CUiLyrics* iLyrics;
     TInt iLyricsState;

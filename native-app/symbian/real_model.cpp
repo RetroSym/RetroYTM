@@ -21,6 +21,7 @@
 #include "auth.h"
 #include "app.h"
 #include "eq.h"
+#include "aprobe.h"
 
 // list page keys (MUiHost::HostListL)
 enum TListKey
@@ -40,6 +41,67 @@ enum TSetKey
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
 _LIT(KTechSep, " \x2022 ");
+
+// "44.1 kHz" / "96 kHz"
+static void KHzText(TInt aRate, TDes& aOut)
+    {
+    if (aRate <= 0) return;
+    aOut.AppendNum(aRate / 1000);
+    if (aRate % 1000 >= 100) { aOut.Append('.'); aOut.AppendNum((aRate % 1000) / 100); }
+    aOut.Append(_L(" kHz"));
+    }
+
+// The quality label of a song on the phone, the same on every list and on Now Playing:
+// "FLAC 24-bit / 96 kHz", "ALAC 16-bit / 44.1 kHz", "MP3 320 kbps / 44.1 kHz", "AAC 256 kbps / 44.1 kHz",
+// "OPUS 128 kbps / 48 kHz", or the file type alone when nothing else is known ("WMA").
+static void QualityText(const CLocalSong& aS, TDes& aOut)
+    {
+    aOut.Zero();
+    TPtrC name;
+    switch (aS.iCodec)
+        {
+    case yt::CodecFlac: name.Set(_L("FLAC")); break;
+    case yt::CodecMp3: name.Set(_L("MP3")); break;
+    case yt::CodecAac: name.Set(_L("AAC")); break;
+    case yt::CodecAlac: name.Set(_L("ALAC")); break;
+    case yt::CodecVorbis: name.Set(_L("OGG")); break;
+    case yt::CodecOpus: name.Set(_L("OPUS")); break;
+    case yt::CodecWav: name.Set(_L("WAV")); break;
+    default: break;
+        }
+    TBuf<8> ext;
+    if (name.Length() == 0 && aS.iPath)
+        {
+        TInt dot = aS.iPath->LocateReverse('.');
+        if (dot >= 0) ext.Copy(aS.iPath->Mid(dot + 1).Left(ext.MaxLength()));
+        ext.UpperCase();
+        if (ext == _L("OGA")) ext.Copy(_L("OGG"));
+        if (ext == _L("M4A") || ext == _L("MP4")) ext.Copy(_L("AAC"));
+        name.Set(ext);
+        }
+    aOut.Append(name.Left(aOut.MaxLength()));
+    TBool lossless = aS.iCodec == yt::CodecFlac || aS.iCodec == yt::CodecAlac || aS.iCodec == yt::CodecWav ||
+                     (aS.iCodec == 0 && name == _L("FLAC"));
+    TBool more = EFalse;
+    if (lossless && aS.iBits > 0)
+        { aOut.Append(' '); aOut.AppendNum(aS.iBits); aOut.Append(_L("-bit")); more = ETrue; }
+    else if (!lossless && aS.iKbps > 0)
+        { aOut.Append(' '); aOut.AppendNum(aS.iKbps); aOut.Append(_L(" kbps")); more = ETrue; }
+    if (aS.iRate > 0 && aOut.Length() + 12 <= aOut.MaxLength())
+        {
+        aOut.Append(more ? _L(" / ") : _L(" "));
+        KHzText(aS.iRate, aOut);
+        }
+    }
+
+// A YouTube song kept on the phone (a download, or a played song in the cache): AAC, its average
+// bitrate from the file's size over the song's length
+static void KeptQualityText(TInt aBytes, TInt aSecs, TDes& aOut)
+    {
+    aOut.Copy(_L("AAC"));
+    TInt k = aSecs > 0 ? yt::AvgKbps((unsigned long long)Max(0, aBytes), (unsigned long long)aSecs * 1000ULL) : 0;
+    if (k > 0) { aOut.Append(' '); aOut.AppendNum(k); aOut.Append(_L(" kbps")); }
+    }
 
 static void ResetShelves(TAny* aPtr) { static_cast<RPointerArray<CUiShelf>*>(aPtr)->ResetAndDestroy(); }
 static void ResetItems(TAny* aPtr) { static_cast<RPointerArray<CUiItem>*>(aPtr)->ResetAndDestroy(); }
@@ -115,6 +177,8 @@ void CRealModel::ConstructL()
 
 CRealModel::~CRealModel()
     {
+    delete iVideoMode;          // before the player and the service it uses
+    iVideoMode = NULL;
     delete iLocalSel;
     for (TInt i = 0; i < 7; i++) iLocG[i].Close();
     if (iPlayer && iSvc) SaveResume();
@@ -177,7 +241,13 @@ void CRealModel::StartL()
     iStarted = ETrue;
     RestoreResume();
     // start page: the phone's music when chosen, or when the last session had no network
-    if ((st.iStartOn == 1 || st.iLastOffline || st.iOfflineMode) && iHost)
+    if (st.iOfflineMode && iHost)
+        {
+        LogLine("boot: offline mode, the phone's music is the start page");
+        iOfflineSwitched = ETrue;
+        ApplyOfflineRoot();
+        }
+    else if ((st.iStartOn == 1 || st.iLastOffline) && iHost)
         {
         LogF("boot: start on this phone's music (setting %d, last offline %d)", st.iStartOn, st.iLastOffline);
         iOfflineSwitched = ETrue;
@@ -186,9 +256,23 @@ void CRealModel::StartL()
     LogLine("boot: model started");
     }
 
+// Offline mode on: the start page is On this phone and the Home / Explore / Library tabs go
+// (Settings stays in the top bar's menu, Downloads and Kept songs move into the hub). Off: back.
+void CRealModel::ApplyOfflineRoot()
+    {
+    if (!iHost) return;
+    TBool on = iSvc->Settings().iOfflineMode;
+    iHost->HostOfflineRoot(on, EKeyLocalHub, _L("On this phone"));
+    if (!on) return;
+    if (iSvc->HasLocal() && iSvc->Local().Count() == 0 && !iSvc->Local().Scanning()) { iScanLoud = EFalse; iSvc->RescanLocal(); }
+    TRAPD(err, OpenListL(EKeyLocalHub, ETrue));      // fills the new start page (it has the key)
+    if (err != KErrNone) LogF("offline: hub %d", err);
+    }
+
 // the first offline failure of a session: remember it and show the phone's music
 void CRealModel::WentOffline()
     {
+    if (iSvc->Settings().iOfflineMode) return;      // the start page is the phone's music already
     CSettings& st = iSvc->Settings();
     if (!st.iLastOffline) { st.iLastOffline = ETrue; st.Save(); }
     if (iOfflineSwitched || !iHost) return;
@@ -291,14 +375,54 @@ CUiItem* CRealModel::LocalItemL(const CLocalSong& aS)
     if (aS.iAlbum) tc::ToUtf8(*aS.iAlbum, iScrAl); else iScrAl.clear();
     CUiItem* it = CUiItem::NewL(EKindSong, iScrId.c_str(), iScrT.c_str(), iScrA.c_str(), iScrAl.c_str(), NULL,
                                 iScrId.c_str(), 0);
+    CleanupStack::PushL(it);
     if (UiRomanizeOn())
         {
-        CleanupStack::PushL(it);
         it->iRawTitle = tc::Ptr8(iScrT).AllocL();
         it->iRawArtist = tc::Ptr8(iScrA).AllocL();
-        CleanupStack::Pop(it);
         }
+    // the second line: "Artist \x2022 FLAC 24-bit / 96 kHz" (the quality on every list of the phone's music)
+    TBuf<48> q;
+    QualityText(aS, q);
+    if (q.Length())
+        {
+        TBuf<180> sub;
+        sub.Copy(it->iArtist->Left(120));
+        if (sub.Length()) sub.Append(KTechSep);
+        sub.Append(q);
+        HBufC* h = sub.AllocL();
+        delete it->iSub;
+        it->iSub = h;
+        }
+    CleanupStack::Pop(it);
     return it;
+    }
+
+// a YouTube song on the card: "Artist \x2022 AAC 128 kbps" as its second line (nothing while it loads)
+void CRealModel::KeptSubL(CUiItem& aIt, const TQItem& aQ)
+    {
+    TBuf<48> q;
+    if (aQ.iId.Left(4) == _L("loc:"))
+        {
+        // a song of the phone's own music (in History or Liked songs): its file's label
+        const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(aQ.iId) : NULL;
+        if (!s) return;
+        QualityText(*s, q);
+        }
+    else
+        {
+        TInt bytes = 0, ms = 0;
+        if (!iPlayer->KeptFile(aQ.iId, bytes, ms)) return;
+        KeptQualityText(bytes, ms > 0 ? ms / 1000 : aQ.iDurSecs, q);
+        }
+    if (q.Length() == 0) return;
+    TBuf<180> sub;
+    sub.Copy(aIt.iArtist->Left(120));
+    if (sub.Length()) sub.Append(KTechSep);
+    sub.Append(q);
+    HBufC* h = sub.AllocL();
+    delete aIt.iSub;
+    aIt.iSub = h;
     }
 
 CUiItem* CRealModel::ItemL(const TQItem& aQ)
@@ -1054,6 +1178,7 @@ void CRealModel::PlayerError(TInt aCode, const TDesC& /*aMsg*/)
 
 void CRealModel::PlayerTrackChanged(TInt /*aIndex*/, const TQItem& /*aItem*/)
     {
+    if (iVideoMode) iVideoMode->TrackChanged();
     iLastSec = -1;
     delete iLyrics;
     iLyrics = NULL;
@@ -1304,7 +1429,11 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
     case ESetOfflineMode:
         st.iOfflineMode = aValue != 0;
         iSvc->Hub().Net().SetOfflineMode(st.iOfflineMode);
-        break;
+        st.Save();
+        ApplyOfflineRoot();
+        if (!st.iOfflineMode) { iOfflineSwitched = ETrue; ReloadRoots(); }   // Home loads again
+        Notify(EChgLibrary);
+        return;
     case ESetVolBar:
         st.iVolBar = aValue != 0 ? 1 : 0;
         break;
@@ -2080,17 +2209,6 @@ void CRealModel::HiresCountsL(TInt& aSongs, TInt& aArtists)
 
 static const TUint32 KLocColors[] = { 0x2E7D6B, 0x7B4FA3, 0xC4572F, 0x3A6EA5, 0x9C8A2E, 0xA33F5B, 0x4F7F3A };
 
-static void TechText(const CLocalSong& aS, TDes& aOut)
-    {
-    aOut.Zero();
-    if (aS.iRate <= 0) return;
-    TInt khz = aS.iRate / 1000, frac = (aS.iRate / 100) % 10;
-    if (aS.iBits > 0 && frac) aOut.Format(_L("%d-bit / %d.%d kHz"), aS.iBits, khz, frac);
-    else if (aS.iBits > 0) aOut.Format(_L("%d-bit / %d kHz"), aS.iBits, khz);
-    else if (frac) aOut.Format(_L("%d.%d kHz"), khz, frac);
-    else aOut.Format(_L("%d kHz"), khz);
-    }
-
 CUiItem* CRealModel::LocRowL(TInt aKind, const char* aId, const TDesC& aTitle, const TDesC& aSub, const char* aThumb, TUint32 aColor)
     {
     yt::Str t, s;
@@ -2103,14 +2221,19 @@ CUiItem* CRealModel::LocRowL(TInt aKind, const char* aId, const TDesC& aTitle, c
 
 void CRealModel::LocalHubL(RPointerArray<CUiItem>& aItems)
     {
-    if (!iSvc->HasLocal()) return;
     TUiPerf perf("LocalHubL");
-    CLocalScan& ls = iSvc->Local();
-    TInt n = ls.Count();
-    if (n == 0) return;
     TBuf<80> sub;
     CUiItem* it;
 #define HUB(id, ttl, sb, ico, col) { it = LocRowL(EKindPlaylist, id, _L(ttl), sb, ico, col); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it); }
+    TBool offline = iSvc->Settings().iOfflineMode;
+    TInt n = iSvc->HasLocal() ? iSvc->Local().Count() : 0;
+    if (n == 0)
+        {
+        // offline mode with no music files: the YouTube songs kept on the phone still play
+        if (offline) LocalHubKeptL(aItems);
+        return;
+        }
+    CLocalScan& ls = iSvc->Local();
     HUB("lx:shuffle", "Shuffle all", _L("Play everything in random order"), "ico:4", 0x2F9E6E);
     sub.Format(_L("%d songs"), n);
     HUB("lx:songs", "All songs", sub, "ico:0", 0x2E7D6B);
@@ -2130,7 +2253,21 @@ void CRealModel::LocalHubL(RPointerArray<CUiItem>& aItems)
     sub.Format(_L("%d languages"), LocGroupsL(3, EFalse).Count());
     HUB("lx:langs", "Languages", sub, "ico:0", 0x2F8FA3);
     HUB("lx:recent", "Recently added", _L("Newest files first"), "ico:6", 0x9C8A2E);
+    if (offline) LocalHubKeptL(aItems);
 #undef HUB
+    (void)ls;
+    }
+
+// offline mode: the Library's Downloads and Kept on the phone rows, in the hub (no Library tab then)
+void CRealModel::LocalHubKeptL(RPointerArray<CUiItem>& aItems)
+    {
+    TBuf<80> sub;
+    CUiItem* it;
+    sub.Format(_L("%d songs from YouTube Music"), iPlayer->Downloads().Count());
+    it = LocRowL(EKindPlaylist, "lx:dl", _L("Downloads"), sub, "ico:5", 0x3A6EA5);
+    CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
+    it = LocRowL(EKindPlaylist, "lx:kept", _L("Kept on the phone"), _L("Played songs, ready offline"), "ico:0", 0x4F7F3A);
+    CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
     }
 
 // the rows of a list of artists / albums / folders, or the songs of one of them
@@ -2263,6 +2400,8 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
 
 void CRealModel::LocalOpenL(const CUiItem& aItem)
     {
+    if (*aItem.iId == _L8("lx:dl")) { OpenListL(EKeyDownloads, EFalse); return; }
+    if (*aItem.iId == _L8("lx:kept")) { OpenListL(EKeyCached, EFalse); return; }
     if (!iSvc->HasLocal()) return;
     if (*aItem.iId == _L8("lx:songs")) { OpenListSoonL(EKeyLocal, _L("All songs")); return; }
     if (*aItem.iId == _L8("lx:hires")) { OpenListSoonL(EKeyHiresHub, _L("Hi-Res Audio")); return; }
@@ -2342,7 +2481,12 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
     case EKeyLiked:
         {
         const RQItemArray& l = iSvc->Library().Likes();
-        for (TInt i = 0; i < l.Count(); i++) { CUiItem* it = ItemL(l[i]); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it); }
+        for (TInt i = 0; i < l.Count(); i++)
+            {
+            CUiItem* it = ItemL(l[i]); CleanupStack::PushL(it);
+            if (l[i].iPath.Length() || iPlayer->IsDownload(l[i].iId)) KeptSubL(*it, l[i]);
+            items.AppendL(it); CleanupStack::Pop(it);
+            }
         title.Set(_L("Liked songs"));
         empty.Set(_L("Tap the thumb on the player to like a song."));
         break;
@@ -2354,7 +2498,10 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         for (TInt i = 0; i < h.Count(); i++)
             {
             if (aKey == EKeyCached && !iPlayer->IsCached(h[i].iId)) continue;
-            CUiItem* it = ItemL(h[i]); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
+            CUiItem* it = ItemL(h[i]); CleanupStack::PushL(it);
+            // (History: only the cheap ones, so a long list still opens at once)
+            if (aKey == EKeyCached || h[i].iPath.Length() || iPlayer->IsDownload(h[i].iId)) KeptSubL(*it, h[i]);
+            items.AppendL(it); CleanupStack::Pop(it);
             }
         title.Set(aKey == EKeyHistory ? _L("History") : _L("Kept on the phone"));
         empty.Set(aKey == EKeyHistory ? _L("Songs you play show up here.") :
@@ -2435,17 +2582,6 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
             if (!s.HiRes()) continue;
             CUiItem* it = LocalItemL(ls.At(i));
             CleanupStack::PushL(it);
-            TBuf<40> tech;
-            TechText(s, tech);
-            TBuf<160> sub2;
-            if (s.iArtist && s.iArtist->Length()) sub2.Copy(s.iArtist->Left(80));
-            if (tech.Length())
-                {
-                if (sub2.Length()) sub2.Append(KTechSep);
-                sub2.Append(tech);
-                }
-            delete it->iSub;
-            it->iSub = sub2.AllocL();
             items.AppendL(it);
             CleanupStack::Pop(it);
             }
@@ -2465,7 +2601,12 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
     case EKeyDownloads:
         {
         const RQItemArray& d = iPlayer->Downloads();
-        for (TInt i = 0; i < d.Count(); i++) { CUiItem* it = ItemL(d[i]); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it); }
+        for (TInt i = 0; i < d.Count(); i++)
+            {
+            CUiItem* it = ItemL(d[i]); CleanupStack::PushL(it);
+            KeptSubL(*it, d[i]);
+            items.AppendL(it); CleanupStack::Pop(it);
+            }
         title.Set(_L("Downloads"));
         empty.Set(_L("Use Download in a song's ... menu to keep it for offline listening."));
         break;
@@ -2641,14 +2782,6 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
 // ------------------------------------------------------------------ now playing: format and source
 // "FLAC 24-bit / 48 kHz" (a file on the phone), "AAC" (YouTube Music audio). Returns 0 = nothing known,
 // 1 = offline (file on the phone, or a finished download), 2 = streaming
-static void KHzText(TInt aRate, TDes& aOut)
-    {
-    if (aRate <= 0) return;
-    if (aRate % 1000 == 0) aOut.AppendNum(aRate / 1000);
-    else { aOut.AppendNum(aRate / 1000); aOut.Append('.'); aOut.AppendNum((aRate % 1000) / 100); }
-    aOut.Append(_L(" kHz"));
-    }
-
 TInt CRealModel::PlayerFormat(TDes& aOut)
     {
     aOut.Zero();
@@ -2659,24 +2792,43 @@ TInt CRealModel::PlayerFormat(TDes& aOut)
         {
         const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(id) : NULL;
         if (!s || !s->iPath) return 0;
-        TInt dot = s->iPath->LocateReverse('.');
-        if (dot < 0) return 0;
-        TBuf<8> ext(s->iPath->Mid(dot + 1).Left(8));
-        ext.UpperCase();
-        if (ext == _L("OGA")) ext.Copy(_L("OGG"));
-        aOut.Copy(ext);
-        TBool flac = ext == _L("FLAC");
-        if (flac && s->iBits > 0)
-            {
-            aOut.Append(' '); aOut.AppendNum(s->iBits); aOut.Append(_L("-bit"));
-            if (s->iRate > 0) { aOut.Append(_L(" / ")); KHzText(s->iRate, aOut); }
-            }
-        else if (s->iRate > 0) { aOut.Append(' '); KHzText(s->iRate, aOut); }
+        QualityText(*s, aOut);
         return 1;
         }
     aOut.Copy(_L("AAC"));
+    TInt bytes = 0, ms = 0;
+    if (iPlayer->KeptFile(id, bytes, ms))
+        KeptQualityText(bytes, ms > 0 ? ms / 1000 : iCurrent->iDurSecs, aOut);
     if (iPlayer->IsDownload(id)) return 1;
     return iPlayer->IsSaved(id) ? 3 : 2;      // 3: streamed and kept in the song cache (temporary)
+    }
+
+// ------------------------------------------------------------------ Song / Video switch
+TInt CRealModel::AvMode()
+    {
+    if (!iCurrent) return -1;
+    return iVideoMode ? iVideoMode->State() : 0;
+    }
+
+void CRealModel::VmRestoreRotation()
+    {
+    YtmApplyRotation(iSvc->Settings().iRotation);
+    }
+
+// aArg 1: the song's video (from the same moment); 0: back to the song
+void CRealModel::AvModeL(TInt aArg)
+    {
+    if (aArg == 0) { if (iVideoMode) iVideoMode->Song(); return; }
+    if (!iCurrent || !iCurrent->iId) return;
+    if (iCurrent->iId->Left(4) == _L8("loc:")) { Toast(_L("Video not available")); return; }
+    if (iSvc->Settings().iOfflineMode) { Toast(_L("Videos need the network: offline mode is on")); return; }
+    if (!iVideoMode)
+        {
+        if (iVideoHeight <= 0) iVideoHeight = 360;
+        iVideoMode = CVideoMode::NewL(iSvc->Hub(), iSvc->Session(), iFs, *iPlayer, *this);
+        }
+    const TDesC& artist = iCurrent->iArtist->Length() ? *iCurrent->iArtist : *iCurrent->iSub;
+    iVideoMode->VideoL(*iCurrent->iId, *iCurrent->iTitle, artist, iCurrent->iKind == EKindVideo);
     }
 
 // ------------------------------------------------------------------ settings
@@ -3090,6 +3242,16 @@ TBool CRealModel::UiAction(TInt aAct, TInt aArg, const CUiItem* aItem)
         iChip = iChip == aArg ? -1 : aArg;
         LoadHome();
         break;
+    case EActAvMode:
+        TRAP(err, AvModeL(aArg));
+        break;
+    case EActOffline:
+        {
+        TBool on = !iSvc->Settings().iOfflineMode;
+        SetSetting(ESetOfflineMode, on);
+        Toast(on ? _L("Offline: only the music on this phone") : _L("Online: Home and Explore are back"));
+        break;
+        }
     default:
         return EFalse;
         }
@@ -3110,7 +3272,8 @@ void CRealModel::LocalScanDone(TInt aErr)
         iScanLoud = EFalse;
         }
     if (iHost && iHost->HostPageKey() == EKeyLocal) TRAP_IGNORE(OpenListL(EKeyLocal, ETrue));
-    if (iHost && iHost->HostPageKey() == EKeyLocalHub) TRAP_IGNORE(OpenListL(EKeyLocalHub, ETrue));
+    if (iHost && (iHost->HostPageKey() == EKeyLocalHub || iSvc->Settings().iOfflineMode))
+        TRAP_IGNORE(OpenListL(EKeyLocalHub, ETrue));      // (offline: the start page, under any page)
     Notify(EChgLibrary);
     }
 

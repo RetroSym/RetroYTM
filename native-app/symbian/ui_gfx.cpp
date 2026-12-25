@@ -758,6 +758,49 @@ void TUiPainter::IconParts(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         IconLines(a, 3, cx, cy, h, aCol, w11, 1);
         break;
         }
+    case EIcRewind:
+        {
+        // two triangles pointing left (back 10 s)
+        static const TInt a[] = {-50, 0, 750, -650, 750, 650};
+        static const TInt b[] = {-850, 0, -50, -650, -50, 650};
+        IconPoly(a, 3, cx, cy, h, aCol, 1);
+        IconPoly(b, 3, cx, cy, h, aCol, 1);
+        break;
+        }
+    case EIcFull:
+    case EIcFullExit:
+        {
+        // four corners, pointing out (full screen) or in (leave it)
+        for (TInt sx = -1; sx <= 1; sx += 2)
+            for (TInt sy = -1; sy <= 1; sy += 2)
+                {
+                TInt ox = aIcon == EIcFull ? 800 : 250, ix = aIcon == EIcFull ? 350 : 800;
+                TInt in[] = {sx * ox, sy * ix, sx * ox, sy * ox, sx * ix, sy * ox};
+                if (aIcon == EIcFullExit)
+                    { in[0] = sx * ix; in[1] = sy * ox; in[2] = sx * ox; in[3] = sy * ox; in[4] = sx * ox; in[5] = sy * ix; }
+                IconLines(in, 3, cx, cy, h, aCol, w10, 1);
+                }
+        break;
+        }
+    case EIcHeadphones:
+        {
+        // the band (an arch) and two ear cups
+        static const TInt a[] = {-700, 150, -680, -200, -520, -520, -270, -700, 0, -760, 270, -700,
+                                 520, -520, 680, -200, 700, 150};
+        IconLines(a, 9, cx, cy, h, aCol, w10, 1);
+        IconRect(-860, 120, -480, 820, cx, cy, h, aCol);
+        IconRect(480, 120, 860, 820, cx, cy, h, aCol);
+        break;
+        }
+    case EIcVideoBox:
+        {
+        // a screen outline with a play mark in it
+        static const TInt a[] = {-880, -660, 880, -660, 880, 660, -880, 660, -880, -660};
+        IconLines(a, 5, cx, cy, h, aCol, w11, 1);
+        static const TInt p[] = {-260, -340, 380, 0, -260, 340};
+        IconPoly(p, 3, cx, cy, h, aCol, 1);
+        break;
+        }
     default:
         break;
         }

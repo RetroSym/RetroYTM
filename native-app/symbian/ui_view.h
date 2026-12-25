@@ -76,6 +76,10 @@ public:
     // picked or -1. Waits (nested scheduler) like the dialog it replaces.
     // KErrNotSupported when a sheet is already up (the caller then uses a dialog).
     TInt HostChoose(const TDesC& aTitle, const MDesCArray& aOptions);
+    void HostOfflineRoot(TBool aOn, TInt aKey, const TDesC& aTitle);
+    CUiFonts* HostFonts() { return iFonts; }
+    TInt HostMode() { return (TInt)iMode; }
+    TBool NoTabs() const { return iOfflineHome != NULL; }   // offline mode: the tab bar is gone
     void PushL(CUiPage* aPage);      // takes ownership
     void Back();
     void Exit();
@@ -116,6 +120,7 @@ private:
     void SheetClose(TInt aResult);
     void DimScreen();
     TBool ChromeHit(const TPoint& aPt, TUiAction& aAct);
+    TRect OfflineChip();             // the Online / Offline chip in the top bar (empty: none)
     TInt SelPillX();
     void SetTab(TInt aTab);
     void OpenPlayer(TBool aOpen);
@@ -152,6 +157,8 @@ private:
     CPeriodic* iToastTimer;
 
     CUiPage* iRoots[ETabCount];
+    CUiPage* iDeadRoot;         // offline start page that was switched off, deleted next frame
+    CUiPage* iOfflineHome;      // offline mode: the Home page kept aside while On this phone is the start page
     RPointerArray<CUiPage> iStack;
     CUiPlayer* iPlayer;
     TBool iPlayerOpen;

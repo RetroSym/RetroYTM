@@ -7,8 +7,10 @@
 #include "flac_file.h"
 #include "webp_cover.h"
 #include "log.h"
+#include "aprobe.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static const TInt KId3Read = 65536 + 16;
 
@@ -44,6 +46,7 @@ CLocalScan* CLocalScan::NewL(RFs& aFs, const TDesC& aIndexFile, MLocalScanObserv
 CLocalScan::~CLocalScan()
 {
     delete iIdle;
+    delete iRefresh;
     iSongs.ResetAndDestroy();
     iOld.ResetAndDestroy();
     iTodo.ResetAndDestroy();
@@ -87,7 +90,9 @@ void CLocalScan::SaveIndex()
         buf += tc::ToUtf8(*s.iAlbum); buf += '\t';
         sprintf(n, "%d\t%d\t%d\t", s.iRate, s.iBits, s.iChannels);
         buf += n;
-        buf += tc::ToUtf8(s.iLang); buf += '\n';
+        buf += tc::ToUtf8(s.iLang); buf += '\t';
+        sprintf(n, "%d\t%d\n", s.iKbps, s.iCodec);
+        buf += n;
         if (buf.size() > 8192 || i == iSongs.Count() - 1) {
             if (f.Write(tc::Ptr8(buf)) != KErrNone) break;
             buf.clear();
@@ -141,6 +146,15 @@ TInt CLocalScan::LoadIndex()
         s->iRate = atoi(f6[6].c_str()); s->iBits = atoi(f6[7].c_str()); s->iChannels = atoi(f6[8].c_str());
         tc::ToUtf16(f6[9], s->iLang);
         if (s->iLang.Length() == 0) s->iLang.Copy(_L("Other"));
+        if (f6.size() >= 12) { s->iKbps = atoi(f6[10].c_str()); s->iCodec = atoi(f6[11].c_str()); }
+        else {
+            // 0.2.39 and older: no bitrate yet. FLAC needs none (its specs are there already);
+            // the rest is read again by the rescan this asks for
+            TBool flac = s->iPath && s->iPath->Length() > 5 && s->iPath->Right(5).CompareF(_L(".flac")) == 0;
+            s->iKbps = flac ? 0 : -1;
+            s->iCodec = flac ? yt::CodecFlac : 0;
+            if (!flac) iNeedRefresh = ETrue;
+        }
         yt::Str id = yt::MakeId(f6[0]);
         tc::ToUtf16(id, s->iId);
         if (!s->iPath || !s->iTitle || !s->iArtist || !s->iAlbum || iSongs.Append(s) != KErrNone) delete s;
@@ -155,6 +169,39 @@ CLocalSong* CLocalScan::FindOld(const TDesC& aPath)
 {
     for (TInt i = 0; i < iOld.Count(); i++) if (iOld[i]->iPath->Compare(aPath) == 0) return iOld[i];
     return NULL;
+}
+
+void CLocalScan::StartRefreshL()
+{
+    if (iRefresh || iIdle) return;
+    iRefreshAt = 0;
+    iRefresh = CIdle::NewL(CActive::EPriorityIdle);
+    iRefresh->Start(TCallBack(RefreshCb, this));
+}
+
+TInt CLocalScan::RefreshCb(TAny* aPtr) { return ((CLocalScan*)aPtr)->RefreshStep(); }
+
+TInt CLocalScan::RefreshStep()
+{
+    for (TInt k = 0; k < 4 && iRefreshAt < iSongs.Count(); iRefreshAt++) {
+        CLocalSong* s = iSongs[iRefreshAt];
+        if (s->iKbps >= 0 || !s->iPath) continue;
+        yt::FlacInfo fi;
+        fi.sampleRate = (unsigned int)Max(0, s->iRate);
+        fi.bitsPerSample = (unsigned int)Max(0, s->iBits);
+        fi.channels = (unsigned int)Max(0, s->iChannels);
+        ProbeSpecs(*s->iPath, s->iSize, fi, s);
+        k++;
+    }
+    if (iRefreshAt < iSongs.Count()) return 1;
+    delete iRefresh;
+    iRefresh = NULL;
+    iNeedRefresh = EFalse;
+    iGen++;
+    SaveIndex();
+    LogF("localscan: bitrates read for %d songs", iSongs.Count());
+    if (iObs) iObs->LocalScanDone(KErrNone);
+    return 0;
 }
 
 void CLocalScan::StartL(const RPointerArray<HBufC>& aDirs)
@@ -186,6 +233,7 @@ void CLocalScan::StartL(const RPointerArray<HBufC>& aDirs)
 void CLocalScan::Cancel()
 {
     delete iIdle; iIdle = NULL;
+    delete iRefresh; iRefresh = NULL;
     iTodo.ResetAndDestroy();
     // an interrupted scan leaves the partial list; the old entries are kept in it only if rescanned
     iOld.ResetAndDestroy();
@@ -245,7 +293,7 @@ void CLocalScan::AddFile(const TDesC& aDir, const TEntry& aEntry)
     aEntry.iModified.SecondsFrom(epoch, secs);
     CLocalSong* old = FindOld(path);
     CLocalSong* s = NULL;
-    if (old && old->iSize == aEntry.iSize && old->iMtime == secs.Int()) {
+    if (old && old->iSize == aEntry.iSize && old->iMtime == secs.Int() && old->iKbps >= 0) {
         s = old;
         for (TInt i = 0; i < iOld.Count(); i++) if (iOld[i] == old) { iOld.Remove(i); break; }
         if (iSongs.Append(s) != KErrNone) delete s;
@@ -289,6 +337,7 @@ void CLocalScan::AddFile(const TDesC& aDir, const TEntry& aEntry)
             f.Close();
         }
     }
+    ProbeSpecs(path, aEntry.iSize, fi, s);
     yt::Str na, nt;
     yt::NameParts(tc::ToUtf8(aEntry.iName), na, nt);
     yt::Str title = tg.title.empty() ? nt : tg.title;
@@ -306,10 +355,74 @@ void CLocalScan::AddFile(const TDesC& aDir, const TEntry& aEntry)
     s->iPath = path.Alloc();
     s->iTitle = U16(title); s->iArtist = U16(artist); s->iAlbum = U16(tg.album);
     s->iSize = aEntry.iSize; s->iMtime = secs.Int();
-    s->iRate = (TInt)fi.sampleRate; s->iBits = (TInt)fi.bitsPerSample; s->iChannels = (TInt)fi.channels;
+    if (s->iCodec == yt::CodecFlac || s->iCodec == yt::CodecVorbis || s->iCodec == yt::CodecOpus || s->iRate == 0) {
+        s->iRate = (TInt)fi.sampleRate; s->iBits = (TInt)fi.bitsPerSample; s->iChannels = (TInt)fi.channels;
+    }
     tc::ToUtf16(yt::GuessLanguage(tg.lang, tg.genre, tg.album, artist, path8, title), s->iLang);
     tc::ToUtf16(yt::MakeId(path8), s->iId);
     if (!s->iPath || !s->iTitle || !s->iArtist || !s->iAlbum || iSongs.Append(s) != KErrNone) delete s;
+}
+
+// The quality label's specs (core/aprobe): codec, bitrate, and for the formats the tag reader
+// above does not cover, the sample rate, bits and channels. A few small reads per file, at scan
+// time only (the index keeps them).
+void CLocalScan::ProbeSpecs(const TDesC& aPath, TInt aSize, const yt::FlacInfo& aFi, CLocalSong* aS)
+{
+    aS->iKbps = 0;
+    aS->iCodec = 0;
+    TInt dot = aPath.LocateReverse('.');
+    if (dot < 0) return;
+    TPtrC e = aPath.Mid(dot);
+    if (e.CompareF(_L(".flac")) == 0) { aS->iCodec = yt::CodecFlac; return; }
+    TBool mp3 = e.CompareF(_L(".mp3")) == 0, aac = e.CompareF(_L(".aac")) == 0;
+    TBool m4a = e.CompareF(_L(".m4a")) == 0 || e.CompareF(_L(".mp4")) == 0;
+    TBool ogg = e.CompareF(_L(".ogg")) == 0 || e.CompareF(_L(".oga")) == 0 || e.CompareF(_L(".opus")) == 0;
+    TBool wav = e.CompareF(_L(".wav")) == 0;
+    if (!mp3 && !aac && !m4a && !ogg && !wav) return;
+    RFlacInput in;
+    if (in.Open(iFs, aPath) != KErrNone) return;
+    unsigned long long size = (unsigned long long)Max(0, aSize);
+    yt::AudioSpec sp;
+    if (mp3 || aac) {
+        unsigned char head[10];
+        unsigned long start = 0;
+        if (in.Read(head, 10) == 10) start = yt::Id3v2Size(head, 10);
+        if (mp3 ? yt::ProbeMp3(&in, start, size, sp) : yt::ProbeAdts(&in, start, size, sp)) {
+            aS->iCodec = sp.codec; aS->iKbps = sp.kbps; aS->iRate = sp.rate; aS->iChannels = sp.channels;
+        }
+    } else if (m4a) {
+        if (yt::ProbeMp4(&in, size, sp)) {
+            aS->iCodec = sp.codec ? sp.codec : yt::CodecAac;
+            aS->iKbps = sp.kbps; aS->iRate = sp.rate; aS->iChannels = sp.channels;
+            if (sp.codec == yt::CodecAlac) aS->iBits = sp.bits;
+        }
+    } else if (wav) {
+        if (yt::ProbeWav(&in, sp)) {
+            aS->iCodec = yt::CodecWav; aS->iKbps = sp.kbps; aS->iRate = sp.rate; aS->iBits = sp.bits;
+            aS->iChannels = sp.channels;
+        }
+    } else if (aFi.sampleRate > 0) {
+        // Ogg: the tag reader above found Vorbis (its rate) or Opus (48 kHz)
+        TBool opus = ProbeIsOpus(in);
+        aS->iCodec = opus ? yt::CodecOpus : yt::CodecVorbis;
+        TInt nominal = 0;
+        if (!opus) {
+            unsigned char head[256];
+            in.Seek(0);
+            size_t n = in.Read(head, sizeof(head));
+            for (size_t i = 0; i + 7 <= n; i++)
+                if (head[i] == 1 && memcmp(head + i + 1, "vorbis", 6) == 0) { nominal = yt::VorbisNominalKbps(head + i, n - i); break; }
+        }
+        aS->iKbps = nominal > 0 ? nominal : yt::OggAvgKbps(&in, size, opus ? 48000 : (TInt)aFi.sampleRate, opus ? 312 : 0);
+    }
+    in.Close();
+    if (aS->iKbps < 0) aS->iKbps = 0;
+}
+
+TBool CLocalScan::ProbeIsOpus(RFlacInput& aIn)
+{
+    aIn.Seek(0);
+    return yt::OggIsOpus(&aIn);
 }
 
 static TInt SongCmp(const CLocalSong& a, const CLocalSong& b)
@@ -325,6 +438,7 @@ void CLocalScan::SortSongs()
 
 void CLocalScan::Finish(TInt aErr)
 {
+    if (aErr == KErrNone) iNeedRefresh = EFalse;
     delete iIdle; iIdle = NULL;
     iTodo.ResetAndDestroy();
     iSeen.ResetAndDestroy();

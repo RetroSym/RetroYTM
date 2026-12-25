@@ -50,6 +50,13 @@ void CService::ConstructL(const TDesC& aDataDir, const TDesC8& aVersion)
             LogLine("boot: localscan old index, rescan");
             RescanLocal();
             }
+        // an index from 0.2.39 or older: the songs' bitrates for the quality labels are read in
+        // the background, in place (the lists stay as they are meanwhile)
+        else if (r == KErrNone && iLocal->NeedsRefresh())
+            {
+            TRAPD(re, iLocal->StartRefreshL());
+            LogF("boot: localscan bitrate refresh %d", re);
+            }
     }
     LogLine("boot: service thumbs");
     p.Copy(iDataDir);

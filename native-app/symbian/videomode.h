@@ -1,0 +1,109 @@
+// videomode: the player's Song / Video switch. A tap on Video asks YouTube Music which music
+// video goes with the song playing (core/vmap: the /next answer's counterpart and its segment
+// map), then the song pauses and its video plays on RetroTube's video screen (ui_video,
+// streamed by vfetch) from the same moment. Headphones (or Back) goes back to the song at the
+// moment the video was at; the song plays on if the video was playing.
+// No video for the song (or a file on the phone): "Video not available", the song plays on.
+// The video's end, or Next, goes to the next song (as sound).
+// Memory: one video at a time, 360p by default (the 808 plays it in its own media server);
+// the audio player only pauses, so nothing of the song is loaded again.
+// All callbacks run on the UI thread's active scheduler.
+#ifndef YT_VIDEOMODE_H
+#define YT_VIDEOMODE_H
+#include <e32base.h>
+#include "adapters.h"
+#include "vfetch.h"
+#include "ui_video.h"
+#include "vmap.h"
+
+class CPlayer;
+class CUiCanvas;
+
+class MVideoModeHost
+{
+public:
+    virtual void VmToast(const TDesC& aText) = 0;
+    virtual void VmChanged() = 0;                       // the switch's state changed: redraw
+    virtual CUiFonts* VmFonts() = 0;
+    virtual TDisplayMode VmMode() = 0;
+    virtual void VmVolume(TInt aStep) = 0;              // the video screen's volume (0..10), to save
+    virtual TInt VmChoose(const TDesC& aTitle, const MDesCArray& aOptions) = 0;   // -1 none
+    virtual TInt VmHeight() = 0;                        // the video quality to ask for (360 default)
+    virtual void VmSetHeight(TInt aHeight) = 0;
+    virtual void VmRestoreRotation() = 0;               // the app's own rotation setting again
+};
+
+class CVideoMode : public CBase, public MNetClient, public MSessionWaiter, public MVideoFetchObserver,
+                   public MVideoScreenObserver, public MVideoPanel
+{
+public:
+    static CVideoMode* NewL(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost);
+    ~CVideoMode();
+    // the Video half of the switch: the song's video, if it has one (aIsVideo: the track is a video)
+    void VideoL(const TDesC8& aId, const TDesC& aTitle, const TDesC& aArtist, TBool aIsVideo);
+    void Song();                                        // the Song half: back to the song
+    TInt State() const;                                 // 0 song, 1 video, 2 looking for the video
+    TBool Shown() const { return iScreen && iScreen->Shown(); }
+    void TrackChanged();                                // the song changed: a pending look is dropped
+
+private:
+    CVideoMode(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost);
+    void ConstructL();
+    void Enter();
+    void Leave(TBool aNext);
+    void StartFetch(TInt aVideoMs);
+    void QualityMenuL();
+    void MenuL();
+    // MNetClient / MSessionWaiter: the /next answer with the counterpart
+    void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
+    void SessionReady(TInt aErr);
+    void Resolved(TBool aOk);
+    // MVideoFetchObserver
+    void FetchProgress(TInt aStage, TInt aPermille);
+    void FetchDone(TInt aErr, const TDesC& aPath, const TDesC& aMsg);
+    void FetchWindow(const TDesC& aPath, TInt aStartMs, TInt aOffsetMs, TInt aTotalMs, TBool aLast);
+    // MVideoScreenObserver
+    void VideoBack();
+    void VideoEnded();
+    void VideoNext();
+    void VideoMenu();
+    void VideoError(TInt aErr);
+    void VideoStarted();
+    void VideoVolume(TInt aStep);
+    void VideoWindowEnded();
+    void VideoSeek(TInt aMs);
+    void VideoPosition(TInt aMs);
+    // MVideoPanel: under the picture (portrait): the switch, the title and the artist
+    void PanelAttach(MVideoPanelHost* aHost);
+    void PanelResize(const TSize& aSize);
+    CFbsBitmap* PanelBitmap();
+    void PanelPointer(TInt aType, const TPoint& aPt);
+    CFbsBitmap* PanelPoster(TInt /*aW*/) { return NULL; }
+    CUiFonts* PanelFonts() { return iHost.VmFonts(); }
+    TDisplayMode PanelMode() { return iHost.VmMode(); }
+    void PaintPanel();
+    TRect PanelSwitch() const;
+
+    CNetHub& iHub;
+    CYtSession& iSess;
+    RFs& iFs;
+    CPlayer& iPlayer;
+    MVideoModeHost& iHost;
+    CVideoFetch* iFetch;
+    CVideoScreen* iScreen;
+    MVideoPanelHost* iPanelHost;
+    CUiCanvas* iPanel;
+    TInt iTag;                  // /next in flight (0 none)
+    TBool iResolving;
+    TBuf8<16> iSongId;          // the song asked about
+    TBuf8<16> iPairFor;         // iPair is for this song
+    yt::AvPair iPair;
+    TBuf8<16> iVideoId;
+    TBuf<160> iTitle, iArtist;
+    TBool iIsVideo;
+    TBool iWasPlaying;          // the song was playing when the video was asked for
+    TInt iStartVideoMs;         // where the video starts (mapped from the song)
+    TInt iLastVideoMs;          // the video's last known position
+    TBool iPanelDown;
+};
+#endif

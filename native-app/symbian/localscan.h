@@ -7,6 +7,9 @@
 #include <e32base.h>
 #include <f32file.h>
 #include "queue.h"
+#include "flac.h"
+
+class RFlacInput;
 
 class CLocalSong : public CBase
 {
@@ -16,10 +19,14 @@ public:
     TBuf<16> iId;                // "loc:%08x"
     TBuf<20> iLang;              // guessed language name (core/lang.h), "Other" when unknown
     TInt iSize, iMtime;          // change detection
-    TInt iRate, iBits, iChannels; // FLAC STREAMINFO (0 when unknown)
-    TBool HiRes() const { return iBits > 16 || iRate > 48000; }
+    TInt iRate, iBits, iChannels; // FLAC STREAMINFO / file header (0 when unknown)
+    TInt iKbps;                  // average bitrate (MP3, AAC, M4A, Ogg, WAV; 0 unknown, -1 not read yet)
+    TInt iCodec;                 // yt::Codec (core/aprobe.h); 0 = from the file name
+    // hi-res: 24-bit or above 48 kHz, as before (ALAC and WAV specs are labels only: the app's
+    // hi-res player path is for FLAC)
+    TBool HiRes() const { return iCodec != 4 /*CodecAlac*/ && iCodec != 7 /*CodecWav*/ && (iBits > 16 || iRate > 48000); }
     CLocalSong() : iPath(NULL), iTitle(NULL), iArtist(NULL), iAlbum(NULL), iSize(0), iMtime(0),
-                   iRate(0), iBits(0), iChannels(0) {}
+                   iRate(0), iBits(0), iChannels(0), iKbps(0), iCodec(0) {}
 };
 
 class MLocalScanObserver
@@ -40,7 +47,11 @@ public:
     void StartL(const RPointerArray<HBufC>& aDirs);         // rescan (supersedes a running scan)
     void Cancel();
     TBool Scanning() const { return iIdle != NULL; }
-    TInt Gen() const { return iGen; }                        // changes whenever the song list (and the song objects) change
+    TInt Gen() const { return iGen; }
+    // the index came from an older version without bitrates: a rescan reads them (only the
+    // files that need it are opened again)
+    TBool NeedsRefresh() const { return iNeedRefresh; }
+    void StartRefreshL();                                   // reads those specs in place, a few files a step                        // changes whenever the song list (and the song objects) change
     TInt Count() const { return iSongs.Count(); }
     const CLocalSong& At(TInt aI) const { return *iSongs[aI]; }
     void ToItem(TInt aI, TQItem& aOut) const;               // iPath set = file on the phone
@@ -54,12 +65,19 @@ public:
     static TBool ExtractCover(RFs& aFs, const TDesC& aSong, const TDesC& aOut);
     static TBool ParentOf(const TDesC& aPath, TDes& aParent);   // "E:\\Music\\Rock\\" -> "E:\\Music\\"; EFalse at a drive root
 private:
-    CLocalScan(RFs& aFs, MLocalScanObserver* aObs) : iFs(aFs), iObs(aObs), iIdle(NULL), iGen(1) {}
+    CLocalScan(RFs& aFs, MLocalScanObserver* aObs) : iFs(aFs), iObs(aObs), iIdle(NULL), iGen(1), iNeedRefresh(EFalse), iRefresh(NULL), iRefreshAt(0) {}
     static TInt IdleCb(TAny* aPtr);
     TInt Step();
     void ScanDir(const TDesC& aDir);
     void AddFile(const TDesC& aDir, const TEntry& aEntry);
+    void ProbeSpecs(const TDesC& aPath, TInt aSize, const yt::FlacInfo& aFi, CLocalSong* aS);
+    TBool ProbeIsOpus(RFlacInput& aIn);
     TInt iGen;
+    TBool iNeedRefresh;
+    CIdle* iRefresh;
+    TInt iRefreshAt;
+    static TInt RefreshCb(TAny* aPtr);
+    TInt RefreshStep();
     void Finish(TInt aErr);
     void SaveIndex();
     void SortSongs();

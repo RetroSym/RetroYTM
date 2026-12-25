@@ -136,7 +136,10 @@ enum TUiActType
     EActSelect,        // arg 0: select mode on/off, 1: select all / none
     EActSelRow,        // select mode: toggle a row (arg = index in the page's own list)
     EActBulk,          // arg = TUiBulk on the selected songs, KBulkAll: download every song
-    EActEq             // the equaliser: arg 0 close, 1 the quick sheet, 2 the full screen
+    EActEq,            // the equaliser: arg 0 close, 1 the quick sheet, 2 the full screen
+    EActLyric,         // a tap on a synced lyric line: play from it (arg = the line's time in ms)
+    EActOffline,       // the Online / Offline chip in the top bar: switch offline mode
+    EActAvMode         // the player's Song / Video switch: arg 0 song, 1 video
     };
 
 class TUiAction

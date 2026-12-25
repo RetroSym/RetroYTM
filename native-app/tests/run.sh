@@ -11,6 +11,9 @@ core_for() {   # extra core sources per test
   case "$1" in
     ytm) echo "../core/json.cpp ../core/ytm.cpp" ;;
     lang) echo "../core/lang.cpp ../core/id3.cpp ../core/json.cpp" ;;
+    aprobe) echo "../core/aprobe.cpp ../core/flac.cpp" ;;
+    mp4) echo "../core/mp4.cpp ../core/json.cpp" ;;
+    vmap) echo "../core/vmap.cpp ../core/json.cpp" ;;
     hls|id3) echo "../core/$1.cpp ../core/json.cpp" ;;   # json.cpp defines yt::Str::npos (own containers)
     mp3dec) echo "../core/mp3dec.cpp ../core/flac.cpp $OUT/mp3impl.o" ;;   # minimp3 is C: built with gcc below
     vorbisdec) echo "../core/vorbisdec.cpp ../core/flac.cpp $OUT/vorbisimpl.o" ;;   # stb_vorbis is C

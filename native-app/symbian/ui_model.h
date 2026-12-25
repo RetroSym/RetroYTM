@@ -133,6 +133,7 @@ enum TUiEqSet
     };
 
 class MUiHost;
+class CUiFonts;
 
 class MUiModelObserver
     {
@@ -162,6 +163,9 @@ public:
     virtual TInt VolumePermille() = 0;
     // "FLAC 24-bit / 48 kHz" of the current song into aOut; returns 0 = nothing to show, 1 = offline, 2 = streaming
     virtual TInt PlayerFormat(TDes& aOut) { aOut.Zero(); return 0; }
+    // the player's Song / Video switch: -1 hidden, 0 the song plays, 1 the video is on,
+    // 2 looking for the song's video
+    virtual TInt AvMode() { return -1; }
     virtual TInt Queue(const RPointerArray<CUiItem>*& aItems) = 0;   // returns the current index
     virtual TInt Lyrics(const CUiLyrics*& aLyrics) = 0;              // TUiLoad
     virtual TBool Liked(const CUiItem& aItem) = 0;
@@ -217,6 +221,12 @@ public:
     // a menu (dark bottom sheet): the option picked, -1 when dismissed,
     // KErrNotSupported when it can't be shown (the model then uses a dialog)
     virtual TInt HostChoose(const TDesC& aTitle, const MDesCArray& aOptions) = 0;
+    // offline mode on: no Home / Explore / Library tabs, the start page is an empty list page
+    // with aKey (the model fills it with HostListL replace). Off: the tabs and Home again.
+    virtual void HostOfflineRoot(TBool /*aOn*/, TInt /*aKey*/, const TDesC& /*aTitle*/) {}
+    // the UI's fonts and screen mode (TDisplayMode), for screens the model draws itself (video)
+    virtual CUiFonts* HostFonts() { return NULL; }
+    virtual TInt HostMode() { return 0; }
     };
 
 // Where thumbnails come from: the UI asks for a URL, the source later calls

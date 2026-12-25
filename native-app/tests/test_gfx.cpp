@@ -224,7 +224,7 @@ int main()
     TUiPainter p(gc, *fonts, 60);
     TBool allDrawn = ETrue, allGrey = ETrue, allSoft = ETrue;
     TMockGcCounts before = gMockGc;
-    for (TInt ic = EIcPlay; ic <= EIcClock; ic++)
+    for (TInt ic = EIcPlay; ic <= EIcVideoBox; ic++)
         {
         if (ic == EIcLogo) continue;
         bmp->Clear(0);

@@ -227,3 +227,48 @@ Host tests cover only the request builders (region); everything else here needs 
 - [ ] Open the top-right 3-dot menu on Now Playing (and any other sheet menu): the player stays visible behind it,
       blurred and darkened, not black. Close = player redraws clean. Check it opens without a visible delay.
 - [ ] The cover is a little smaller on the 808 (260 px at 360x640) to make room for the pill.
+
+## 0.2.40: lyrics seek, quality labels, offline switch, Song / Video switch
+
+Phone checks (Nokia 808). Pull `E:\retroytmn_log.txt` after each part.
+
+### Lyrics: tap a line to play from it
+1. Play a song with synced lyrics (the lines light up as it plays), open the Lyrics tab.
+2. Tap a line further down: the song jumps to that line, the line lights up, the list follows again.
+3. Scroll the lyrics, then tap a line: the same. A drag must not jump the song.
+4. Unsynced lyrics (all lines white): a tap does nothing.
+
+### Quality labels on every song of the phone
+1. Library > On this phone > All songs, Artists > one artist, Albums > one album, Folders, Languages,
+   Recently added, Hi-Res Audio > all three lists, Search this phone: every row's second line is
+   "Artist • FLAC 24-bit / 96 kHz", "Artist • MP3 320 kbps / 44.1 kHz", "Artist • AAC 256 kbps / 44.1 kHz" ...
+2. Downloads and Kept on the phone: "Artist • AAC 128 kbps" (from the file size and the song length).
+3. Now Playing pill: the same label for a file on the phone; "AAC 128 kbps • Offline" for a download.
+4. First start after the update: the log says "boot: localscan bitrate refresh 0", then a while later
+   "localscan: bitrates read for N songs"; MP3 rows get their kbps then (FLAC rows have their label at once).
+   The lists stay usable meanwhile.
+5. Fling a long list: no stutter compared with 0.2.38.
+
+### Offline switch in the top bar
+1. Home: the chip right of "RetroYTM" says "Online" (green dot). Tap it: toast "Offline: only the music
+   on this phone", the start page is On this phone, the Home / Explore / Library tabs are gone, the
+   mini player sits at the bottom. Downloads and Kept on the phone are rows at the end of the hub.
+2. Search (top bar) searches the phone. The ... menu opens Settings (Offline mode shows On).
+3. Restart the app: it starts offline, same page. Tap the chip ("Offline", amber): Home comes back and loads.
+4. Settings > Offline mode on / off: the same switch (Back from Settings lands on the right start page).
+5. Landscape (Settings > Screen rotation > Landscape): the chip and the bar without tabs look right.
+
+### Song / Video switch (needs the network)
+1. Now Playing: a pill at the top centre, headphones (lit) | video. Tap the video half: three dots while
+   it looks, then the video screen opens and plays from the same moment of the song (the log: "video mode:
+   song at N ms -> video at M ms"). A music video with an intro starts later in the video than the song.
+2. Under the picture: the switch (video lit), title, artist. Tap the headphones (or the down arrow, or Back):
+   the song plays on from the moment the video was at. Paused video -> the song stays paused there.
+3. A song with no video (many art-track only songs), or a file on the phone: toast "Video not available",
+   the song keeps playing.
+4. Next on the video screen, or the video's end: the next song plays as sound.
+5. ... on the video screen: Back to the song / Video quality (360p default; 480p and up are heavy on the 808).
+6. Full screen button: landscape video; back, then the app's own rotation again.
+7. Volume keys change the video's volume while it shows and the song's after.
+8. Memory: watch three videos in a row, then stream songs again: no "Cannot play" / -4 in the log that
+   0.2.38 did not have.

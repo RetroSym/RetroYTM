@@ -32,6 +32,9 @@ public:
     TInt Post(MNetClient& aClient, TInt aTag, const yt::Str& aUrl, const yt::Str& aHeaders,
               const yt::Str& aBody, TInt aPrio);
     TInt Send(MNetClient& aClient, TInt aTag, const yt::Request& aReq, TInt aPrio);   // GET if body empty
+    // body to a file (CNet::GetToFile); the reply's body is empty (the video mode's stream pieces)
+    TInt GetToFile(MNetClient& aClient, TInt aTag, const yt::Str& aUrl, const yt::Str& aHeaders,
+                   const TDesC& aPath, TBool aAppend, TInt aPrio);
     TInt Thumb(MNetClient& aClient, TInt aTag, const TDesC8& aUrl);
     void CancelTag(MNetClient& aClient, TInt aTag);       // no reply follows
     void CancelClient(MNetClient& aClient);
