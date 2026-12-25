@@ -50,6 +50,9 @@ class MVideoScreenObserver
 {
 public:
     virtual void VideoBack() = 0;               // Back pressed: leave the screen
+    virtual void VideoMinimize() = 0;           // swiped down: to the video bar
+    virtual void VideoExpand() = 0;             // the bar tapped: the whole screen again
+    virtual void VideoClose() = 0;              // the bar's X
     virtual void VideoEnded() = 0;              // played to the end
     virtual void VideoNext() = 0;               // Next pressed
     virtual void VideoMenu() = 0;               // the "..." button (quality, listen, download...)
@@ -74,6 +77,11 @@ public:
     void PanelRedrawAll() { if (iShown) DrawDeferred(); }
     // shows the screen (portrait) with a title and the "getting the video" state
     void ShowL(const TDesC& aTitle, const TDesC& aSub);
+    // the video bar: the same window made small, the video plays on. aRect: where on the screen,
+    // empty = out of sight for now (a menu or the player covers it), the sound stays
+    void SetMini(const TRect& aRect);
+    void SetFullL();                            // from the bar to the whole screen
+    TBool Mini() const { return iMini; }
     void Hide();                                // closes the player, back to portrait
     TBool Shown() const { return iShown; }
     void SetProgress(const TDesC& aText, TInt aPermille);    // aPermille < 0: no bar
@@ -123,6 +131,9 @@ private:
     TInt SeekMsAt(TInt aX) const;
     void Press(TInt aBtn);
     void SeekTo(TInt aMs);
+    void ChangeVolume(TInt aStep);              // from the slider: heard now, and saved
+    void VolumeAt(TInt aX);
+    void DrawVolume(CWindowGc& aGc) const;      // full screen (portrait: PaintCtl)
     void TogglePlay();
     void Fail(TInt aErr, const TDesC& aText);
     static TInt TickCb(TAny* aSelf);
@@ -132,6 +143,7 @@ private:
     void DrawTime(CWindowGc& aGc, TInt aX, TInt aY) const;
     void EnsureCtl();                           // the portrait controls' bitmap for this size
     void PaintCtl() const;                      // paints the portrait controls into iCtl
+    void PaintMini() const;                     // the bar's title and buttons into iCtl
     void PaintCtlButton(TUiPainter& aP, TInt aBtn, TInt aOy) const;
     static void Time(TInt aMs, TDes& aOut);
     TBool InVideo(const TPoint& aPt) const;
@@ -143,6 +155,7 @@ private:
     CPeriodic* iTick;                           // 500 ms: position, bar hiding
     TState iState;
     TBool iShown;
+    TBool iMini;                                // the video bar
     TBool iLandscape;
     TBool iBars;                                // the controls show (portrait: always, under the
                                                 // picture; full screen: after a tap, a few seconds)
@@ -169,8 +182,12 @@ private:
     TInt iSeekY, iSeekX0, iSeekX1;              // the progress line
     TRect iSeek;                                // the seek bar's touch box
     TRect iBtn[EBtnCount];
+    TRect iVolRect;                             // the volume slider's row (touch)
+    TInt iVolY, iVolX0, iVolX1;                 // the slider's line
     // touch
+    TInt iVolTouch;                             // 0 no, 1 the - or +, 2 the slider
     TInt iDown;                                 // pressed button
+    TPoint iDownPt;                             // where the finger went down
     TBool iSeeking;
     TInt iSeekMs;
     TBool iPanelTouch;                          // the finger went down on the list

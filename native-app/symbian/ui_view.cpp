@@ -178,9 +178,17 @@ TInt CUiView::TabsW() const
     return iSize.iWidth;
     }
 
+TRect CUiView::VideoBarRect() const
+    {
+    const TInt KH = 86;                         // px: a 147x83 picture and the progress line
+    TInt b = iSize.iHeight - (NoTabs() && !Land() ? 0 : U(56));
+    return TRect(Land() ? iSize.iWidth / 2 : 0, b - KH, iSize.iWidth, b);
+    }
+
 TRect CUiView::ContentRect() const
     {
     TBool mini = const_cast<CUiView*>(this)->HasMini();
+    if (iModel.VideoBar()) return TRect(0, U(56), iSize.iWidth, VideoBarRect().iTl.iY);
     if (Land()) return TRect(0, U(56), iSize.iWidth, iSize.iHeight - (NoTabs() && !mini ? 0 : U(56)));
     TInt tabs = iSize.iHeight - (NoTabs() ? 0 : U(56));
     TInt bottom = const_cast<CUiView*>(this)->HasMini() ? tabs - U(52) : tabs;
@@ -1029,7 +1037,7 @@ void CUiView::RenderTop()
             {
             p.Icon(EIcLogo, x + U(13), hh / 2, U(26), KUiAcc);
             _LIT(KName, "RetroYTM");
-            p.Text(x + U(34), hh / 2 - U(11), KName, KUiFg, U(20), ETrue);
+            p.Text(x + U(34), hh / 2 - U(9), KName, KUiFg, U(20), ETrue);
             // the Online / Offline chip: a tap switches offline mode
             TRect c = OfflineChip();
             if (!c.IsEmpty())
@@ -1041,7 +1049,7 @@ void CUiView::RenderTop()
                 p.Circle(dx, cy, U(4), off ? KUiAcc : 0x7BD88F);
                 _LIT(KOn, "Online"); _LIT(KOff, "Offline");
                 if (c.Width() > U(40))
-                    p.Text(dx + U(10), cy - U(8), off ? KOff() : KOn(), off ? KUiFg : KUiSub, U(12), ETrue);
+                    p.Text(dx + U(10), cy - U(4), off ? KOff() : KOn(), off ? KUiFg : KUiSub, U(12), ETrue);
                 }
             }
         else
@@ -1280,6 +1288,19 @@ void CUiView::Render()
     {
     PcmUiActive();
     if (!iBack || !iTop || !iBottom) return;     // buffers lost (no memory after a rotation)
+    TBool vbar = iModel.VideoBar();
+    if (vbar != iVideoBar) { iVideoBar = vbar; iTopDirty = iBottomDirty = ETrue; }
+    // the video bar is a window of its own, over this one: away while a menu or the player shows
+    if (vbar)
+        {
+        TRect r;
+        if (!iSheetOpen && !Active()->FullScreen())
+            {
+            r = VideoBarRect();
+            r.Move(PositionRelativeToScreen());     // this view starts under the status bar
+            }
+        iModel.PlaceVideoBar(r);
+        }
     CFbsBitGc& gc = iBack->Gc();
     TUiPainter p(gc, *iFonts, W());
     if (iSheetOpen && iSheetBase)
@@ -1299,6 +1320,7 @@ void CUiView::Render()
         TRect c = ContentRect();
         s->Draw(p, c);
         gc.BitBlt(TPoint(0, 0), iTop->Bitmap());
+        if (vbar) p.Rect(0, c.iBr.iY, W(), H() - (NoTabs() && !Land() ? 0 : U(56)), KUiBg);    // behind the video bar
         if (Land())
             {
             if (!NoTabs() || HasMini()) gc.BitBlt(TPoint(0, H() - U(56)), iBottom->Bitmap(), TRect(0, 0, W(), U(56)));
@@ -1306,9 +1328,9 @@ void CUiView::Render()
         else if (NoTabs())
             {
             // offline mode: the mini player alone at the bottom (no tab bar)
-            if (HasMini()) gc.BitBlt(TPoint(0, H() - U(52)), iBottom->Bitmap(), TRect(0, 0, W(), U(52)));
+            if (HasMini() && !vbar) gc.BitBlt(TPoint(0, H() - U(52)), iBottom->Bitmap(), TRect(0, 0, W(), U(52)));
             }
-        else if (HasMini())
+        else if (HasMini() && !vbar)
             gc.BitBlt(TPoint(0, H() - U(108)), iBottom->Bitmap());
         else
             gc.BitBlt(TPoint(0, H() - U(56)), iBottom->Bitmap(), TRect(0, U(52), W(), U(108)));
@@ -1322,6 +1344,7 @@ void CUiView::Render()
         p.Fit(*iToast, s13, W() - U(48), EFalse, t);
         TInt tw = p.Width(t, s13);
         TInt y = Land() ? H() - U(104) : H() - U(160);
+        if (vbar && !iPlayerOpen) y = VideoBarRect().iTl.iY - U(44);
         if (!iPlayerOpen && TopPage()->Selecting()) y -= U(64);    // above the select bar
         p.RRect((W() - tw) / 2 - U(14), y, (W() + tw) / 2 + U(14), y + U(34), U(17), 0x2E2E2E);
         p.Text((W() - tw) / 2, y + U(9), t, KUiFg, s13);

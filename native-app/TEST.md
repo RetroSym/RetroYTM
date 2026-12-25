@@ -266,11 +266,16 @@ Phone checks (Nokia 808). Pull `E:\retroytmn_log.txt` after each part.
 2. Under the picture: the switch (video lit), title, artist. Tap the headphones (or the down arrow, or Back):
    the song plays on from where it was paused ("At the song's moment": from the moment the video was at).
    Paused video -> the song stays paused there.
+   Swipe down on the video screen: the video plays on in a bar over the tabs, on the page you came from
+   (in full screen the swipe leaves full screen first). A tap on it: the whole screen again, no reload.
+   Pause works in the bar; X closes it and the song stays paused; playing any song closes it. A menu
+   or Now Playing hides the bar, the sound goes on.
 3. A song with no video (many art-track only songs), or a file on the phone: toast "Video not available",
    the song keeps playing.
 4. Next on the video screen, or the video's end: the next song plays as sound.
 5. ... on the video screen: Back to the song / Video quality (360p default; 480p and up are heavy on the 808).
 6. Full screen button: landscape video; back, then the app's own rotation again.
-7. Volume keys change the video's volume while it shows and the song's after.
+7. The volume slider under the buttons (full screen: in the bottom strip) works like Now Playing's: drag,
+   or tap - / +. The song has the same volume after. Volume keys move it too: they change the video's volume while it shows and the song's after.
 8. Memory: watch three videos in a row, then stream songs again: no "Cannot play" / -4 in the log that
    0.2.38 did not have.

@@ -4,6 +4,8 @@
 // streamed by vfetch) from its beginning. Headphones (or Back) goes back to the song where it was
 // paused; the song plays on if the video was playing. With the setting "Video starts: at the song's
 // moment" the position goes along both ways instead.
+// A swipe down makes the video a bar over the tabs: it plays on, a tap opens it again, X or a
+// song that starts closes it (X: the song stays paused).
 // No video for the song (or a file on the phone): "Video not available", the song plays on.
 // The video's end, or Next, goes to the next song (as sound).
 // Memory: one video at a time, 360p by default (the 808 plays it in its own media server);
@@ -32,6 +34,7 @@ public:
     virtual TInt VmHeight() = 0;                        // the video quality to ask for (360 default)
     virtual TBool VmSameMoment() = 0;                   // start at the song's moment (else from 0:00)
     virtual void VmSetHeight(TInt aHeight) = 0;
+    virtual void VmClosePlayer() = 0;                   // Now Playing away: the page under it
     virtual void VmRestoreRotation() = 0;               // the app's own rotation setting again
 };
 
@@ -46,13 +49,16 @@ public:
     void Song();                                        // the Song half: back to the song
     TInt State() const;                                 // 0 song, 1 video, 2 looking for the video
     TBool Shown() const { return iScreen && iScreen->Shown(); }
+    TBool Mini() const { return Shown() && iScreen->Mini(); }
+    void PlaceMini(const TRect& aRect);                 // the video bar's place (empty: out of sight)
+    void SongPlays();                                   // the song started: the video bar goes
     void TrackChanged();                                // the song changed: a pending look is dropped
 
 private:
     CVideoMode(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost);
     void ConstructL();
     void Enter();
-    void Leave(TBool aNext);
+    void Leave(TBool aNext, TBool aResume = ETrue);
     void StartFetch(TInt aVideoMs);
     void QualityMenuL();
     void MenuL();
@@ -67,6 +73,9 @@ private:
     void FetchWindow(const TDesC& aPath, TInt aStartMs, TInt aOffsetMs, TInt aTotalMs, TBool aLast);
     // MVideoScreenObserver
     void VideoBack();
+    void VideoMinimize();
+    void VideoExpand();
+    void VideoClose() { Leave(EFalse, EFalse); }
     void VideoEnded();
     void VideoNext();
     void VideoMenu();
@@ -109,5 +118,6 @@ private:
     TInt iStartVideoMs;         // where the video starts (0, or mapped from the song)
     TInt iLastVideoMs;          // the video's last known position
     TBool iPanelDown;
+    TRect iMiniRect;            // where the video bar is
 };
 #endif

@@ -353,13 +353,13 @@ void CUiPlayer::DrawFmtPill(TUiPainter& p, TInt aCx, TInt aCy, TInt aMaxW)
     TInt x1 = aCx - pw / 2, y1 = aCy - ph / 2;
     p.RRect(x1, y1, x1 + pw, y1 + ph, ph / 2, UiBlend(Grad(aCy), KUiFg, 90));
     TInt x = x1 + iView.U(10);
-    p.Text(x, y1 + (ph - sz) / 2 - 1, txt, KUiFg, sz, ETrue);
+    p.Text(x, aCy - iView.U(5), txt, KUiFg, sz, ETrue);
     if (iFmtKind)
         {
         x += tw + gap;
         p.Circle(x + dotW / 2, aCy, iView.U(3), iFmtKind == 2 ? 0x4fc3f7 : iFmtKind == 3 ? 0xffb74d : 0x7bd88f);   // centred between the two words
         x += dotW + gap;
-        p.Text(x, y1 + (ph - sz) / 2 - 1, lab, UiBlend(Grad(aCy), KUiFg, 800), sz, ETrue);
+        p.Text(x, aCy - iView.U(5), lab, UiBlend(Grad(aCy), KUiFg, 800), sz, ETrue);
         }
     }
 

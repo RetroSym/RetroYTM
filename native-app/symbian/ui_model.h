@@ -166,6 +166,9 @@ public:
     // the player's Song / Video switch: -1 hidden, 0 the song plays, 1 the video is on,
     // 2 looking for the song's video
     virtual TInt AvMode() { return -1; }
+    // the minimised video: a bar the view keeps room for and places (empty: covered by something)
+    virtual TBool VideoBar() { return EFalse; }
+    virtual void PlaceVideoBar(const TRect& /*aRect*/) {}
     virtual TInt Queue(const RPointerArray<CUiItem>*& aItems) = 0;   // returns the current index
     virtual TInt Lyrics(const CUiLyrics*& aLyrics) = 0;              // TUiLoad
     virtual TBool Liked(const CUiItem& aItem) = 0;
@@ -212,6 +215,7 @@ public:
     virtual void HostRefresh() = 0;          // rebuild the page on top (rows changed)
     virtual void HostStatusBar(TBool /*aShow*/) {}     // Settings > Display > Status bar
     virtual void HostMinimize() {}                   // send the app to the background (music keeps playing)
+    virtual void HostPlayerClose() {}        // Now Playing down to the mini player
     virtual void HostScaleChanged() {}       // Settings > Display > Size changed: unit + layout again
     virtual void HostFlush() {}              // draw what is pending now (a tap answers before slow work)
     virtual void HostBack() = 0;

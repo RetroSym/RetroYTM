@@ -46,6 +46,7 @@ private:
         HBufC* iPath;
         TInt iState;
         TInt iSize[KSizes];
+        TInt iUsed[KSizes];         // iClock when that size was last drawn
         CFbsBitmap* iBmp[KSizes];
         TInt iWant[KSizes];
         TInt iNWant;

@@ -52,7 +52,7 @@ TInt CVideoMode::State() const
 // ------------------------------------------------------------------ the switch
 void CVideoMode::VideoL(const TDesC8& aId, const TDesC& aTitle, const TDesC& aArtist, TBool aIsVideo)
 {
-    if (Shown()) return;
+    if (Shown()) { if (Mini()) VideoExpand(); return; }
     if (aId.Length() == 0 || aId.Length() > iSongId.MaxLength() || aId.Left(4) == _L8("loc:")) {
         iHost.VmToast(_L("Video not available"));
         return;
@@ -214,7 +214,7 @@ void CVideoMode::Song()
 }
 
 // back to the song: where it was paused, or at the moment the video was at (or the next song)
-void CVideoMode::Leave(TBool aNext)
+void CVideoMode::Leave(TBool aNext, TBool aResume)
 {
     if (!iScreen) return;
     TBool hadVideo = iScreen->HasVideo();
@@ -232,7 +232,7 @@ void CVideoMode::Leave(TBool aNext)
         iPlayer.Next();
     } else {
         if (iSameMoment) iPlayer.Seek(songMs);
-        if (playing) iPlayer.Resume();
+        if (playing && aResume) iPlayer.Resume();
     }
     iHost.VmChanged();
 }
@@ -284,6 +284,45 @@ void CVideoMode::FetchWindow(const TDesC& aPath, TInt aStartMs, TInt aOffsetMs, 
 
 // ------------------------------------------------------------------ the screen
 void CVideoMode::VideoBack() { Leave(EFalse); }
+
+// to the bar: out of sight until the view, drawn without the player, gives it a place
+void CVideoMode::VideoMinimize()
+{
+    iMiniRect = TRect();
+    iScreen->SetMini(iMiniRect);
+    iHost.VmRestoreRotation();
+    iHost.VmClosePlayer();
+    iHost.VmChanged();
+}
+
+void CVideoMode::PlaceMini(const TRect& aRect)
+{
+    if (!Mini() || aRect == iMiniRect) return;
+    iMiniRect = aRect;
+    iScreen->SetMini(aRect);
+}
+
+void CVideoMode::VideoExpand()
+{
+    if (!Mini()) return;
+    TRAPD(err, iScreen->SetFullL());
+    if (err != KErrNone) { LogF("video mode: expand %d", err); return; }
+    TSize scr = CCoeEnv::Static()->ScreenDevice()->SizeInPixels();
+    if (scr.iWidth > scr.iHeight) iScreen->SetLandscape(ETrue);
+    iHost.VmChanged();
+}
+
+void CVideoMode::SongPlays()
+{
+    if (!Mini()) return;
+    iScreen->Hide();
+    if (iFetch->Busy()) iFetch->Cancel();
+    iPlayer.SetKeyTarget(NULL);
+    iPlayer.StartVolumeKeys();
+    LogLine("video mode: a song plays, bar closed");
+    iHost.VmChanged();
+}
+
 void CVideoMode::VideoEnded() { Leave(ETrue); }
 void CVideoMode::VideoNext() { Leave(ETrue); }
 void CVideoMode::VideoMenu() { TRAP_IGNORE(MenuL()); }

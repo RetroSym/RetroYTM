@@ -15,6 +15,8 @@ const TRgb KText(0xf1f1f1);
 const TRgb KDim(0xaaaaaa);
 const TRgb KRed(0x0000ff);          // TRgb is 0xBBGGRR: pure red
 const TRgb KTrack(0x4d4d4d);
+const TInt KSwipeDown = 90;           // px
+const TInt KMiniLine = 3;             // the bar's progress line
 const TInt KTickUs = 500000;
 const TInt KBarsTicks = 8;          // 4 s
 const TInt64 KDoubleTapUs = 400000;
@@ -23,6 +25,7 @@ const TInt KMsgTicks = 6;           // 3 s
 // portrait, under the picture: the seek line with the times, then a row of buttons
 const TInt KInfoH = 38;
 const TInt KBtnRowH = 58;
+const TInt KVolRowH = 44;             // the volume slider under the buttons
 
 CVideoScreen* CVideoScreen::NewL(MVideoScreenObserver& aObs)
 {
@@ -34,7 +37,7 @@ CVideoScreen* CVideoScreen::NewL(MVideoScreenObserver& aObs)
 }
 
 CVideoScreen::CVideoScreen(MVideoScreenObserver& aObs)
-    : iObs(aObs), iVp(NULL), iTick(NULL), iState(EIdle), iShown(EFalse), iLandscape(EFalse), iBars(ETrue),
+    : iObs(aObs), iVp(NULL), iTick(NULL), iState(EIdle), iShown(EFalse), iMini(EFalse), iLandscape(EFalse), iBars(ETrue),
       iBarsTicks(0), iStartMs(0), iPosMs(0), iDurMs(0), iVolStep(5), iPermille(-1), iDown(EBtnNone),
       iSeeking(EFalse), iSeekMs(0), iBaseMs(0), iTotalMs(0), iLastWin(ETrue), iStream(EFalse),
       iSeekY(0), iSeekX0(0), iSeekX1(0), iPanelTouch(EFalse), iLastTapT(0), iLastTapSide(0), iPanel(NULL),
@@ -81,7 +84,7 @@ void CVideoScreen::ConstructL()
 CVideoScreen::~CVideoScreen()
 {
     if (iPanel) iPanel->PanelAttach(NULL);
-    if (iShown) iEikonEnv->EikAppUi()->RemoveFromStack(this);
+    if (iShown && !iMini) iEikonEnv->EikAppUi()->RemoveFromStack(this);
     CloseVideo();
     delete iTick;
     delete iCtl;
@@ -116,6 +119,39 @@ void CVideoScreen::ShowL(const TDesC& aTitle, const TDesC& aSub)
     DrawDeferred();
 }
 
+void CVideoScreen::SetMini(const TRect& aRect)
+{
+    if (!iShown) return;
+    if (!iMini) {
+        iMini = ETrue;
+        iDown = EBtnNone;
+        iSeeking = EFalse;
+        iEikonEnv->EikAppUi()->RemoveFromStack(this);      // the keys go to the app under it
+        if (iPanel) iPanel->PanelAttach(NULL);
+        LogLine("video: bar");
+    }
+    if (aRect.IsEmpty()) { MakeVisible(EFalse); return; }
+    SetRect(aRect);
+    PlaceVideo();                       // a move alone gives no SizeChanged
+    MakeVisible(ETrue);
+    DrawDeferred();
+}
+
+void CVideoScreen::SetFullL()
+{
+    if (!iShown || !iMini) return;
+    iEikonEnv->EikAppUi()->AddToStackL(this, ECoeStackPriorityDialog);
+    iMini = EFalse;
+    iDown = EBtnNone;
+    SetExtentToWholeScreen();
+    Window().SetOrdinalPosition(0);
+    MakeVisible(ETrue);
+    if (iPanel) { iPanel->PanelAttach(this); iPanel->PanelResize(iPanelRect.Size()); }
+    PlaceVideo();
+    LogLine("video: whole screen");
+    DrawDeferred();
+}
+
 void CVideoScreen::Hide()
 {
     if (!iShown) return;
@@ -124,7 +160,8 @@ void CVideoScreen::Hide()
     iTick->Cancel();
     if (iLandscape) SetLandscape(EFalse);
     MakeVisible(EFalse);
-    iEikonEnv->EikAppUi()->RemoveFromStack(this);
+    if (!iMini) iEikonEnv->EikAppUi()->RemoveFromStack(this);
+    iMini = EFalse;
     iShown = EFalse;
     if (iPanel) iPanel->PanelAttach(NULL);
     LogLine("video: screen hidden");
@@ -222,11 +259,11 @@ void CVideoScreen::MvpuoPrepareComplete(TInt aError)
     TRAP_IGNORE(iVp->VideoFrameSizeL(iFrame));
     TRAP_IGNORE(iDurMs = (TInt)(iVp->DurationL().Int64() / 1000));
     LogF("video: frame %dx%d, %d ms", iFrame.iWidth, iFrame.iHeight, iDurMs);
+    iState = EReady;                    // first: the volume and the place are only set on a ready video
     SetVolumeStep(iVolStep);
     PlaceVideo();
     if (iStartMs > 0) TRAP_IGNORE(iVp->SetPositionL(TTimeIntervalMicroSeconds((TInt64)iStartMs * 1000)));
     iPosMs = iStartMs;
-    iState = EReady;
     Resume();
 }
 
@@ -290,6 +327,7 @@ void CVideoScreen::Resume()
     if (iState != EReady && iState != EPaused && iState != EEnded) return;
     iVp->Play();
     iState = EPlaying;
+    SetVolumeStep(iVolStep);            // again: a new part of the stream starts at the phone's own level
     iBarsTicks = KBarsTicks;
     DrawDeferred();
     iObs.VideoStarted();
@@ -307,6 +345,23 @@ void CVideoScreen::SetVolumeStep(TInt aStep)
     if (!iVp || iState < EReady) return;
     TInt max = iVp->MaxVolume();
     TRAP_IGNORE(iVp->SetVolumeL(max * iVolStep / 10));
+}
+
+void CVideoScreen::ChangeVolume(TInt aStep)
+{
+    iBarsTicks = KBarsTicks;
+    aStep = Max(0, Min(10, aStep));
+    if (aStep == iVolStep) return;
+    SetVolumeStep(aStep);
+    iObs.VideoVolume(iVolStep);
+    DrawDeferred();
+}
+
+// the slider: 0..10 steps like the volume keys (the same as Now Playing's)
+void CVideoScreen::VolumeAt(TInt aX)
+{
+    TInt x = Max(iVolX0, Min(iVolX1, aX)), w = Max(1, iVolX1 - iVolX0);
+    ChangeVolume(((x - iVolX0) * 10 + w / 2) / w);
 }
 
 void CVideoScreen::VolumeKey(TInt aDir)
@@ -344,7 +399,7 @@ void CVideoScreen::SizeChanged()
 void CVideoScreen::HandleResourceChange(TInt aType)
 {
     CCoeControl::HandleResourceChange(aType);
-    if (aType == KEikDynamicLayoutVariantSwitch) SetExtentToWholeScreen();
+    if (aType == KEikDynamicLayoutVariantSwitch && !iMini) SetExtentToWholeScreen();   // the bar: the view moves it
 }
 
 void CVideoScreen::Layout()
@@ -354,7 +409,16 @@ void CVideoScreen::Layout()
     if (w <= 0 || h <= 0) return;
     TInt bw = 48;
     for (TInt i = 0; i < EBtnCount; i++) iBtn[i] = TRect();
-    if (!iLandscape || w < h) {
+    iVolRect = TRect();
+    if (iMini) {
+        // the bar: the picture on the left, title, play and close beside it, the red line below
+        TInt ph = h - KMiniLine, vw = ph * 16 / 9;
+        iVideoArea = TRect(0, 0, vw, ph);
+        iTopBar = iSeek = iPanelRect = TRect();
+        iBottomBar = TRect(vw, 0, w, ph);
+        iBtn[EBtnPlay] = TRect(w - 100, 0, w - 50, ph);
+        iBtn[EBtnBack] = TRect(w - 50, 0, w, ph);
+    } else if (!iLandscape || w < h) {
         // portrait: the 16:9 picture on top, never covered. Under it, with room to breathe:
         // the red seek line with the time under its left end and the quality under its right,
         // then the buttons: close on the left, back 10 s / play / next in the middle, full
@@ -363,12 +427,16 @@ void CVideoScreen::Layout()
         TInt by0 = vh + KInfoH, by1 = by0 + KBtnRowH;
         iVideoArea = TRect(0, 0, w, vh);
         iTopBar = TRect();
-        iBottomBar = TRect(0, vh, w, by1);
+        iBottomBar = TRect(0, vh, w, by1 + KVolRowH);
+        iVolRect = TRect(0, by1, w, by1 + KVolRowH);
+        iVolY = by1 + 16;
+        iVolX0 = 76;
+        iVolX1 = w - 76;
         iSeekY = vh + 9;
         iSeekX0 = 14;
         iSeekX1 = w - 14;
         iSeek = TRect(0, vh, w, vh + 30);
-        iPanelRect = TRect(0, by1, w, h);
+        iPanelRect = TRect(0, by1 + KVolRowH, w, h);
         TInt cx = w / 2;
         iBtn[EBtnBack] = TRect(0, by0, 56, by1);
         iBtn[EBtnRew] = TRect(cx - 84, by0, cx - 34, by1);
@@ -392,6 +460,10 @@ void CVideoScreen::Layout()
         iBtn[EBtnPlay] = TRect(4, h - 46, 4 + bw, h);
         iBtn[EBtnNext] = TRect(4 + bw, h - 46, 4 + 2 * bw, h);
         iBtn[EBtnRotate] = TRect(w - 56, h - 46, w - 4, h);
+        iVolRect = TRect(w - 270, h - 46, w - 60, h);
+        iVolY = h - 23;
+        iVolX0 = w - 230;
+        iVolX1 = w - 100;
     }
     // fit the frame into the area, aspect kept
     iVideoRect = iVideoArea;
@@ -532,9 +604,30 @@ void CVideoScreen::Tap(const TPoint& aPt)
 void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
 {
     TPoint pt = aEvent.iPosition;
+    if (iMini) {
+        if (aEvent.iType == TPointerEvent::EButton1Down) { iDown = HitButton(pt); DrawDeferred(); }
+        else if (aEvent.iType == TPointerEvent::EButton1Up) {
+            TInt b = iDown;
+            iDown = EBtnNone;
+            DrawDeferred();
+            if (!Rect().Contains(pt) || HitButton(pt) != b) return;     // slid away: not a tap
+            if (b == EBtnPlay) TogglePlay();
+            else if (b == EBtnBack) iObs.VideoClose();
+            else iObs.VideoExpand();
+        }
+        return;
+    }
     switch (aEvent.iType) {
     case TPointerEvent::EButton1Down:
         iPanelTouch = EFalse;
+        iDownPt = pt;
+        iVolTouch = 0;
+        if (iVolRect.Contains(pt) && iBars) {
+            iVolTouch = pt.iX < iVolX0 || pt.iX >= iVolX1 ? 1 : 2;
+            if (iVolTouch == 2) VolumeAt(pt.iX);
+            else ChangeVolume(iVolStep + (pt.iX < iVolX0 ? -1 : 1));
+            return;
+        }
         iDown = HitButton(pt);
         if (iDown == EBtnNone && HitSeek(pt) && (iVp || iStream)) {
             iSeeking = ETrue;
@@ -549,10 +642,22 @@ void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
         DrawDeferred();
         break;
     case TPointerEvent::EDrag:
+        if (iVolTouch) { if (iVolTouch == 2) VolumeAt(pt.iX); return; }
         if (iPanelTouch) { if (iPanel) iPanel->PanelPointer(1, pt - iPanelRect.iTl); return; }
         if (iSeeking) { iSeekMs = SeekMsAt(pt.iX); DrawDeferred(); }
         break;
     case TPointerEvent::EButton1Up:
+        if (iVolTouch) { iVolTouch = 0; return; }
+        if (!iSeeking && pt.iY - iDownPt.iY > KSwipeDown && pt.iY - iDownPt.iY > 2 * Abs(pt.iX - iDownPt.iX)) {
+            // a swipe down: out of full screen first (like the arrow), then to the mini player
+            if (iPanelTouch && iPanel) iPanel->PanelPointer(2, TPoint(-1000, -1000));    // not a tap
+            iPanelTouch = EFalse;
+            iDown = EBtnNone;
+            DrawDeferred();
+            if (iLandscape) SetLandscape(EFalse);
+            else iObs.VideoMinimize();
+            return;
+        }
         if (iPanelTouch) {
             iPanelTouch = EFalse;
             if (iPanel) iPanel->PanelPointer(2, pt - iPanelRect.iTl);
@@ -704,6 +809,22 @@ void CVideoScreen::DrawTime(CWindowGc& aGc, TInt aX, TInt aY) const
     aGc.DiscardFont();
 }
 
+void CVideoScreen::DrawVolume(CWindowGc& aGc) const
+{
+    TInt y = iVolY, x = iVolX0 + (iVolX1 - iVolX0) * iVolStep / 10;
+    aGc.SetPenStyle(CGraphicsContext::ENullPen);
+    aGc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+    aGc.SetBrushColor(KTrack);
+    aGc.DrawRect(TRect(iVolX0, y - 2, iVolX1, y + 2));
+    aGc.SetBrushColor(KText);
+    aGc.DrawRect(TRect(iVolX0, y - 2, x, y + 2));
+    aGc.DrawEllipse(TRect(x - 6, y - 6, x + 7, y + 7));
+    TInt m = iVolX0 - 22, p = iVolX1 + 22;
+    aGc.DrawRect(TRect(m - 6, y - 1, m + 6, y + 1));
+    aGc.DrawRect(TRect(p - 6, y - 1, p + 6, y + 1));
+    aGc.DrawRect(TRect(p - 1, y - 6, p + 1, y + 6));
+}
+
 void CVideoScreen::DrawButton(CWindowGc& aGc, TInt aBtn) const
 {
     const TRect& b = iBtn[aBtn];
@@ -823,7 +944,7 @@ void CVideoScreen::Draw(const TRect& aRect) const
     const CFont* big = iEikonEnv->LegendFont();
     const CFont* small = iEikonEnv->AnnotationFont();
     // before the video exists (or an error): the message and the progress in the middle
-    if (!video) {
+    if (!video && !iMini) {
         TInt cy = area.Center().iY;
         if (iMsg.Length()) {
             TInt tw = Min(small->TextWidthInPixels(iMsg), area.Width() - 32);
@@ -847,11 +968,20 @@ void CVideoScreen::Draw(const TRect& aRect) const
             gc.DrawRect(TRect(x0, cy + 10, x0 + (x1 - x0) * Min(iPermille, 1000) / 1000, cy + 13));
         }
     }
+    if (iMini) {
+        TInt y = all.iBr.iY - KMiniLine, dur = TotalMs();
+        gc.SetPenStyle(CGraphicsContext::ENullPen);
+        gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+        gc.SetBrushColor(KTrack);
+        gc.DrawRect(TRect(0, y, all.iBr.iX, all.iBr.iY));
+        gc.SetBrushColor(KRed);
+        if (dur > 0) gc.DrawRect(TRect(0, y, (TInt)((TInt64)all.iBr.iX * Max(0, Min(PositionMs(), dur)) / dur), all.iBr.iY));
+    }
     // the controls
     if (!iLandscape) {
         // portrait: painted off screen with the app's smooth painter, then copied
         if (iCtl && aRect.Intersects(iBottomBar)) {     // (a list scroll frame skips it)
-            PaintCtl();
+            if (iMini) PaintMini(); else PaintCtl();
             gc.BitBlt(iBottomBar.iTl, iCtl->Bitmap());
         } else if (!iCtl) {
             gc.SetBrushColor(KPage);
@@ -894,6 +1024,7 @@ void CVideoScreen::Draw(const TRect& aRect) const
             DrawButton(gc, EBtnPlay);
             DrawButton(gc, EBtnNext);
             DrawButton(gc, EBtnRotate);
+            DrawVolume(gc);
             DrawTime(gc, iBtn[EBtnNext].iBr.iX + 8, iBtn[EBtnPlay].Center().iY);
         }
     }
@@ -938,6 +1069,25 @@ void CVideoScreen::PaintCtlButton(TUiPainter& aP, TInt aBtn, TInt aOy) const
     }
 }
 
+void CVideoScreen::PaintMini() const
+{
+    CUiFonts* fonts = iPanel ? iPanel->PanelFonts() : NULL;
+    if (!iCtl || !fonts) return;
+    TSize sz = iCtl->Size();
+    TUiPainter p(iCtl->Gc(), *fonts, sz.iWidth);
+    p.Rect(0, 0, sz.iWidth, sz.iHeight, KUiMini);
+    TInt cy = sz.iHeight / 2, tw = sz.iWidth - 100 - 12;
+    p.TextFit(10, cy - 18, iTitle, KUiFg, 14, tw, ETrue);
+    p.TextFit(10, cy + 3, iMsg.Length() ? (const TDesC&)iMsg : (const TDesC&)iSub, iState == EFailed ? KUiErr : KUiSub, 12, tw);
+    for (TInt i = 0; i < 2; i++) {
+        TInt b = i ? EBtnBack : EBtnPlay;
+        TInt cx = iBtn[b].Center().iX - iBottomBar.iTl.iX;
+        if (iDown == b) p.Circle(cx, cy, 21, 0x3A3A3A);
+        if (i) p.Icon(EIcClose, cx, cy, 18, KUiFg);
+        else if (HasVideo() && iState != EFailed) p.Icon(iState == EPlaying ? EIcPause : EIcPlay, cx, cy, 22, KUiFg);
+    }
+}
+
 void CVideoScreen::PaintCtl() const
 {
     CUiFonts* fonts = iPanel ? iPanel->PanelFonts() : NULL;
@@ -971,6 +1121,13 @@ void CVideoScreen::PaintCtl() const
         p.Text(x0, fy, a, KUiFg, 13, ETrue);
         p.Text(x0 + aw, fy - 0, b, KUiSub, 13);
     }
+    // the volume, as on Now Playing
+    TInt vy = iVolY - oy, vx = iVolX0 + (iVolX1 - iVolX0) * iVolStep / 10;
+    p.Icon(EIcMinus, 40, vy, 16, KUiSub);
+    p.Icon(EIcPlus, sz.iWidth - 40, vy, 16, KUiSub);
+    p.RRect(iVolX0, vy - 2, iVolX1, vy + 2, 2, 0x3F3F3F);
+    if (vx > iVolX0) p.Pill(iVolX0, vy - 2, vx, vy + 2, 0xC8C8C8);
+    p.Circle(vx, vy, 6, KUiFg);
     // the buttons
     PaintCtlButton(p, EBtnBack, oy);
     PaintCtlButton(p, EBtnMenu, oy);

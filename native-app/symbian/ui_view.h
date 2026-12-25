@@ -58,6 +58,7 @@ public:
     void Veil(CFbsBitGc& aGc, const TRect& aBox);
     void PlayButton(TUiPainter& aP, TInt cx, TInt cy, TInt aSize, TBool aBig, TUint32 aBg, TUint32 aFg);
     TBool HasMini();
+    TRect VideoBarRect() const;              // the minimised video's place, over the bottom chrome
     // MUiHost (the model's way back into the UI)
     void HostToast(const TDesC& aText);
     void HostListL(const TDesC& aTitle, const TDesC& aEmpty, RPointerArray<CUiItem>& aItems,
@@ -68,6 +69,7 @@ public:
     void HostScaleChanged();
     void HostStatusBar(TBool aShow);
     void HostMinimize();
+    void HostPlayerClose() { OpenPlayer(EFalse); }
     void HostBack();
     void HostExit();
     TInt HostPageType();
@@ -151,6 +153,7 @@ private:
     CUiCanvas* iDimMask;        // EGray256 at 0xA0 (black veil under a sheet)
     TBool iTopDirty;
     TBool iBottomDirty;
+    TBool iVideoBar;                         // the last frame had the minimised video
     CUiThumbs* iThumbs;
     CUiFrameTimer* iTimer;
     CIdle* iIdle;

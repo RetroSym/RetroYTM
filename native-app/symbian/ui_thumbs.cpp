@@ -103,7 +103,10 @@ CFbsBitmap* CUiThumbs::Get(const TDesC8& aUrl, TInt aSize, TBool aFetch)
     e.iUse = ++iClock;
     for (TInt k = 0; k < KSizes; k++)
         if (e.iBmp[k] && e.iSize[k] == aSize)
+            {
+            e.iUsed[k] = iClock;
             return e.iBmp[k];
+            }
     if (!aFetch || e.iState == EFailed) return NULL;
     Want(e, aSize);
     if (e.iState == EIdle)
@@ -299,11 +302,19 @@ void CUiThumbs::FinishL()
     for (TInt w = 0; w < e.iNWant; w++)
         {
         TInt s = e.iWant[w];
-        // a free slot (or replace the least useful one)
+        // a free slot, or the size drawn longest ago: never one on the screen now, or two
+        // covers would push each other out on every frame (the blinking cover)
         TInt slot = -1;
         for (TInt k = 0; k < KSizes; k++)
             if (!e.iBmp[k]) { slot = k; break; }
-        if (slot < 0) { slot = w % KSizes; delete e.iBmp[slot]; e.iBmp[slot] = NULL; }
+        if (slot < 0)
+            {
+            slot = 0;
+            for (TInt k = 1; k < KSizes; k++)
+                if (e.iUsed[k] < e.iUsed[slot]) slot = k;
+            delete e.iBmp[slot];
+            e.iBmp[slot] = NULL;
+            }
         CFbsBitmap* bmp = new (ELeave) CFbsBitmap;
         CleanupStack::PushL(bmp);
         User::LeaveIfError(bmp->Create(TSize(s, s), iMode));
@@ -320,6 +331,7 @@ void CUiThumbs::FinishL()
         CleanupStack::Pop(bmp);
         e.iBmp[slot] = bmp;
         e.iSize[slot] = s;
+        e.iUsed[slot] = ++iClock;
         if (smallest < 0 || s < e.iSize[smallest]) smallest = slot;
         }
     e.iNWant = 0;

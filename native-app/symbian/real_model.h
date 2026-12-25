@@ -49,6 +49,8 @@ public:
     TInt VolumePermille() { return iPlayer->Volume() * 100; }
     TInt PlayerFormat(TDes& aOut);
     TInt AvMode();
+    TBool VideoBar() { return iVideoMode && iVideoMode->Mini(); }
+    void PlaceVideoBar(const TRect& aRect) { if (iVideoMode) iVideoMode->PlaceMini(aRect); }
     // MVideoModeHost (the player's Song / Video switch)
     void VmToast(const TDesC& aText) { Toast(aText); }
     void VmChanged() { Notify(EChgPlayer); }
@@ -57,6 +59,7 @@ public:
     void VmVolume(TInt /*aStep*/) {}            // CPlayer::SetVolume saves it (PlayerVolumeChanged)
     TInt VmChoose(const TDesC& aTitle, const MDesCArray& aOptions) { return Choose(aTitle, aOptions); }
     TBool VmSameMoment();
+    void VmClosePlayer() { if (iHost) iHost->HostPlayerClose(); }
     TInt VmHeight() { return iVideoHeight; }
     void VmSetHeight(TInt aHeight) { iVideoHeight = aHeight; }
     void VmRestoreRotation();

@@ -1068,6 +1068,7 @@ void CRealModel::ScrobbleTick()
 void CRealModel::PlayerStateChanged(TPlayerState aState)
     {
     if (aState == EPlayPaused) SaveResume();
+    if (iVideoMode && (aState == EPlayPlaying || aState == EPlayLoading)) iVideoMode->SongPlays();
     ScrobbleTick();
     TInt chg = EChgPlayer;
     TInt has = iPlayer->SoundFx().Has();
