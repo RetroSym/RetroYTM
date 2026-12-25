@@ -13,6 +13,7 @@
 #define YT_VMAP_H
 #include "ytstr.h"
 #include "json.h"
+#include "ytm.h"
 
 namespace yt {
 
@@ -30,6 +31,9 @@ struct AvPair {
 
 // curId: the track playing. false only when the body is not JSON.
 bool ParseAvPair(const Str& body, const Str& curId, AvPair& out);
+// The song's video in a "videos" search (/next names no counterpart when signed out): the first
+// result with the song's title and one of its artists in the byline. "" = none.
+Str PickVideo(const Vec<Item>& found, const Str& title, const Str& artists);
 bool IsVideoType(const Str& musicVideoType);       // OMV / UGC
 long SongToVideoMs(const AvPair& p, long songMs);
 long VideoToSongMs(const AvPair& p, long videoMs);

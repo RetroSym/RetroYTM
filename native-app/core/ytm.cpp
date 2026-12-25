@@ -307,7 +307,7 @@ Request HomeMoreRequest(const Session& s, const Str& token) {
     return ContinuationRequest(s, "browse", token, YT_FEED);
 }
 
-Request NextRequest(const Session& s, const Str& videoId, const Str& playlistId) {
+static Request NextWith(const Session& s, const Str& videoId, const Str& playlistId, const char* mask) {
     Str inner = "\"isAudioOnly\":true,\"enablePersistentPlaylistPanel\":true,"
                         "\"tunerSettingValue\":\"AUTOMIX_SETTING_NORMAL\"";
     if (!videoId.empty()) inner += ",\"videoId\":" + Q(videoId);
@@ -317,7 +317,22 @@ Request NextRequest(const Session& s, const Str& videoId, const Str& playlistId)
     } else {
         inner += ",\"playlistId\":" + Q("RDAMVM" + videoId) + ",\"params\":\"wAEB\"";
     }
-    return MusicRequest(s, "next", inner, YT_NEXT);
+    return MusicRequest(s, "next", inner, mask);
+}
+
+Request NextRequest(const Session& s, const Str& videoId, const Str& playlistId) {
+    return NextWith(s, videoId, playlistId, YT_NEXT);
+}
+
+// YT_NEXT leaves out what vmap reads: the track's type, the counterpart and its segment map
+#define AV_TRACK "playlistPanelVideoRenderer(videoId,navigationEndpoint.watchEndpoint." \
+    "watchEndpointMusicSupportedConfigs.watchEndpointMusicConfig.musicVideoType)"
+Request NextAvRequest(const Session& s, const Str& videoId) {
+    return NextWith(s, videoId, "",
+        "contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer.watchNextTabbedResultsRenderer."
+        "tabs.tabRenderer.content.musicQueueRenderer.content.playlistPanelRenderer.contents(" AV_TRACK
+        ",playlistPanelVideoWrapperRenderer(primaryRenderer." AV_TRACK
+        ",counterpart(counterpartRenderer." AV_TRACK ",segmentMap.segment)))");
 }
 
 Request SuggestRequest(const Session& s, const Str& text) {

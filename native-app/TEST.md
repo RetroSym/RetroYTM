@@ -260,10 +260,12 @@ Phone checks (Nokia 808). Pull `E:\retroytmn_log.txt` after each part.
 
 ### Song / Video switch (needs the network)
 1. Now Playing: a pill at the top centre, headphones (lit) | video. Tap the video half: three dots while
-   it looks, then the video screen opens and plays from the same moment of the song (the log: "video mode:
+   it looks, then the video screen opens and plays from 0:00 (Settings > Playback > Video starts). Set to
+   "At the song's moment", it plays from the same moment of the song instead (the log: "video mode:
    song at N ms -> video at M ms"). A music video with an intro starts later in the video than the song.
 2. Under the picture: the switch (video lit), title, artist. Tap the headphones (or the down arrow, or Back):
-   the song plays on from the moment the video was at. Paused video -> the song stays paused there.
+   the song plays on from where it was paused ("At the song's moment": from the moment the video was at).
+   Paused video -> the song stays paused there.
 3. A song with no video (many art-track only songs), or a file on the phone: toast "Video not available",
    the song keeps playing.
 4. Next on the video screen, or the video's end: the next song plays as sound.

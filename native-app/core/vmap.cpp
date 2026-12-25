@@ -90,6 +90,51 @@ bool ParseAvPair(const Str& body, const Str& curId, AvPair& out)
     return true;
 }
 
+// " word word " in lower case, punctuation out; cut: without "(from ...)" / "[...]" at the end
+static Str Words(const Str& t, bool cut)
+{
+    Str r = " ";
+    for (size_t i = 0; i < t.size(); i++) {
+        char c = t[i];
+        if (cut && (c == '(' || c == '[') && r.size() > 1) break;
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        bool word = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c & 0x80);
+        if (c == '\'') continue;                        // don't = dont
+        if (word) r += c;
+        else if (r[r.size() - 1] != ' ') r += ' ';
+    }
+    if (r[r.size() - 1] != ' ') r += ' ';
+    return r;
+}
+
+// one of the names in artists ("A, B & C", maybe followed by a bullet and the album) is in the byline
+static bool ArtistIn(const Str& artists, const Str& byline)
+{
+    Str names = artists.substr(0, artists.find("\xE2\x80\xA2")), by = Words(byline, false), one;
+    for (size_t i = 0; i <= names.size(); i++) {
+        if (i < names.size() && names[i] != ',' && names[i] != '&') { one += names[i]; continue; }
+        Str w = Words(one, false);
+        if (w.size() > 2 && by.find(w) != Str::npos) return true;
+        one = "";
+    }
+    return false;
+}
+
+Str PickVideo(const Vec<Item>& found, const Str& title, const Str& artists)
+{
+    for (int pass = 0; pass < 2; pass++) {              // the exact title first
+        Str want = Words(title, pass == 1);
+        if (want.size() < 3) continue;
+        for (size_t i = 0; i < found.size(); i++) {
+            const Item& it = found[i];
+            if (it.id.empty() || !ArtistIn(artists, it.sub)) continue;
+            Str have = Words(it.title, false);
+            if (pass == 0 ? have == want : have.find(want) != Str::npos) return it.id;
+        }
+    }
+    return "";
+}
+
 static long Map(const AvPair& p, long t, bool toVideo)
 {
     if (p.same || p.segs.empty()) return t < 0 ? 0 : t;

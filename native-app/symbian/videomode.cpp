@@ -9,6 +9,7 @@
 #include "log.h"
 
 static const TInt KVmTag = 0x5600;
+static const TInt KVmSearchTag = 0x5601;    // + 1: the second try
 static const TInt KQualityCap = 720;
 
 CVideoMode* CVideoMode::NewL(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost)
@@ -23,7 +24,7 @@ CVideoMode* CVideoMode::NewL(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer
 CVideoMode::CVideoMode(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost)
     : iHub(aHub), iSess(aSess), iFs(aFs), iPlayer(aPlayer), iHost(aHost), iFetch(NULL), iScreen(NULL),
       iPanelHost(NULL), iPanel(NULL), iTag(0), iResolving(EFalse), iIsVideo(EFalse), iWasPlaying(EFalse),
-      iStartVideoMs(0), iLastVideoMs(0), iPanelDown(EFalse)
+      iSameMoment(EFalse), iStartVideoMs(0), iLastVideoMs(0), iPanelDown(EFalse)
 {
 }
 
@@ -71,9 +72,20 @@ void CVideoMode::VideoL(const TDesC8& aId, const TDesC& aTitle, const TDesC& aAr
 void CVideoMode::SessionReady(TInt /*aErr*/)
 {
     if (!iResolving) return;
-    yt::Request r = yt::NextRequest(iSess.S(), tc::Str8(iSongId), yt::Str());
+    yt::Request r = yt::NextAvRequest(iSess.S(), tc::Str8(iSongId));
     iTag = KVmTag;
     TInt id = iHub.Send(*this, iTag, r, KNetPrioUser);
+    if (id < 0) { iTag = 0; Resolved(EFalse); }
+}
+
+// /next named no video (it never does when signed out): look for it by title and artist
+// (twice: the same search leaves the official video out now and then)
+void CVideoMode::SearchVideo(TBool aAgain)
+{
+    yt::Str t = tc::ToUtf8(iTitle), a = tc::ToUtf8(iArtist);
+    yt::Str q = aAgain ? a + " " + t : t + " " + a;
+    iTag = aAgain ? KVmSearchTag + 1 : KVmSearchTag;
+    TInt id = iHub.Send(*this, iTag, yt::SearchRequest(iSess.S(), q, "videos"), KNetPrioUser);
     if (id < 0) { iTag = 0; Resolved(EFalse); }
 }
 
@@ -82,10 +94,26 @@ void CVideoMode::NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody)
     if (aTag != iTag) return;
     iTag = 0;
     if (!iResolving) return;
-    LogF("video mode: next %d http %d, %d bytes", aErr, aHttp, aBody.Length());
+    TBool search = aTag >= KVmSearchTag;
+    LogF("video mode: %s %d http %d, %d bytes", search ? "search" : "next", aErr, aHttp, aBody.Length());
     if (aErr != KErrNone || aHttp != 200) { Resolved(EFalse); return; }
+    if (search) {
+        yt::Vec<yt::Item> items;
+        yt::Str cont;
+        if (!yt::ParseSearch(tc::Str8(aBody), items, cont)) { Resolved(EFalse); return; }
+        iPair = yt::AvPair();
+        iPair.videoId = yt::PickVideo(items, tc::ToUtf8(iTitle), tc::ToUtf8(iArtist));
+        LogF("video mode: %d found, video %s", (TInt)items.size(), iPair.videoId.c_str());
+        if (iPair.videoId.empty()) {
+            iPairFor.Zero();                            // the next tap looks again
+            if (aTag == KVmSearchTag) { SearchVideo(ETrue); return; }
+        } else iPairFor = iSongId;
+        Resolved(ETrue);
+        return;
+    }
     yt::AvPair p;
     if (!yt::ParseAvPair(tc::Str8(aBody), tc::Str8(iSongId), p)) { Resolved(EFalse); return; }
+    if (p.videoId.empty() && !iIsVideo) { SearchVideo(EFalse); return; }
     iPair = p;
     iPairFor = iSongId;
     LogF("video mode: video %d chars, same %d, %d segments", (TInt)p.videoId.size(), p.same ? 1 : 0, (TInt)p.segs.size());
@@ -132,14 +160,15 @@ void CVideoMode::TrackChanged()
     }
 }
 
-// the song pauses; the video starts where the song was (through the segment map)
+// the song pauses; the video starts from 0:00, or where the song was (through the segment map)
 void CVideoMode::Enter()
 {
     TPlayerState st = iPlayer.State();
     iWasPlaying = st == EPlayPlaying || st == EPlayLoading;
     TInt songMs = iPlayer.PositionMs();
     iPlayer.Pause();
-    iStartVideoMs = (TInt)yt::SongToVideoMs(iPair, songMs);
+    iSameMoment = iHost.VmSameMoment();
+    iStartVideoMs = iSameMoment ? (TInt)yt::SongToVideoMs(iPair, songMs) : 0;
     iLastVideoMs = iStartVideoMs;
     if (!iScreen) {
         iScreen = CVideoScreen::NewL(*this);
@@ -184,7 +213,7 @@ void CVideoMode::Song()
     if (Shown()) Leave(EFalse);
 }
 
-// back to the song at the moment the video was at (or the next song)
+// back to the song: where it was paused, or at the moment the video was at (or the next song)
 void CVideoMode::Leave(TBool aNext)
 {
     if (!iScreen) return;
@@ -196,13 +225,13 @@ void CVideoMode::Leave(TBool aNext)
     if (iFetch->Busy()) iFetch->Cancel();
     iPlayer.SetKeyTarget(NULL);
     iPlayer.StartVolumeKeys();          // the audio player's key target again
-    TInt songMs = (TInt)yt::VideoToSongMs(iPair, vMs);
+    TInt songMs = iSameMoment ? (TInt)yt::VideoToSongMs(iPair, vMs) : iPlayer.PositionMs();
     TInt dur = iPlayer.DurationMs();
     LogF("video mode: left at video %d ms -> song %d ms of %d (next %d)", vMs, songMs, dur, aNext ? 1 : 0);
-    if (aNext || (dur > 0 && songMs >= dur - 1000)) {
+    if (aNext || (iSameMoment && dur > 0 && songMs >= dur - 1000)) {
         iPlayer.Next();
     } else {
-        iPlayer.Seek(songMs);
+        if (iSameMoment) iPlayer.Seek(songMs);
         if (playing) iPlayer.Resume();
     }
     iHost.VmChanged();
@@ -380,7 +409,8 @@ void CVideoMode::PaintPanel()
     p.TextFit(x, y, iTitle, KUiFg, 18, tw, ETrue);
     p.TextFit(x, y + 28, iArtist, KUiSub, 14, tw);
     _LIT(KHint, "Same moment as the song. The headphones go back to it there.");
-    p.Wrap(KHint, x, y + 64, tw, 13, KUiDim, 3, EFalse, 18, ETrue);
+    _LIT(KHintStart, "The headphones go back to the song where you left it.");
+    p.Wrap(iSameMoment ? (const TDesC&)KHint : (const TDesC&)KHintStart, x, y + 64, tw, 13, KUiDim, 3, EFalse, 18, ETrue);
 }
 
 void CVideoMode::PanelPointer(TInt aType, const TPoint& aPt)

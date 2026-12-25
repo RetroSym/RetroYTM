@@ -118,6 +118,7 @@ Request HomeMoreRequest(const Session& s, const Str& token);
 // next page of a playlist's songs (Shelf::cont / contNew of a browse page)
 Request BrowseMoreRequest(const Session& s, const Str& token, bool isNew);
 Request NextRequest(const Session& s, const Str& videoId, const Str& playlistId);
+Request NextAvRequest(const Session& s, const Str& videoId);   // /next with the fields ParseAvPair reads
 Request SuggestRequest(const Session& s, const Str& text);
 Request PlayerRequest(const Session& s, const Client& c, const Str& videoId);
 Str StreamHeaders(const Str& ua);            // "User-Agent: ..." for GET of streams

@@ -56,6 +56,7 @@ public:
     TDisplayMode VmMode() { return iHost && iHost->HostMode() ? (TDisplayMode)iHost->HostMode() : EColor16MU; }
     void VmVolume(TInt /*aStep*/) {}            // CPlayer::SetVolume saves it (PlayerVolumeChanged)
     TInt VmChoose(const TDesC& aTitle, const MDesCArray& aOptions) { return Choose(aTitle, aOptions); }
+    TBool VmSameMoment();
     TInt VmHeight() { return iVideoHeight; }
     void VmSetHeight(TInt aHeight) { iVideoHeight = aHeight; }
     void VmRestoreRotation();

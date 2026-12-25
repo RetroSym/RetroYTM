@@ -21,6 +21,13 @@ static const char* KWrap =
     "\"watchEndpointMusicSupportedConfigs\":{\"watchEndpointMusicConfig\":{\"musicVideoType\":\"MUSIC_VIDEO_TYPE_UGC\"}}}}}}"
     "]}}}}}}]}}}}}";
 
+static void Add(yt::Vec<yt::Item>& v, const char* id, const char* title, const char* sub)
+{
+    yt::Item it;
+    it.id = id; it.title = title; it.sub = sub;
+    v.push_back(it);
+}
+
 int main()
 {
     yt::AvPair p;
@@ -53,5 +60,17 @@ int main()
     yt::AvPair q;
     q.videoId = "X";
     CHECK(yt::SongToVideoMs(q, 5000) == 5000 && yt::VideoToSongMs(q, 5000) == 5000);
+    // the search instead (titles and bylines as YouTube Music sent them, 2026-12-25)
+    yt::Vec<yt::Item> v;
+    Add(v, "KARAOKE", "Gehra Hua - Karaoke With Lyrics - Dhurandhar - Arijit Singh", "Tarun Thakkar \xE2\x80\xA2 38K views");
+    Add(v, "GX9x62kFsVU", "Gehra Hua", "Arijit Singh, Armaan Khan, Shashwat Sachdev & Irshad Kamil \xE2\x80\xA2 421M views");
+    Add(v, "rOUuGvJkBrQ", "Tum Ho Toh (Movie: Saiyaara)", "Vishal Mishra, Hansika Pareek & Raj Shekhar \xE2\x80\xA2 173M views");
+    Add(v, "Af_cwXEkoVQ", "sparks by coldplay", "Lauryn Kovacs \xE2\x80\xA2 1.5M views");
+    CHECK_EQ(yt::PickVideo(v, "Gehra Hua", "Arijit Singh"), "GX9x62kFsVU");
+    CHECK_EQ(yt::PickVideo(v, "Gehra Hua (From \"Dhurandhar\")", "Shashwat Sachdev & Arijit Singh"), "GX9x62kFsVU");
+    CHECK_EQ(yt::PickVideo(v, "Tum Ho Toh (Movie: Saiyaara)", "Vishal Mishra \xE2\x80\xA2 Saiyaara"), "rOUuGvJkBrQ");
+    CHECK_EQ(yt::PickVideo(v, "Sparks", "Coldplay"), "");       // somebody's cover: not the song's video
+    CHECK_EQ(yt::PickVideo(v, "Gehra Hua", ""), "");
+    CHECK_EQ(yt::PickVideo(v, "", "Arijit Singh"), "");
     TEST_DONE("vmap");
 }

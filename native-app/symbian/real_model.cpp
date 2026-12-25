@@ -36,7 +36,7 @@ enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion, ESkStatusBar
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion, ESkStatusBar, ESkVideoStart
     };
 
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
@@ -2737,6 +2737,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     TITLE(_L("Playback"));
     ROW(ESkAutoplay, _L("Autoplay"), st.iAutoplay ? _L("On: related songs after the queue") : _L("Off"), EIcShuffle);
     ROW(ESkOmtp, _L("Mono for OMTP jack"), st.iOmtpFix ? _L("On: for a CTIA headset in an OMTP jack (FLAC, MP3)") : _L("Off: normal stereo"), EIcGear);
+    ROW(ESkVideoStart, _L("Video starts"), st.iVideoStart ? _L("At the song's moment (slower to load)") : _L("From the beginning"), EIcVideoBox);
     SleepSub(sub);
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
@@ -2810,12 +2811,17 @@ TInt CRealModel::AvMode()
     return iVideoMode ? iVideoMode->State() : 0;
     }
 
+TBool CRealModel::VmSameMoment()
+    {
+    return iSvc->Settings().iVideoStart == 1;
+    }
+
 void CRealModel::VmRestoreRotation()
     {
     YtmApplyRotation(iSvc->Settings().iRotation);
     }
 
-// aArg 1: the song's video (from the same moment); 0: back to the song
+// aArg 1: the song's video (from where the "Video starts" setting says); 0: back to the song
 void CRealModel::AvModeL(TInt aArg)
     {
     if (aArg == 0) { if (iVideoMode) iVideoMode->Song(); return; }
@@ -3171,6 +3177,11 @@ void CRealModel::SettingL(TInt aArg)
         Toast(_L("Region changed: Home reloads"));
         break;
         }
+    case ESkVideoStart:
+        st.iVideoStart = st.iVideoStart ? 0 : 1;
+        st.Save();
+        Toast(st.iVideoStart ? _L("Videos start at the song's moment") : _L("Videos start from the beginning"));
+        break;
     case ESkStartOn:
         st.iStartOn = st.iStartOn ? 0 : 1;
         st.Save();

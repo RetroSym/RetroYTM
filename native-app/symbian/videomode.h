@@ -1,8 +1,9 @@
 // videomode: the player's Song / Video switch. A tap on Video asks YouTube Music which music
 // video goes with the song playing (core/vmap: the /next answer's counterpart and its segment
 // map), then the song pauses and its video plays on RetroTube's video screen (ui_video,
-// streamed by vfetch) from the same moment. Headphones (or Back) goes back to the song at the
-// moment the video was at; the song plays on if the video was playing.
+// streamed by vfetch) from its beginning. Headphones (or Back) goes back to the song where it was
+// paused; the song plays on if the video was playing. With the setting "Video starts: at the song's
+// moment" the position goes along both ways instead.
 // No video for the song (or a file on the phone): "Video not available", the song plays on.
 // The video's end, or Next, goes to the next song (as sound).
 // Memory: one video at a time, 360p by default (the 808 plays it in its own media server);
@@ -29,6 +30,7 @@ public:
     virtual void VmVolume(TInt aStep) = 0;              // the video screen's volume (0..10), to save
     virtual TInt VmChoose(const TDesC& aTitle, const MDesCArray& aOptions) = 0;   // -1 none
     virtual TInt VmHeight() = 0;                        // the video quality to ask for (360 default)
+    virtual TBool VmSameMoment() = 0;                   // start at the song's moment (else from 0:00)
     virtual void VmSetHeight(TInt aHeight) = 0;
     virtual void VmRestoreRotation() = 0;               // the app's own rotation setting again
 };
@@ -57,6 +59,7 @@ private:
     // MNetClient / MSessionWaiter: the /next answer with the counterpart
     void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
     void SessionReady(TInt aErr);
+    void SearchVideo(TBool aAgain);
     void Resolved(TBool aOk);
     // MVideoFetchObserver
     void FetchProgress(TInt aStage, TInt aPermille);
@@ -93,7 +96,7 @@ private:
     CVideoScreen* iScreen;
     MVideoPanelHost* iPanelHost;
     CUiCanvas* iPanel;
-    TInt iTag;                  // /next in flight (0 none)
+    TInt iTag;                  // /next or the search in flight (0 none)
     TBool iResolving;
     TBuf8<16> iSongId;          // the song asked about
     TBuf8<16> iPairFor;         // iPair is for this song
@@ -102,7 +105,8 @@ private:
     TBuf<160> iTitle, iArtist;
     TBool iIsVideo;
     TBool iWasPlaying;          // the song was playing when the video was asked for
-    TInt iStartVideoMs;         // where the video starts (mapped from the song)
+    TBool iSameMoment;          // the setting when this video was opened
+    TInt iStartVideoMs;         // where the video starts (0, or mapped from the song)
     TInt iLastVideoMs;          // the video's last known position
     TBool iPanelDown;
 };
