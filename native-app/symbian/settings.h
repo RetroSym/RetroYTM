@@ -43,6 +43,7 @@ public:
     TBuf<24> iResumeId;                // last song (local id) and position, restored at start
     TInt iResumeMs;
     TInt iSortLiked;                   // track list sort (CUiPage TSort): liked music / other lists
+    TInt iSortSongs;                // the library's songs
     TInt iSortOther;
     TBuf8<128> iEq;                    // equaliser and sound effects (core/eq.h EqFormat text)
     TInt iUiScale;                     // 0 Normal, 1 Large, 2 Larger (CUiView unit x1.0 / 1.15 / 1.3)

@@ -102,8 +102,8 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iHistory(NULL), iVol(NULL), iKeyTarget(NULL), iFx(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL),
       iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
-      iAudioReady(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
-      iVolStep(5), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
+      iAudioReady(EFalse), iOffline(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
+      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
       iDl(NULL), iPre(NULL), iBg(NULL), iTapUs(0), iTapHow("")
 {
 }
@@ -369,7 +369,7 @@ void CPlayer::SetRepeat(TInt aR)
 
 void CPlayer::WantMore()
 {
-    if (!iAutoplay || iQ->Count() == 0 || iQ->Index() < iQ->Count() - 2 || iQ->Repeat() != ERepeatOff)
+    if (iOffline || !iAutoplay || iQ->Count() == 0 || iQ->Index() < iQ->Count() - 2 || iQ->Repeat() != ERepeatOff)
         return;
     const TQItem& last = iQ->At(iQ->Count() - 1);
     if (IsLocal(last)) return;
@@ -389,12 +389,19 @@ void CPlayer::Jump(TInt aIndex)
     }
 }
 
+TBool CPlayer::CanPlay(const TQItem& aItem) { return !iOffline || IsLocal(aItem) || IsSaved(aItem.iId); }
+
 void CPlayer::Next()
 {
-    TInt n = iQ->Index() + 1;
-    TInt target = -1;
-    if (n < iQ->Count()) target = n;
-    else if (iQ->Repeat() == ERepeatAll && iQ->Count() > 0) target = 0;
+    TInt target = -1, n = iQ->Count();
+    for (TInt k = 1; k <= n && target < 0; k++) {
+        TInt i = iQ->Index() + k;
+        if (i >= n) {
+            if (iQ->Repeat() != ERepeatAll) break;
+            i -= n;
+        }
+        if (CanPlay(iQ->At(i))) target = i;
+    }
     if (target >= 0) {
         TRAPD(e, StartL(target));
         if (e != KErrNone) SetError(e, _L("out of memory"));
@@ -408,9 +415,11 @@ void CPlayer::Next()
 
 void CPlayer::Prev()
 {
-    if (PositionMs() > 4000 || iQ->Index() <= 0) Seek(0);
+    TInt i = iQ->Index() - 1;
+    while (i >= 0 && !CanPlay(iQ->At(i))) i--;
+    if (PositionMs() > 4000 || i < 0) Seek(0);
     else {
-        TRAPD(e, StartL(iQ->Index() - 1));
+        TRAPD(e, StartL(i));
         if (e != KErrNone) SetError(e, _L("out of memory"));
     }
 }
@@ -553,8 +562,8 @@ TInt CPlayer::LoudnessCb()
 // ------------------------------------------------------------------ volume
 void CPlayer::ApplyVolume()
 {
-    if (iPcm) iPcm->SetVolume(iVolStep);
-    else if (iAudio && iAudioReady) iAudio->SetVolume(iVolStep * iAudio->MaxVolume() / 10);
+    if (iPcm) iPcm->SetVolumePm(iVolPm);
+    else if (iAudio && iAudioReady) iAudio->SetVolume(iVolPm * iAudio->MaxVolume() / 1000);
 }
 
 void CPlayer::SetVolume(TInt aStep)
@@ -562,8 +571,16 @@ void CPlayer::SetVolume(TInt aStep)
     if (aStep < 0) aStep = 0;
     if (aStep > 10) aStep = 10;
     iVolStep = aStep;
+    iVolPm = aStep * 100;
     ApplyVolume();
     iObs.PlayerVolumeChanged(iVolStep);
+}
+
+void CPlayer::SetVolumePm(TInt aPm)
+{
+    iVolPm = Max(0, Min(1000, aPm));
+    iVolStep = (iVolPm + 50) / 100;
+    ApplyVolume();
 }
 
 void CPlayer::SetVolumeStep(TInt aDelta) { SetVolume(iVolStep + aDelta); }

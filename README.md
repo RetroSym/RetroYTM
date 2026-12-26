@@ -74,7 +74,7 @@ The portable code passes its 18 host test suites.
 - Nokia 808 only (360x640 touch).
 
 ### Build
-`native-app/build.sh` builds `dist/RetroYTMn.sis` with the owner's toolchain ([symbian-s60v3-toolchain](https://github.com/RetroSym/symbian-s60v3-toolchain)), S60 3.2 SDK, gcce. The portable parsers are published on their own as [ytm-core-cpp](https://github.com/RetroSym/ytm-core-cpp) (630 host checks) and the audio decoders (FLAC, MP3, Ogg Vorbis, Opus, resampler, file quality probe) as [audio-decoders-cpp](https://github.com/RetroSym/audio-decoders-cpp). UID `0xE7A3D505`. See `native-app/ARCH.md`.
+`native-app/build.sh` builds `dist/RetroYTM.sis` with the owner's toolchain ([symbian-s60v3-toolchain](https://github.com/RetroSym/symbian-s60v3-toolchain)), S60 3.2 SDK, gcce. The portable parsers are published on their own as [ytm-core-cpp](https://github.com/RetroSym/ytm-core-cpp) (630 host checks) and the audio decoders (FLAC, MP3, Ogg Vorbis, Opus, resampler, file quality probe) as [audio-decoders-cpp](https://github.com/RetroSym/audio-decoders-cpp). UID `0xE7A3D505`. See `native-app/ARCH.md`.
 
 **Unofficial.** RetroYTM is a hobby client for personal use. It is not made,
 endorsed or supported by the music service or its owner, uses none of their

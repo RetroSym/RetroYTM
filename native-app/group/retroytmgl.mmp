@@ -1,0 +1,20 @@
+// The screens drawn by the graphics chip (OpenGL ES 2.0), loaded by retroytmn.exe at run time.
+// Phones without libGLESv2 (N79 / N82) cannot load it: the app then draws as before.
+TARGET          retroytmgl.dll
+TARGETTYPE      dll
+UID             0x1000008d 0xE7A3D51A
+VENDORID        0
+CAPABILITY      NetworkServices LocalServices ReadUserData WriteUserData UserEnvironment ReadDeviceData SwEvent
+DEFFILE         ..\eabi\retroytmgl.def
+NOSTRICTDEF
+
+SOURCEPATH      ..\gpu
+SOURCE          gpu_ui.cpp gpu_pages.cpp gpu_keys.cpp gpu_res.cpp gl2d.cpp
+
+USERINCLUDE     ..\gpu ..\symbian
+SYSTEMINCLUDE   ..\gl
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\stdapis
+
+LIBRARY         euser.lib cone.lib ws32.lib gdi.lib fbscli.lib bitgdi.lib efsrv.lib bafl.lib
+LIBRARY         imageconversion.lib libegl.lib libglesv2.lib sensrvclient.lib sensrvutil.lib

@@ -34,6 +34,7 @@ public:
     HBufC8* iParams;
     HBufC8* iRawTitle;
     HBufC8* iRawArtist;
+    TBool iHires;         // a hi-res file on the phone
     TBool IsTrack() const { return iKind == EKindSong || iKind == EKindVideo; }
     };
 
@@ -64,6 +65,19 @@ public:
     RPointerArray<CUiItem> iItems;
     };
 
+// a feed taken out of the model while another page uses it (KeepFeed / RestoreFeed)
+class CUiFeedKeep : public CBase
+    {
+public:
+    ~CUiFeedKeep() { iShelves.ResetAndDestroy(); delete iId; delete iCont; delete iQuery; }
+    RPointerArray<CUiShelf> iShelves;
+    HBufC8* iId;
+    HBufC8* iCont;        // the next page
+    TBool iContNew;
+    HBufC* iQuery;
+    TInt iFilter;
+    };
+
 class CUiLyrics : public CBase
     {
 public:
@@ -75,6 +89,8 @@ public:
     };
 
 enum TUiLoad { ELoadNone = 0, ELoadBusy, ELoadOk, ELoadError };
+// the library's big headers
+enum TUiPivot { EPvSongs = 0, EPvHires, EPvAlbums, EPvArtists, EPvPlaylists, EPvFolders, EPvLangs, EPvYouTube, EPvCount };
 enum TUiFeed { EFeedHome = 0, EFeedExplore, EFeedSearch, EFeedDetail, EFeedRelated, EFeedCount };
 enum TUiPlayState { EUiStopped = 0, EUiLoading, EUiPlaying, EUiPaused, EUiError };
 enum TUiRepeat { EUiRepeatOff = 0, EUiRepeatAll, EUiRepeatOne };
@@ -82,10 +98,12 @@ enum TUiRepeat { EUiRepeatOff = 0, EUiRepeatAll, EUiRepeatOne };
 enum TUiCommand
     {
     ECmdToggle = 1, ECmdNext, ECmdPrev, ECmdSeekMs, ECmdJump, ECmdLike, ECmdDislike,
-    ECmdShuffle, ECmdRepeat, ECmdVolume, ECmdVolumeSet, ECmdItemMenu, ECmdQueueMenu, ECmdPlayerMenu
+    ECmdShuffle, ECmdRepeat, ECmdVolume, ECmdVolumeSet, ECmdItemMenu, ECmdQueueMenu, ECmdPlayerMenu,
+    ECmdVolumeFine          // a finger on the slider: 0..1000, | 0x10000 when it lets go (saved then)
     };
 
-enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetOmtpFix, ESetOfflineMode, ESetVolBar, ESetCount };
+enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetOmtpFix, ESetOfflineMode, ESetVolBar,
+                  ESetRotation /* read only: -1 not chosen */, ESetSortSongs, ESetCount };
 
 // MUiModel::Bulk operations (multi-select on track lists)
 enum TUiBulk { EBulkDownload = 1, EBulkQueue, EBulkPlaylist };
@@ -99,7 +117,8 @@ enum TUiChange
     EChgQueue = 8,
     EChgLyrics = 16,
     EChgLibrary = 32,
-    EChgEq = 64           // equaliser / sound effects state
+    EChgEq = 64,          // equaliser / sound effects state
+    EChgVolume = 128      // the volume keys were pressed
     };
 
 // ---- equaliser (MUiModel::Eq / SetEq): 8 bands at fixed frequencies, levels in mB
@@ -133,7 +152,9 @@ enum TUiEqSet
     };
 
 class MUiHost;
+struct TPointerEvent;
 class CUiFonts;
+class CLocalScan;
 
 class MUiModelObserver
     {
@@ -166,9 +187,10 @@ public:
     // the player's Song / Video switch: -1 hidden, 0 the song plays, 1 the video is on,
     // 2 looking for the song's video
     virtual TInt AvMode() { return -1; }
+    virtual TInt VideoHeight() { return 0; }          // the picture's quality, 360 for 360p
     // the minimised video: a bar the view keeps room for and places (empty: covered by something)
     virtual TBool VideoBar() { return EFalse; }
-    virtual void PlaceVideoBar(const TRect& /*aRect*/) {}
+    virtual void PlaceVideoBar(const TRect& /*aRect*/, TInt /*aTurn*/ = 0) {}   // aTurn: the picture lies sideways, see CVideoScreen::SetTurn
     virtual TInt Queue(const RPointerArray<CUiItem>*& aItems) = 0;   // returns the current index
     virtual TInt Lyrics(const CUiLyrics*& aLyrics) = 0;              // TUiLoad
     virtual TBool Liked(const CUiItem& aItem) = 0;
@@ -193,8 +215,27 @@ public:
     virtual TBool MoreBusy(TInt /*aFeed*/) { return EFalse; }
     // 0 = not a download, 1 = download queued / loading, 2 = saved on the phone
     virtual TInt DownloadMark(const CUiItem& /*aItem*/) { return 0; }
+    // 0..1000 of the video being downloaded now (aSong: only if it is this song's), -1 none
+    virtual TInt VideoNow(const CUiItem* /*aSong*/) { return -1; }
+    virtual void VideoTotals(TInt& aCount, TInt& aMb) { aCount = aMb = 0; }     // asks the card
+    // a row of a video that is being downloaded now: 0..1000 and its line; -1 for all others
+    virtual TInt VideoLoading(const CUiItem& /*aItem*/, TDes& /*aLine*/) { return -1; }
     // an operation on many songs (TUiBulk); the model toasts the outcome
     virtual void Bulk(TInt /*aOp*/, const RPointerArray<CUiItem>& /*aItems*/) {}
+    // for the graphics-chip screens: the phone's music (NULL: none), one of its songs as an item (NULL:
+    // gone), and where a cover comes from (MGpuHost::GpuCoverSrc)
+    virtual CLocalScan* LocalMusic() { return NULL; }
+    virtual CUiItem* LocalSongL(const TDesC8& /*aId*/) { return NULL; }
+    virtual TInt CoverSrc(const TDesC8& /*aId*/, TDes& /*aFile*/, TDes& /*aSong*/) { return KErrNotFound; }
+    // the library's lists (aPivot: TUiPivot), aEmpty: what to say when there is nothing
+    virtual void LibraryItemsL(TInt /*aPivot*/, TBool /*aHiRes*/, RPointerArray<CUiItem>& /*aItems*/, TDes& /*aEmpty*/) {}
+    virtual TInt HiResSongs() { return 0; }
+    virtual void LocalFindL(const TDesC& /*aQuery*/, TInt /*aMax*/, RPointerArray<CUiItem>& /*aItems*/) {}
+    virtual TInt LocalMatches(const TDesC& /*aQuery*/) { return 0; }
+    virtual CUiFeedKeep* KeepFeed(TInt /*aFeed*/) { return NULL; }          // NULL: nothing loaded
+    virtual void RestoreFeed(TInt /*aFeed*/, CUiFeedKeep* aKeep) { delete aKeep; }   // takes aKeep
+    // the video inside the player (VideoBar() on): what it waits for, or nothing
+    virtual void VideoText(TDes& aOut) { aOut.Zero(); }
     // the equaliser: EFalse = this model has none (the screens stay hidden)
     virtual TBool Eq(TUiEq& /*aOut*/) { return EFalse; }
     virtual void SetEq(TInt /*aWhat*/, TInt /*aArg*/, TInt /*aValue*/) {}
@@ -215,15 +256,19 @@ public:
     virtual void HostRefresh() = 0;          // rebuild the page on top (rows changed)
     virtual void HostStatusBar(TBool /*aShow*/) {}     // Settings > Display > Status bar
     virtual void HostMinimize() {}                   // send the app to the background (music keeps playing)
+    virtual void HostCoverReady(const TDesC8& /*aId*/) {}   // a fetched cover is on the phone now
     virtual void HostPlayerClose() {}        // Now Playing down to the mini player
+    virtual void HostPlayerOpen() {}
     virtual void HostScaleChanged() {}       // Settings > Display > Size changed: unit + layout again
     virtual void HostFlush() {}              // draw what is pending now (a tap answers before slow work)
     virtual void HostBack() = 0;
     virtual void HostExit() = 0;
     virtual TInt HostPageType() = 0;         // TUiPageType of the page on top
     virtual TInt HostPageKey() = 0;          // key of a list page from HostListL, else 0
+    // an option that begins with '\n' is a heading (graphics-chip screens only)
     // a menu (dark bottom sheet): the option picked, -1 when dismissed,
     // KErrNotSupported when it can't be shown (the model then uses a dialog)
+    virtual TInt HostText(const TDesC& /*aPrompt*/, TDes& /*aText*/) { return KErrNotSupported; }   // 1 typed, 0 given up
     virtual TInt HostChoose(const TDesC& aTitle, const MDesCArray& aOptions) = 0;
     // offline mode on: no Home / Explore / Library tabs, the start page is an empty list page
     // with aKey (the model fills it with HostListL replace). Off: the tabs and Home again.
@@ -231,6 +276,12 @@ public:
     // the UI's fonts and screen mode (TDisplayMode), for screens the model draws itself (video)
     virtual CUiFonts* HostFonts() { return NULL; }
     virtual TInt HostMode() { return 0; }
+    // the graphics-chip screens show (menus carry "Name\tvalue", the video sits in the player)
+    virtual TBool HostGpu() { return EFalse; }
+    virtual void HostEq() {}                 // the equaliser over everything
+    // select mode with aItem chosen on the page on top; aDo EFalse: could it?
+    virtual TBool HostSelect(const CUiItem* /*aItem*/, TBool /*aDo*/) { return EFalse; }
+    virtual void HostPointer(const TPointerEvent& /*aEvent*/) {}     // a touch on the embedded video
     };
 
 // Where thumbnails come from: the UI asks for a URL, the source later calls

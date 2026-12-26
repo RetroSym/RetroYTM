@@ -126,7 +126,7 @@ void CService::ErrText(TInt aErr, TInt aHttp, TDes& aOut)
     case -5: aOut.Format(_L("Server answered HTTP %d"), aHttp); break;
     case -12: aOut = _L("Timed out"); break;
     case -14:
-        if (gNetStuck) aOut = _L("Phone network service busy. Restart the phone if it stays");
+        if (gNetStuck) aOut = _L("Phone network memory is full. Close other network apps, then try again");
         else aOut = _L("No network connection");
         break;
     default: aOut.Format(_L("Network error %d"), aErr); break;

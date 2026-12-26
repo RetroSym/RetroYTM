@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds RetroYTM native (retroytmn.exe, S60 3.2 SDK, gcce urel) and packs
-# dist/RetroYTMn.sis (self-signed, ensymble simplesis, like retrokeys/camkey).
+# dist/RetroYTM.sis (self-signed, ensymble simplesis, like retrokeys/camkey).
 # Every bldmake/abld run holds /tmp/symbian-build.lock (one toolchain, 7.5 GB RAM).
 set -e
 cd "$(dirname "$0")"
@@ -14,7 +14,22 @@ echo "RetroYTM native $VERSION"
 
 B=build/fp2
 rm -rf "$B"; mkdir -p "$B"
-cp -r group symbian core data "$B/"
+cp -r group symbian core data gpu eabi "$B/"
+# OpenGL ES 2.0 / sensor headers and link libraries of the Belle SDK, for retroytmgl.dll
+# (the 3.2 SDK lacks them; the libraries are added under new names, nothing there is replaced)
+BELLE=${BELLE:-$NOKIA/symbian-s60v3-toolchain/belle_sdk/epoc32}
+mkdir -p "$B/gl"
+cp -r "$BELLE/include/egl" "$B/gl/EGL"
+cp -r "$BELLE/include/gles2" "$B/gl/GLES2"
+if [ -d "$BELLE/include/khr" ]; then cp -r "$BELLE/include/khr" "$B/gl/KHR"; fi
+cp "$BELLE"/include/khronos_types.h "$BELLE"/include/sensrv*.h "$B/gl/"
+for l in libegl:libegl libGLESv2:libglesv2 sensrvclient:sensrvclient sensrvutil:sensrvutil; do
+  for v in "" "{000a0000}"; do
+    d="$SDK/s60_32/epoc32/release/armv5/lib/${l#*:}$v.dso"
+    [ -f "$d" ] || cp "$BELLE/release/armv5/lib/${l%:*}$v.dso" "$d"
+  done
+done
+rm -f "$SDK/s60_32/epoc32/release/gcce/urel/retroytmn.exe" "$SDK/s60_32/epoc32/release/gcce/urel/retroytmgl.dll"
 rm -rf "$B/symbian/service_test"
 cp "$NOKIA/retrotls/core/rtls.h" "$B/symbian/"
 EPOCROOT=$SDK/s60_32/
@@ -49,11 +64,11 @@ EPOCROOT=$SDK/s60_32/
   flock /tmp/symbian-build.lock sh -c 'bldmake bldfiles && abld build -k gcce urel' >../build.log 2>&1
 ) || true
 rel="${EPOCROOT}epoc32/release/gcce/urel"; z="${EPOCROOT}epoc32/data/z"
-if grep -qE "\*\*\*|error:|Error:|undefined reference" "$B/build.log" || [ ! -f "$rel/retroytmn.exe" ]; then
+if grep -v "Unhandled parameter ignorenoncallable" "$B/build.log" | grep -qE "\*\*\*|error:|Error:|undefined reference" || [ ! -f "$rel/retroytmn.exe" ] || [ ! -f "$rel/retroytmgl.dll" ]; then
   echo "build failed:"; grep -E "\*\*\*|error|Error|undefined" "$B/build.log" | head -60; exit 1
 fi
 mkdir -p "$B/out"
 "$SDK/csl-gcc/bin/mifconv" "$B/out/retroytmn_aif.mif" /c32 gfx/retroytmn.svg >"$B/mifconv.log" 2>&1 || { cat "$B/mifconv.log"; exit 1; }
-cp "$rel/retroytmn.exe" "$z/resource/apps/retroytmn.rsc" "$z/private/10003a3f/import/apps/retroytmn_reg.rsc" "$B/out/"
-echo "retroytmn.exe: $(wc -c <"$B/out/retroytmn.exe") bytes"
+cp "$rel/retroytmn.exe" "$rel/retroytmgl.dll" "$z/resource/apps/retroytmn.rsc" "$z/private/10003a3f/import/apps/retroytmn_reg.rsc" "$B/out/"
+echo "retroytmn.exe: $(wc -c <"$B/out/retroytmn.exe") bytes, retroytmgl.dll: $(wc -c <"$B/out/retroytmgl.dll") bytes"
 sh ./pack_sis.sh "$VERSION"

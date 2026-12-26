@@ -54,6 +54,7 @@ CUiItem* CUiItem::CloneL() const
     c->iThumb = iThumb->AllocL();
     c->iDurSecs = iDurSecs;
     c->iColor = iColor;
+    c->iHires = iHires;
     c->iPlid = CopyOrNullL(iPlid);
     c->iParams = CopyOrNullL(iParams);
     c->iRawTitle = CopyOrNullL(iRawTitle);

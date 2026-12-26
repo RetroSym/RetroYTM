@@ -83,6 +83,8 @@ void CUiPage::ConstructL(const CUiItem* aItem, const TDesC* aTitle)
 CUiPage::~CUiPage()
     {
     ClearBlocks();
+    iGpuMap.Close();
+    delete iKeep;
     iBlocks.Close();
     iStrips.Close();
     iTexts.Close();
@@ -138,6 +140,8 @@ void CUiPage::SetQueryL(const TDesC& aQuery)
     HBufC* q = aQuery.AllocL();
     delete iQuery;
     iQuery = q;
+    iTyped = EFalse;
+    if (iView.GpuOn()) { ResetItems(); iFound = iView.Model().LocalMatches(*iQuery); }
     iScroll.SetPos(0);
     if (iQuery->Length() > 0)
         {
@@ -145,6 +149,24 @@ void CUiPage::SetQueryL(const TDesC& aQuery)
         iRequested = ETrue;
         }
     Rebuild();
+    }
+
+void CUiPage::SetTypedL(const TDesC& aText)
+    {
+    TUiPerf perf("typed search", aText.Length());
+    HBufC* q = aText.AllocL();
+    delete iQuery;
+    iQuery = q;
+    iTyped = ETrue;
+    TPtrC t(*iQuery);
+    while (t.Length() && t[t.Length() - 1] == ' ') t.Set(t.Left(t.Length() - 1));
+    TBool offline = iView.Model().Setting(ESetOfflineMode);
+    ResetItems();                       // the rows go before their songs
+    iFound = 0;
+    TRAPD(err, if (t.Length()) iView.Model().LocalFindL(t, offline ? 300 : 30, iOwn));
+    iFound = iOwn.Count();
+    Rebuild();
+    User::LeaveIfError(err);
     }
 
 const TDesC& CUiPage::Title() const
@@ -177,6 +199,9 @@ void CUiPage::ClearBlocks()
     iPress.iType = EActNone;
     iTotal = 0;
     iBuilt = EFalse;
+    iGpuMap.Reset();
+    iGpuArtist.Set(KNullDesC);
+    iGpuGen++;
     }
 
 void CUiPage::Rebuild()
@@ -212,6 +237,7 @@ void CUiPage::DoRebuild()
     iTiles->InvalidateAll();
     UpdateMax();
     iScroll.SetPos(pos);
+    GpuBuilt();
     iView.Redraw();
     }
 
@@ -459,6 +485,7 @@ void CUiPage::BuildL()
             const RPointerArray<HBufC>* chips = NULL;
             iView.Model().Strings(EStrChips, chips);
             if (chips && chips->Count()) { iHomeChips = ETrue; ChipsL(); }
+            if (iView.GpuOn()) LibRowL(EActLib, ELibExplore, _L("Explore"), _L("New releases, charts, moods and genres"), EIcExploreO);
             }
         FeedBlocksL(iFeed, EFalse);
         const RPointerArray<CUiShelf>* sh = NULL;
@@ -510,10 +537,29 @@ void CUiPage::BuildL()
         }
     case EPageSearch:
         {
+        TBool gpu = iView.GpuOn();
+        if (gpu && (iView.Model().Setting(ESetOfflineMode) || (iTyped && iQuery->Length())))
+            {
+            // offline, or still typing: the songs on this phone
+            TBool offline = iView.Model().Setting(ESetOfflineMode);
+            if (!iQuery || !iQuery->Length()) { AddL(EBText, iView.U(60)).iText = TextL(_L("Type a song, an artist or an album.")); break; }
+            if (!iOwn.Count())
+                {
+                AddL(EBText, iView.U(60)).iText = TextL(offline ? _L("Nothing on this phone matches.") : _L("Not on this phone. Search looks on YouTube Music."));
+                break;
+                }
+            if (!offline) AddL(EBTitle, iView.U(46)).iText = TextL(_L("On this phone"));
+            for (TInt k = 0; k < iOwn.Count(); k++)
+                {
+                TUiBlock& r = AddL(EBItem, iView.U(60));
+                r.iItem = iOwn[k]; r.iList = &iOwn; r.iIndex = k;
+                }
+            break;
+            }
         ChipsL();
         if (!iQuery || iQuery->Length() == 0)
             {
-            AddL(EBText, iView.U(60)).iText = TextL(_L("Tap the search field to type."));
+            if (!gpu) AddL(EBText, iView.U(60)).iText = TextL(_L("Tap the search field to type."));
             const RPointerArray<HBufC>* rec = NULL;
             iView.Model().Strings(EStrRecent, rec);
             if (rec && rec->Count())
@@ -522,6 +568,12 @@ void CUiPage::BuildL()
                 StringRowsL(EStrRecent, 10);
                 }
             break;
+            }
+        TInt here = gpu ? iFound : 0;
+        if (here)
+            {
+            b.Format(here == 1 ? _L("%d song") : _L("%d songs"), here);
+            LibRowL(EActFindLocal, 1, _L("On this phone"), b, EIcNote);
             }
         StringRowsL(EStrSuggest, 4);
         FeedBlocksL(EFeedSearch, ETrue);
@@ -575,6 +627,11 @@ void CUiPage::BuildL()
     }
 
 // ------------------------------------------------------------------ sort + select (track lists)
+TInt CUiPage::SortKey() const
+    {
+    return iKey == KListKeyPivot + EPvSongs || iKey == KListKeyPivot + EPvHires ? ESetSortSongs : (LikedPage() ? ESetSortLiked : ESetSortOther);
+    }
+
 TBool CUiPage::LikedPage() const
     {
     return iYtLiked || (iType == EPageList && iKey == KListKeyLiked);
@@ -600,7 +657,7 @@ TBool CUiPage::NoDownload() const
     if (iType != EPageList) return EFalse;
     return iKey == KListKeyLocal || iKey == KListKeyDownloads || iKey == KListKeyCached ||
             iKey == KListKeyLocalHub || iKey == KListKeyLocalSel || iKey == KListKeyHires ||
-            iKey == KListKeyHiresHub || iKey == KListKeyLocalFind;
+            iKey == KListKeyHiresHub || iKey == KListKeyLocalFind || iKey == KListKeyVideos || iKey >= KListKeyPivot;
     }
 
 const TDesC& CUiPage::ActName(TInt aI) const
@@ -628,7 +685,7 @@ TBool CUiPage::SortBlocksL(const RPointerArray<CUiItem>& aSrc)
     {
     if (!iSortLoaded)
         {
-        iSort = iView.Model().Setting(LikedPage() ? ESetSortLiked : ESetSortOther);
+        iSort = iView.Model().Setting(SortKey());
         if (iSort < 0 || iSort >= ESortCount) iSort = ESortRecent;
         iSortLoaded = ETrue;
         }
@@ -819,6 +876,7 @@ void CUiPage::SetSelect(TBool aOn)
     iSelN = 0;
     iTiles->InvalidateAll();        // rows get / lose their check circles
     UpdateMax();
+    GpuLine();
     iView.ChromeChanged();          // the top bar shows the count
     }
 
@@ -1642,7 +1700,7 @@ TBool CUiPage::HandleAction(const TUiAction& aAct)
         if (aAct.iArg != iSort && aAct.iArg >= 0 && aAct.iArg < ESortCount)
             {
             iSort = aAct.iArg;
-            iView.Model().SetSetting(LikedPage() ? ESetSortLiked : ESetSortOther, iSort);
+            iView.Model().SetSetting(SortKey(), iSort);
             Rebuild();
             // back to the first song (keep the view on the chips when they were scrolled past)
             TInt top = 0;
@@ -1688,7 +1746,7 @@ TBool CUiPage::HandleAction(const TUiAction& aAct)
 // ------------------------------------------------------------------ updates
 void CUiPage::ModelChanged(TInt aWhat, TInt aFeed)
     {
-    if ((aWhat & EChgFeed) && iFeed >= 0 && (aFeed == iFeed || aFeed < 0))
+    if ((aWhat & EChgFeed) && iFeed >= 0 && !iKeep && (aFeed == iFeed || aFeed < 0))
         {
         if (iBuilding) { iPending = ETrue; return; }
         // the model replaced the shelves: drop every pointer into them at once
@@ -1750,6 +1808,13 @@ TBool CUiPage::Idle()
 void CUiPage::Activated()
     {
     iActive = ETrue;
+    if (iKeep)
+        {
+        // back on top: its rows are still there, the model gets the feed again (Load more goes on)
+        CUiFeedKeep* k = iKeep;
+        iKeep = NULL;
+        iView.Model().RestoreFeed(iFeed, k);
+        }
     if (iRelayout)
         {
         iRelayout = EFalse;
@@ -1771,6 +1836,9 @@ void CUiPage::Deactivated()
     iBarDrag = EFalse;
     iScroll.Stop();
     iFlingStrip = NULL;
+    // the next page may load the same feed: this one takes its own along
+    if (iView.GpuOn() && !iKeep && iBuilt && (iType == EPageDetail || iType == EPageSearch))
+        iKeep = iView.Model().KeepFeed(iFeed);
     // free the wide strip bitmaps of pages under the stack
     for (TInt i = 0; i < iStrips.Count(); i++) iStrips[i]->Free();
     }

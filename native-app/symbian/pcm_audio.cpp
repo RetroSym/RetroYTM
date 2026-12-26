@@ -81,7 +81,7 @@ CPcmAudio::CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs)
       iQ(NULL), iQCap(0), iQHead(0), iQCount(0),
       iSrcRate(0), iSrcBits(0), iChannels(0), iOutRate(0), iTotalSamples(0),
       iDurationMs(0), iUseRes(EFalse), iState(EPcmIdle), iClosing(EFalse),
-      iConfigured(EFalse), iEof(ETrue), iDecodeErr(KErrNone), iVolStep(5),
+      iConfigured(EFalse), iEof(ETrue), iDecodeErr(KErrNone), iVolPm(500),
       iSavedMs(0), iBaseOutFrame(0), iSentOutFrames(0), iPlayTick(0),
       iNotifyKind(EPcmNotifyNone), iNotifyErr(KErrNone),
       iPrefill(NULL), iPlayPending(EFalse), iReinit(EFalse), iDsStarted(EFalse), iAwaitFirst(EFalse), iBeginTick(0), iSkipping(EFalse), iSkipBefore(0), iSkipTarget(0)
@@ -327,14 +327,12 @@ void CPcmAudio::InitializeComplete(TInt aError)
 void CPcmAudio::ApplyVolumeNow()
 {
     if (iDs && iConfigured)
-        iDs->SetVolume(iVolStep * iDs->MaxVolume() / 10);
+        iDs->SetVolume(iVolPm * iDs->MaxVolume() / 1000);
 }
 
-void CPcmAudio::SetVolume(TInt aStep)
+void CPcmAudio::SetVolumePm(TInt aPm)
 {
-    if (aStep < 0) aStep = 0;
-    if (aStep > 10) aStep = 10;
-    iVolStep = aStep;
+    iVolPm = Max(0, Min(1000, aPm));
     ApplyVolumeNow();
 }
 
@@ -404,7 +402,12 @@ void CPcmAudio::BeginDevSound()
 
 TInt CPcmAudio::PrefillTarget() const
 {
-    return iOutRate * iChannels * 2;     // 2 s of PCM decoded ahead
+    return iOutRate * iChannels * 5;     // 5 s of PCM decoded ahead: a long scroll lives on it
+}
+
+TInt CPcmAudio::PrefillLeast() const
+{
+    return iOutRate * iChannels * 2 / 5; // 0.4 s: enough to start, and never less than this
 }
 
 void CPcmAudio::StartPrefill()
@@ -420,8 +423,8 @@ TInt CPcmAudio::PrefillCb(TAny* aPtr)
 TBool CPcmAudio::PrefillStep()
 {
     if (iClosing || iState != EPcmPlaying || !iDs) return EFalse;
-    if (iReinit && !iEof && iQCount >= PrefillTarget() / 5) return EFalse;   // enough decoded: wait for the new DevSound
-    if (iPlayPending && !iReinit && (iQCount >= PrefillTarget() / 5 || iEof)) {
+    if (iReinit && !iEof && iQCount >= PrefillLeast()) return EFalse;   // enough decoded: wait for the new DevSound
+    if (iPlayPending && !iReinit && (iQCount >= PrefillLeast() || iEof)) {
         BeginDevSound();
         if (iState != EPcmPlaying) return EFalse;
     }
@@ -429,7 +432,7 @@ TBool CPcmAudio::PrefillStep()
     if ((!iPlayPending || iReinit) && iQCount >= PrefillTarget()) return EFalse;
     // while the finger is on the screen or it is scrolling, one decoded frame (7-30 ms) would
     // stall a drawn frame: coast on the queued audio and let BufferToBeFilled restart us later
-    if (!iPlayPending && iQCount >= PrefillTarget() / 5 && (User::NTickCount() - gUiTick) < 300) return EFalse;
+    if (!iPlayPending && iQCount >= PrefillLeast() && (User::NTickCount() - gUiTick) < 300) return EFalse;
     StepDecode();                        // one FLAC frame (or one skip frame) per slice
     return ETrue;
 }

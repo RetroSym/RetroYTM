@@ -1,7 +1,7 @@
 // videomode: the player's Song / Video switch. A tap on Video asks YouTube Music which music
 // video goes with the song playing (core/vmap: the /next answer's counterpart and its segment
 // map), then the song pauses and its video plays on RetroTube's video screen (ui_video,
-// streamed by vfetch) from its beginning. Headphones (or Back) goes back to the song where it was
+// streamed by vfetch) from its beginning (or where it was left). Headphones (or Back) goes back to the song where it was
 // paused; the song plays on if the video was playing. With the setting "Video starts: at the song's
 // moment" the position goes along both ways instead.
 // A swipe down makes the video a bar over the tabs: it plays on, a tap opens it again, X or a
@@ -18,6 +18,7 @@
 #include "vfetch.h"
 #include "ui_video.h"
 #include "vmap.h"
+#include "viddl.h"
 
 class CPlayer;
 class CUiCanvas;
@@ -34,11 +35,17 @@ public:
     virtual TInt VmHeight() = 0;                        // the video quality to ask for (360 default)
     virtual TBool VmSameMoment() = 0;                   // start at the song's moment (else from 0:00)
     virtual void VmSetHeight(TInt aHeight) = 0;
+    // the video is over, or Next: 0 the next song, 1 the host opens another video, 2 nothing follows
+    virtual TInt VmNextVideo() { return 0; }
     virtual void VmClosePlayer() = 0;                   // Now Playing away: the page under it
     virtual void VmRestoreRotation() = 0;               // the app's own rotation setting again
+    // the picture alone inside the app's player, which draws and does the rest (graphics-chip screens)
+    virtual TBool VmBare() { return EFalse; }
+    virtual void VmPosition() {}                        // its place, state or message changed
+    virtual void VmPointer(const TPointerEvent& /*aEvent*/) {}
 };
 
-class CVideoMode : public CBase, public MNetClient, public MSessionWaiter, public MVideoFetchObserver,
+class CVideoMode : public CBase, public MAvLookupObserver, public MVideoFetchObserver,
                    public MVideoScreenObserver, public MVideoPanel
 {
 public:
@@ -48,8 +55,25 @@ public:
     void VideoL(const TDesC8& aId, const TDesC& aTitle, const TDesC& aArtist, TBool aIsVideo);
     void Song();                                        // the Song half: back to the song
     TInt State() const;                                 // 0 song, 1 video, 2 looking for the video
-    TBool Shown() const { return iScreen && iScreen->Shown(); }
+    TBool Shown() const { return iScreen && iScreen->Shown() && !iLeaving; }
     TBool Mini() const { return Shown() && iScreen->Mini(); }
+    TBool Bare() const { return iScreen && iScreen->Bare(); }
+    TBool HasVideo() const { return iScreen->HasVideo(); }
+    TBool Playing() const { return iScreen->Playing(); }
+    TBool Held() const { return iScreen->Held(); }
+    TInt PositionMs() const { return iScreen->HasVideo() ? iScreen->PositionMs() : iLastVideoMs; }
+    TInt DurationMs() const { return iScreen->LengthMs(); }
+    void SetSaved(MKeptVideos* aKept) { iFetch->SetSaved(aKept); }
+    TInt Height() const { return iFetch->Height() ? iFetch->Height() : iHost.VmHeight(); }
+    void Text(TDes& aOut) const { aOut.Copy(iScreen->Message().Left(aOut.MaxLength())); }
+    void Toggle() { iScreen->Toggle(); }
+    void Next() { Leave(ETrue); }
+    void Seek(TInt aMs) { iLastVideoMs = aMs; iScreen->Seek(aMs); }
+    void SetVolume(TInt aPm) { iScreen->SetVolumePm(aPm); }
+    void SetTurn(TInt aTurn) { if (Bare()) iScreen->SetTurn(aTurn); }
+    void QualityMenuL();
+    void Know(const TDesC8& aSongId, const TDesC8& aVideoId);   // the song's video (one on the phone): nothing to ask
+    TPtrC8 VideoIdOf(const TDesC8& aSongId) const { return iPairFor == aSongId ? TPtrC8(iVideoId) : TPtrC8(); }
     void PlaceMini(const TRect& aRect);                 // the video bar's place (empty: out of sight)
     void SongPlays();                                   // the song started: the video bar goes
     void TrackChanged();                                // the song changed: a pending look is dropped
@@ -59,13 +83,13 @@ private:
     void ConstructL();
     void Enter();
     void Leave(TBool aNext, TBool aResume = ETrue);
+    void DoLeave();
+    void KeepPlace(TInt aMs);
+    void EndLeave() { if (iLeaving) DoLeave(); }
+    static TInt LeaveCb(TAny* aSelf) { static_cast<CVideoMode*>(aSelf)->DoLeave(); return 0; }
     void StartFetch(TInt aVideoMs);
-    void QualityMenuL();
     void MenuL();
-    // MNetClient / MSessionWaiter: the /next answer with the counterpart
-    void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
-    void SessionReady(TInt aErr);
-    void SearchVideo(TBool aAgain);
+    void AvFound(TBool aOk, const yt::AvPair& aPair);
     void Resolved(TBool aOk);
     // MVideoFetchObserver
     void FetchProgress(TInt aStage, TInt aPermille);
@@ -85,6 +109,8 @@ private:
     void VideoWindowEnded();
     void VideoSeek(TInt aMs);
     void VideoPosition(TInt aMs);
+    void VideoChanged() { iHost.VmPosition(); }
+    void VideoPointer(const TPointerEvent& aEvent) { iHost.VmPointer(aEvent); }
     // MVideoPanel: under the picture (portrait): the switch, the title and the artist
     void PanelAttach(MVideoPanelHost* aHost);
     void PanelResize(const TSize& aSize);
@@ -103,9 +129,12 @@ private:
     MVideoModeHost& iHost;
     CVideoFetch* iFetch;
     CVideoScreen* iScreen;
+    CPeriodic* iLeaveTimer;
+    TBool iLeaving;             // back to the song: the player draws its cover, then the video is closed (DoLeave)
+    TBool iLeaveNext, iLeaveResume;
     MVideoPanelHost* iPanelHost;
     CUiCanvas* iPanel;
-    TInt iTag;                  // /next or the search in flight (0 none)
+    CAvLookup* iLook;
     TBool iResolving;
     TBuf8<16> iSongId;          // the song asked about
     TBuf8<16> iPairFor;         // iPair is for this song
@@ -113,10 +142,13 @@ private:
     TBuf8<16> iVideoId;
     TBuf<160> iTitle, iArtist;
     TBool iIsVideo;
+    TBool iOnAtTap;             // the song played when Video was tapped
     TBool iWasPlaying;          // the song was playing when the video was asked for
     TBool iSameMoment;          // the setting when this video was opened
     TInt iStartVideoMs;         // where the video starts (0, or mapped from the song)
     TInt iLastVideoMs;          // the video's last known position
+    TInt iKeptMs;               // where the video of iKeptFor was left: it goes on from there
+    TBuf8<16> iKeptFor;
     TBool iPanelDown;
     TRect iMiniRect;            // where the video bar is
 };

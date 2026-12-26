@@ -40,7 +40,8 @@ public:
     void Pause();
     void Stop();
     void SetPositionMs(TInt aMs);
-    void SetVolume(TInt aStep);                  // 0..10
+    void SetVolume(TInt aStep) { SetVolumePm(aStep * 100); }   // 0..10
+    void SetVolumePm(TInt aPm);                  // 0..1000
     TInt PositionMs() const;
     TInt DurationMs() const { return iDurationMs; }
     TInt MaxVolume() const;
@@ -77,6 +78,7 @@ private:
     void BeginDevSound();
     TBool ReinitDevSound();                 // drop the DevSound, make a new one (what a fresh open does)
     TInt PrefillTarget() const;
+    TInt PrefillLeast() const;
     void EnsureTmp(TInt aFrames);
     void QReserve(TInt aSamples);
     void QAppend(const short* aSrc, TInt aCount);
@@ -123,7 +125,7 @@ private:
     TBool iConfigured;
     TBool iEof;
     TInt iDecodeErr;
-    TInt iVolStep;
+    TInt iVolPm;
     TInt iSavedMs;           // position when not playing / restart point
     TInt iBaseOutFrame;
     TInt iSentOutFrames;

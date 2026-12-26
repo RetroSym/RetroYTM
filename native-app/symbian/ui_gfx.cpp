@@ -641,10 +641,9 @@ void TUiPainter::IconParts(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
             }
         else
             {
-            Ring(cx - r * 9 / 10, cy - r * 4 / 10, r, aCol, w12);
-            Ring(cx + r * 9 / 10, cy - r * 4 / 10, r, aCol, w12);
-            TPoint t[3] = { TPoint(cx - r * 18 / 10, cy), TPoint(cx, cy + r * 2), TPoint(cx + r * 18 / 10, cy) };
-            Lines(t, 3, aCol, w12);
+            static const TInt a[] = {0, -430, -170, -640, -420, -730, -680, -640, -830, -400, -810, -110, -620, 170, 0, 800,
+                                     620, 170, 810, -110, 830, -400, 680, -640, 420, -730, 170, -640, 0, -430};
+            IconLines(a, 15, cx, cy, h, aCol, w11, 1);
             }
         break;
         }
@@ -799,6 +798,43 @@ void TUiPainter::IconParts(TInt aIcon, TInt cx, TInt cy, TInt s, TUint32 aCol)
         IconLines(a, 5, cx, cy, h, aCol, w11, 1);
         static const TInt p[] = {-260, -340, 380, 0, -260, 340};
         IconPoly(p, 3, cx, cy, h, aCol, 1);
+        break;
+        }
+    case EIcLyrics:
+        {
+        // a speech bubble with two lines of text
+        static const TInt a[] = {-850, -700, 850, -700, 850, 420, -100, 420, -480, 800, -480, 420, -850, 420, -850, -700};
+        IconLines(a, 8, cx, cy, h, aCol, w11, 1);
+        IconRect(-480, -390, 480, -260, cx, cy, h, aCol);
+        IconRect(-480, -30, 180, 100, cx, cy, h, aCol);
+        break;
+        }
+    case EIcFf:
+    case EIcRew:
+        {
+        // two triangles, one behind the other
+        static const TInt a[] = {-920, -620, 20, 0, -920, 620, 920, -620, -20, 0, 920, 620};
+        static const TInt b[] = {-20, -620, 920, 0, -20, 620, 20, -620, -920, 0, 20, 620};
+        TInt k = aIcon == EIcFf ? 0 : 6;
+        IconPoly(a + k, 3, cx, cy, h, aCol, 1);
+        IconPoly(b + k, 3, cx, cy, h, aCol, 1);
+        break;
+        }
+    case EIcList:
+        for (TInt k = -1; k <= 1; k++)
+            {
+            IconRect(-860, k * 560 - 110, -620, k * 560 + 110, cx, cy, h, aCol);
+            IconRect(-380, k * 560 - 110, 860, k * 560 + 110, cx, cy, h, aCol);
+            }
+        break;
+    case EIcVolLo:
+    case EIcVolHi:
+        {
+        static const TInt a[] = {-850, -280, -480, -280, -60, -680, -60, 680, -480, 280, -850, 280};
+        IconPoly(a, 6, cx, cy, h, aCol, 1);
+        static const TInt w1[] = {180, -300, 300, -160, 340, 0, 300, 160, 180, 300};
+        static const TInt w2[] = {420, -560, 620, -300, 690, 0, 620, 300, 420, 560};
+        if (aIcon == EIcVolHi) { IconLines(w1, 5, cx, cy, h, aCol, w11, 1); IconLines(w2, 5, cx, cy, h, aCol, w11, 1); }
         break;
         }
     default:

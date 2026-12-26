@@ -110,9 +110,9 @@ CVideoFetch* CVideoFetch::NewL(CNetHub& aHub, CYtSession& aSession, RFs& aFs, MV
 }
 
 CVideoFetch::CVideoFetch(CNetHub& aHub, CYtSession& aSession, RFs& aFs, MVideoFetchObserver& aObs)
-    : iHub(aHub), iSess(aSession), iFs(aFs), iObs(aObs), iState(EIdle), iMaxHeight(360), iKeep(EFalse),
+    : iHub(aHub), iSess(aSession), iFs(aFs), iObs(aObs), iState(EIdle), iMaxHeight(360), iKeep(EFalse), iProbe(EFalse), iExact(EFalse),
       iClient(0), iTag(0), iNextTag(1), iHeight(0), iPos(0), iLen(0), iRetries(0), iFirstPiece(ETrue),
-      iIdle(NULL), iVs(NULL), iAs(NULL), iSink(NULL), iVt(NULL), iAt(NULL), iMux(NULL), iDoneCb(NULL),
+      iIdle(NULL), iVs(NULL), iAs(NULL), iSink(NULL), iVt(NULL), iAt(NULL), iMux(NULL), iBack(EIdle), iBackItag(0), iBackLen(0), iBackAt(-1), iBackN(0), iKept(NULL), iDoneCb(NULL),
       iDoneErr(KErrNone), iLastPermille(-1), iCur(0), iSeg(0), iStartAtMs(0), iTotalMs(0), iPlayFrom(0),
       iWinN(0), iWinShown(EFalse), iWaiting(EFalse), iLastSent(EFalse), iNextReady(EFalse), iNextLast(EFalse),
       iNextStartMs(0), iNextEndMs(0), iCurEndMs(0), iPlayPosMs(0), iSeekMs(-1), iOpenOffsetMs(0)
@@ -126,7 +126,8 @@ CVideoFetch::CVideoFetch(CNetHub& aHub, CYtSession& aSession, RFs& aFs, MVideoFe
 
 void CVideoFetch::ConstructL()
 {
-    iIdle = CIdle::NewL(CActive::EPriorityIdle);
+    // before the frame clock (EPriorityLow): a page that keeps moving would never let it run
+    iIdle = CIdle::NewL(CActive::EPriorityLow + 1);
     iDoneCb = new (ELeave) CAsyncCallBack(TCallBack(DoneCb, this), CActive::EPriorityStandard);
 }
 
@@ -136,6 +137,7 @@ CVideoFetch::~CVideoFetch()
     delete iIdle;
     delete iDoneCb;
     iQualities.Close();
+    iSizes.Close();
 }
 
 void CVideoFetch::YtDir(RFs& aFs, TDes& aDir)
@@ -154,8 +156,34 @@ void CVideoFetch::PiecePath(TBool aVideo, TDes& aPath)
     aPath.Append(aVideo ? _L(".v") : _L(".a"));
 }
 
+// a download is joined here and gets its own name when it is whole: what has that name plays
+void CVideoFetch::JoinPath(TDes& aPath)
+{
+    PiecePath(ETrue, aPath);
+    aPath.Append(_L("j"));
+}
+
+// what this job wrote; the same video may be watched and downloaded at once, by two of these
+void CVideoFetch::DeletePieces()
+{
+    if (iProbe) return;
+    if (!iKeep) { DeleteStreamFiles(); return; }
+    TFileName p;
+    PiecePath(ETrue, p); iFs.Delete(p);
+    PiecePath(EFalse, p); iFs.Delete(p);
+    JoinPath(p); iFs.Delete(p);
+}
+
+TInt CVideoFetch::SizeAt(TInt aHeight) const
+{
+    for (TInt i = 0; i < iQualities.Count() && i < iSizes.Count(); i++)
+        if (iQualities[i] == aHeight) return iSizes[i];
+    return 0;
+}
+
 void CVideoFetch::FinalPath(TInt aHeight, TDes& aPath)
 {
+    if (iKeep && iSaveAs.Length()) { aPath = iSaveAs; return; }
     aPath = iDir;
     TBuf<16> id;
     id.Copy(iVid);
@@ -169,28 +197,61 @@ TInt CVideoFetch::FileSize(const TDesC& aPath)
     return iFs.Entry(aPath, e) == KErrNone ? e.iSize : -1;
 }
 
+// (wide videos have heights of their own, 676p for 720p: the names in the folder say which)
 TBool CVideoFetch::FindLocal(const TDesC8& aVideoId, TInt aMaxHeight, TDes& aPath)
 {
-    static const TInt KH[] = { 1080, 720, 480, 360, 240, 144 };
+    TInt kh = 0;
+    if (iKept && iKept->KeptVideo(aVideoId, kh, aPath) && (!iExact || kh == aMaxHeight)) { iHeight = kh; return ETrue; }
     TFileName base;
     YtDir(iFs, base);
     TBuf<16> id;
     id.Copy(aVideoId.Left(16));
-    for (TInt pass = 0; pass < 2; pass++) {
-        for (TUint i = 0; i < sizeof(KH) / sizeof(KH[0]); i++) {
-            if (pass == 1 && KH[i] > aMaxHeight) continue;     // a download is used at any height
-            aPath = base;
-            if (pass == 1) aPath.Append(KCacheSub);
-            aPath.Append(id);
-            aPath.AppendFormat(_L("_%dp.mp4"), KH[i]);
-            if (FileSize(aPath) > 0) return ETrue;
-        }
-    }
     aPath.Zero();
+    for (TInt pass = 0; pass < 2; pass++) {
+        if (pass == 1) base.Append(KCacheSub);
+        TFileName pat(base);
+        pat.Append(id);
+        pat.Append(_L("_*p.mp4"));
+        CDir* list = NULL;
+        if (iFs.GetDir(pat, KEntryAttNormal, ESortNone, list) != KErrNone) continue;
+        TInt best = 0;
+        for (TInt i = 0; list && i < list->Count(); i++) {
+            const TEntry& e = (*list)[i];
+            TInt h = 0;
+            TLex l(e.iName.Mid(id.Length() + 1));
+            if (e.iSize <= 0 || l.Val(h) != KErrNone || h <= best) continue;
+            if (pass == 1 && h > aMaxHeight) continue;     // a download is used at any height
+            if (iExact && h != aMaxHeight) continue;
+            best = h;
+            aPath = base;
+            aPath.Append(e.iName);
+        }
+        delete list;
+        if (best) { iHeight = best; return ETrue; }
+    }
     return EFalse;
 }
 
 // ------------------------------------------------------------------ start / cancel
+TInt CVideoFetch::Probe(const TDesC8& aVideoId)
+{
+    if (iState != EIdle) return KErrInUse;
+    if (aVideoId.Length() == 0 || aVideoId.Length() > iVid.MaxLength()) return KErrArgument;
+    iVid = aVideoId;
+    iProbe = ETrue;
+    iKeep = EFalse;
+    iMaxHeight = 720;
+    iClient = 0;
+    iHeight = 0;
+    iLastPermille = -1;
+    iOut.Zero();
+    iQualities.Reset();
+    iSizes.Reset();
+    iState = ESession;
+    iSess.Ensure(*this);
+    return KErrNone;
+}
+
 TInt CVideoFetch::Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep, TInt aStartMs)
 {
     if (iState != EIdle) return KErrInUse;
@@ -199,6 +260,10 @@ TInt CVideoFetch::Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep, TI
     iVid = aVideoId;
     iMaxHeight = aMaxHeight > 0 ? aMaxHeight : 360;
     iKeep = aKeep;
+    iProbe = EFalse;
+    iBack = EIdle;
+    iBackAt = -1;
+    iBackN = 0;
     iClient = 0;
     iHeight = 0;
     iLastPermille = -1;
@@ -206,6 +271,7 @@ TInt CVideoFetch::Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep, TI
     iA = yt::VFormat();
     iOut.Zero();
     iQualities.Reset();
+    iSizes.Reset();
     YtDir(iFs, iDir);
     if (!iKeep) iDir.Append(KCacheSub);
     TInt e = iFs.MkDirAll(iDir);
@@ -223,7 +289,7 @@ TInt CVideoFetch::Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep, TI
     if (!iKeep) TrimCache();
     // already on the card: done at once (asynchronously)
     TFileName have;
-    if (FindLocal(iVid, iMaxHeight, have)) {
+    if (!iKeep && FindLocal(iVid, iMaxHeight, have)) {     // (a download asks for its own height: see PlayerReply)
         iState = EJoin;                 // busy until the callback
         iOut = have;
         LogLine("vfetch: on the card already");
@@ -243,14 +309,9 @@ void CVideoFetch::Cancel()
     iSess.Forget(*this);
     iIdle->Cancel();
     iDoneCb->Cancel();
-    TBool half = iSink != NULL && iState != EStream;   // a join in progress leaves a half-written file
     if (iState == EStream) StopWindowMux();
     CloseJoin();
-    TFileName p;
-    PiecePath(ETrue, p); iFs.Delete(p);
-    PiecePath(EFalse, p); iFs.Delete(p);
-    DeleteStreamFiles();
-    if (half && iOut.Length()) iFs.Delete(iOut);
+    DeletePieces();
     iState = EIdle;
     LogLine("vfetch: cancelled");
 }
@@ -285,7 +346,7 @@ void CVideoFetch::SendPlayer()
         Finish(KErrNotSupported, _L("No playable H.264 stream for this video"));
         return;
     }
-    iState = EPlayer;
+    if (iBack != EStream) iState = EPlayer;     // a watch plays on from what has arrived
     const yt::Client& c = cl[iClient];
     iUa = c.ua;
     LogF("vfetch: player client %d", iClient);
@@ -293,7 +354,7 @@ void CVideoFetch::SendPlayer()
     iTag = iNextTag++;
     TInt id = iHub.Send(*this, iTag, r, KNetPrioUser);
     if (id <= 0) { iTag = 0; Finish(id < 0 ? id : KErrGeneral, _L("Cannot start the network request")); }
-    Progress();
+    if (iBack == EIdle) Progress();
 }
 
 void CVideoFetch::NextClient(const char* aWhy)
@@ -307,7 +368,7 @@ void CVideoFetch::NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody
 {
     if (aTag != iTag) return;
     iTag = 0;
-    if (iState == EPlayer) PlayerReply(aErr, aHttp, aBody);
+    if (iState == EPlayer || iBack == EStream) PlayerReply(aErr, aHttp, aBody);
     else if (iState == EVideo || iState == EAudio) ChunkReply(aErr, aHttp);
     else if (iState == EStream) StreamReply(aErr, aHttp);
 }
@@ -337,12 +398,43 @@ void CVideoFetch::PlayerReply(TInt aErr, TInt aHttp, const TDesC8& aBody)
     yt::Vec<int> hs;
     yt::Qualities(p, hs);
     iQualities.Reset();
-    for (size_t i = 0; i < hs.size(); i++) iQualities.Append(hs[i]);
+    iSizes.Reset();
+    for (size_t i = 0; i < hs.size(); i++) {
+        if (iQualities.Append(hs[i]) != KErrNone) break;
+        yt::VFormat v, a;
+        TBool ok = yt::PickStreams(p, hs[i], 30, v, a) && v.length > 0 && a.length > 0;
+        iSizes.Append(ok ? (TInt)(v.length + a.length) : 0);
+    }
     if (!yt::PickStreams(p, iMaxHeight, 30, iV, iA)) { NextClient("no H.264 + AAC pair"); return; }
     iHeight = iV.height;
     LogF("vfetch: itag %d (%dp %dfps, %d bytes) + itag %d (%d bytes)", iV.itag, iV.height, iV.fps,
          (TInt)iV.length, iA.itag, (TInt)iA.length);
     if (iV.length <= 0 || iA.length <= 0) { NextClient("stream length unknown"); return; }
+    if (iProbe) { Finish(KErrNone, KNullDesC); return; }
+    if (iBack == EStream) {
+        if (iV.itag != iBackItag || (TInt)iV.length != iDl[0].iSrcLen || (TInt)iA.length != iDl[1].iSrcLen) {
+            NextClient("not the same stream");
+            return;
+        }
+        iBack = EIdle;
+        LogF("vfetch: new address, stream on from %d", iDl[iCur].iSrcPos);
+        iRetries = 0;
+        SendStreamPiece();
+        return;
+    }
+    if (iBack != EIdle) {
+        const yt::VFormat& f = iBack == EVideo ? iV : iA;
+        TState back = iBack;
+        iBack = EIdle;
+        if (f.itag == iBackItag && (TInt)f.length == iBackLen) {
+            LogF("vfetch: new address, on from %d", iPos);
+            iState = back;
+            iRetries = 0;
+            SendChunk();
+            return;
+        }
+        LogLine("vfetch: another stream now, from the start");
+    }
     // a watch that finds a downloaded copy at this height uses it
     FinalPath(iHeight, iOut);
     if (FileSize(iOut) > 0) { Finish(KErrNone, KNullDesC); return; }
@@ -360,7 +452,7 @@ void CVideoFetch::PlayerReply(TInt aErr, TInt aHttp, const TDesC8& aBody)
 void CVideoFetch::SendChunk()
 {
     const yt::VFormat& f = iState == EVideo ? iV : iA;
-    TInt end = iPos + KChunk;
+    TInt end = iPos + KKeepChunk;
     if (end > iLen) end = iLen;
     TBuf8<40> r;
     r.Format(_L8("&range=%d-%d"), iPos, end - 1);
@@ -369,8 +461,24 @@ void CVideoFetch::SendChunk()
     TFileName path;
     PiecePath(iState == EVideo, path);
     iTag = iNextTag++;
-    TInt id = iHub.GetToFile(*this, iTag, url, hdr, path, iPos > 0, KNetPrioPlayback);
+    TInt id = iHub.GetToFile(*this, iTag, url, hdr, path, iPos > 0, KNetPrioPrefetch);
     if (id <= 0) { iTag = 0; Finish(id < 0 ? id : KErrGeneral, _L("Cannot start the download")); }
+}
+
+// ETrue: a new address is on its way. Three tries at one spot, the later ones as another client.
+TBool CVideoFetch::Readdress()
+{
+    TInt at = iState == EStream ? iDl[iCur].iSrcPos + (iCur ? iDl[0].iSrcLen : 0)
+                                : iPos + (iState == EAudio ? (TInt)iV.length : 0);
+    iBackN = at == iBackAt ? iBackN + 1 : 0;
+    iBackAt = at;
+    if (iBackN > 2) return EFalse;
+    iBack = iState;
+    iBackItag = iState == EAudio ? iA.itag : iV.itag;
+    iBackLen = iLen;
+    if (iBackN) NextClient("address refused again");
+    else SendPlayer();
+    return ETrue;
 }
 
 void CVideoFetch::ChunkReply(TInt aErr, TInt aHttp)
@@ -385,6 +493,10 @@ void CVideoFetch::ChunkReply(TInt aErr, TInt aHttp)
             iFs.Delete(path);
             NextClient("first piece refused");
             return;
+        }
+        if (aHttp == 403 && (iPos > 0 || iState == EAudio)) {
+            if (have >= 0 && have < iPos) iPos = have;
+            if (Readdress()) return;
         }
         if (++iRetries > 2) {
             TBuf<80> m;
@@ -432,7 +544,9 @@ void CVideoFetch::StartJoinL()
         User::Leave(KErrCorrupt);
     }
     FinalPath(iHeight, iOut);
-    iSink = CRtFileSink::NewL(iFs, iOut);
+    TFileName jp;
+    JoinPath(jp);
+    iSink = CRtFileSink::NewL(iFs, jp);
     iMux = new (ELeave) yt::Mp4Muxer;
     if (!iMux->Start(*iVs, *iVt, *iAs, *iAt, *iSink, err)) {
         LogF("vfetch: mux start failed: %s", err.c_str());
@@ -449,6 +563,11 @@ TInt CVideoFetch::JoinStep()
     int r = iMux->Step(KMuxStep, err);
     if (r > 0) { Progress(); return 1; }
     TInt e = iSink->Close();
+    if (r == 0 && e == KErrNone) {
+        TFileName jp;
+        JoinPath(jp);
+        e = iFs.Replace(jp, iOut);
+    }
     if (r < 0 || e != KErrNone) {
         LogF("vfetch: mux failed (%d): %s", e, err.c_str());
         Finish(r < 0 ? KErrCorrupt : e, _L("Cannot join the video and its sound"));
@@ -503,14 +622,9 @@ void CVideoFetch::Finish(TInt aErr, const TDesC& aMsg)
 {
     if (iTag) { iHub.CancelTag(*this, iTag); iTag = 0; }
     iIdle->Cancel();
-    TBool half = iSink != NULL && iState != EStream;
     if (iState == EStream) StopWindowMux();
     CloseJoin();
-    TFileName p;
-    PiecePath(ETrue, p); iFs.Delete(p);
-    PiecePath(EFalse, p); iFs.Delete(p);
-    DeleteStreamFiles();
-    if (aErr != KErrNone && half && iOut.Length()) iFs.Delete(iOut);
+    DeletePieces();
     iDoneErr = aErr;
     iDoneMsg = aMsg.Left(iDoneMsg.MaxLength());
     if (aErr != KErrNone) LogF("vfetch: failed %d", aErr);
@@ -640,16 +754,17 @@ void CVideoFetch::StreamReply(TInt aErr, TInt aHttp)
             NextClient("first piece refused");
             return;
         }
+        if (have >= 0 && have < d.iFileLen) {          // cut back: go on from what is there
+            d.iFileLen = have;
+            d.iSrcPos = have + d.iShift;
+        }
+        if (aHttp == 403 && Readdress()) return;
         if (++iRetries > 2) {
             TBuf<80> m;
             if (aHttp) m.Format(_L("Download failed (HTTP %d)"), aHttp);
             else m.Format(_L("Download failed (%d)"), aErr);
             Finish(aErr ? aErr : KErrGeneral, m);
             return;
-        }
-        if (have >= 0 && have < d.iFileLen) {          // cut back: go on from what is there
-            d.iFileLen = have;
-            d.iSrcPos = have + d.iShift;
         }
         SendStreamPiece();
         return;
@@ -866,6 +981,7 @@ void CVideoFetch::SeekStream(TInt aMs)
 void CVideoFetch::RestartAt(TInt aMs)
 {
     if (iTag) { iHub.CancelTag(*this, iTag); iTag = 0; }
+    iBack = EIdle;                      // if the old address is still dead, the next piece asks again
     TFileName old[2];
     SegPath(0, old[0]);
     SegPath(1, old[1]);

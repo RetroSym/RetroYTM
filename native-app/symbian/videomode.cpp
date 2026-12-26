@@ -8,8 +8,6 @@
 #include "textconv.h"
 #include "log.h"
 
-static const TInt KVmTag = 0x5600;
-static const TInt KVmSearchTag = 0x5601;    // + 1: the second try
 static const TInt KQualityCap = 720;
 
 CVideoMode* CVideoMode::NewL(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost)
@@ -23,20 +21,22 @@ CVideoMode* CVideoMode::NewL(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer
 
 CVideoMode::CVideoMode(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost)
     : iHub(aHub), iSess(aSess), iFs(aFs), iPlayer(aPlayer), iHost(aHost), iFetch(NULL), iScreen(NULL),
-      iPanelHost(NULL), iPanel(NULL), iTag(0), iResolving(EFalse), iIsVideo(EFalse), iWasPlaying(EFalse),
-      iSameMoment(EFalse), iStartVideoMs(0), iLastVideoMs(0), iPanelDown(EFalse)
+      iPanelHost(NULL), iPanel(NULL), iLook(NULL), iResolving(EFalse), iIsVideo(EFalse), iWasPlaying(EFalse),
+      iSameMoment(EFalse), iStartVideoMs(0), iLastVideoMs(0), iKeptMs(0), iPanelDown(EFalse)
 {
 }
 
 void CVideoMode::ConstructL()
 {
     iFetch = CVideoFetch::NewL(iHub, iSess, iFs, *this);
+    iLook = new (ELeave) CAvLookup(iHub, iSess, *this);
+    iLeaveTimer = CPeriodic::NewL(CActive::EPriorityStandard);
 }
 
 CVideoMode::~CVideoMode()
 {
-    if (iTag) iHub.CancelTag(*this, iTag);
-    iSess.Forget(*this);
+    delete iLook;
+    delete iLeaveTimer;
     if (iScreen && iScreen->Shown()) { iScreen->Hide(); iPlayer.SetKeyTarget(NULL); }
     delete iScreen;
     delete iFetch;
@@ -52,7 +52,8 @@ TInt CVideoMode::State() const
 // ------------------------------------------------------------------ the switch
 void CVideoMode::VideoL(const TDesC8& aId, const TDesC& aTitle, const TDesC& aArtist, TBool aIsVideo)
 {
-    if (Shown()) { if (Mini()) VideoExpand(); return; }
+    EndLeave();
+    if (Shown()) { if (Mini() && !Bare()) VideoExpand(); return; }
     if (aId.Length() == 0 || aId.Length() > iSongId.MaxLength() || aId.Left(4) == _L8("loc:")) {
         iHost.VmToast(_L("Video not available"));
         return;
@@ -61,63 +62,29 @@ void CVideoMode::VideoL(const TDesC8& aId, const TDesC& aTitle, const TDesC& aAr
     iTitle.Copy(aTitle.Left(iTitle.MaxLength()));
     iArtist.Copy(aArtist.Left(iArtist.MaxLength()));
     iIsVideo = aIsVideo;
+    iOnAtTap = iPlayer.State() == EPlayPlaying || iPlayer.State() == EPlayLoading;
     if (iPairFor == iSongId) { Resolved(ETrue); return; }     // asked before: no new request
-    if (iTag) { iHub.CancelTag(*this, iTag); iTag = 0; }
     iResolving = ETrue;
     iHost.VmChanged();
     LogLine("video mode: looking for the song's video");
-    iSess.Ensure(*this);
+    iLook->Start(iSongId, iTitle, iArtist, iIsVideo);
 }
 
-void CVideoMode::SessionReady(TInt /*aErr*/)
+void CVideoMode::Know(const TDesC8& aSongId, const TDesC8& aVideoId)
+{
+    if (iPairFor == aSongId || aSongId.Length() > iPairFor.MaxLength()) return;
+    iPair = yt::AvPair();
+    iPair.videoId = tc::Str8(aVideoId);
+    iPairFor = aSongId;
+}
+
+void CVideoMode::AvFound(TBool aOk, const yt::AvPair& aPair)
 {
     if (!iResolving) return;
-    yt::Request r = yt::NextAvRequest(iSess.S(), tc::Str8(iSongId));
-    iTag = KVmTag;
-    TInt id = iHub.Send(*this, iTag, r, KNetPrioUser);
-    if (id < 0) { iTag = 0; Resolved(EFalse); }
-}
-
-// /next named no video (it never does when signed out): look for it by title and artist
-// (twice: the same search leaves the official video out now and then)
-void CVideoMode::SearchVideo(TBool aAgain)
-{
-    yt::Str t = tc::ToUtf8(iTitle), a = tc::ToUtf8(iArtist);
-    yt::Str q = aAgain ? a + " " + t : t + " " + a;
-    iTag = aAgain ? KVmSearchTag + 1 : KVmSearchTag;
-    TInt id = iHub.Send(*this, iTag, yt::SearchRequest(iSess.S(), q, "videos"), KNetPrioUser);
-    if (id < 0) { iTag = 0; Resolved(EFalse); }
-}
-
-void CVideoMode::NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody)
-{
-    if (aTag != iTag) return;
-    iTag = 0;
-    if (!iResolving) return;
-    TBool search = aTag >= KVmSearchTag;
-    LogF("video mode: %s %d http %d, %d bytes", search ? "search" : "next", aErr, aHttp, aBody.Length());
-    if (aErr != KErrNone || aHttp != 200) { Resolved(EFalse); return; }
-    if (search) {
-        yt::Vec<yt::Item> items;
-        yt::Str cont;
-        if (!yt::ParseSearch(tc::Str8(aBody), items, cont)) { Resolved(EFalse); return; }
-        iPair = yt::AvPair();
-        iPair.videoId = yt::PickVideo(items, tc::ToUtf8(iTitle), tc::ToUtf8(iArtist));
-        LogF("video mode: %d found, video %s", (TInt)items.size(), iPair.videoId.c_str());
-        if (iPair.videoId.empty()) {
-            iPairFor.Zero();                            // the next tap looks again
-            if (aTag == KVmSearchTag) { SearchVideo(ETrue); return; }
-        } else iPairFor = iSongId;
-        Resolved(ETrue);
-        return;
-    }
-    yt::AvPair p;
-    if (!yt::ParseAvPair(tc::Str8(aBody), tc::Str8(iSongId), p)) { Resolved(EFalse); return; }
-    if (p.videoId.empty() && !iIsVideo) { SearchVideo(EFalse); return; }
-    iPair = p;
-    iPairFor = iSongId;
-    LogF("video mode: video %d chars, same %d, %d segments", (TInt)p.videoId.size(), p.same ? 1 : 0, (TInt)p.segs.size());
-    Resolved(ETrue);
+    iPair = aPair;
+    if (aOk && !aPair.videoId.empty()) iPairFor = iSongId;
+    else iPairFor.Zero();                   // the next tap looks again
+    Resolved(aOk);
 }
 
 void CVideoMode::Resolved(TBool aOk)
@@ -133,7 +100,6 @@ void CVideoMode::Resolved(TBool aOk)
         iHost.VmToast(_L("Could not reach YouTube Music for the video"));
         return;
     }
-    if (iPair.videoId.empty() && iIsVideo) { iPair.videoId = tc::Str8(iSongId); iPair.same = ETrue; }
     if (iPair.videoId.empty() || iPair.videoId.size() > (size_t)iVideoId.MaxLength()) {
         iHost.VmChanged();
         iHost.VmToast(_L("Video not available"));
@@ -154,13 +120,23 @@ void CVideoMode::TrackChanged()
     TBuf8<16> curId;
     if (cur && cur->iId.Length() <= curId.MaxLength()) curId.Copy(cur->iId);
     if (iResolving && curId != iSongId) {
-        if (iTag) { iHub.CancelTag(*this, iTag); iTag = 0; }
+        iLook->Cancel();
         iResolving = EFalse;
         iHost.VmChanged();
     }
+    if (curId != iKeptFor) iKeptFor.Zero();     // another song: its video starts from the beginning
 }
 
-// the song pauses; the video starts from 0:00, or where the song was (through the segment map)
+// the video's place for the next time it is asked for (at its very end: from the beginning)
+void CVideoMode::KeepPlace(TInt aMs)
+{
+    TInt len = iScreen->LengthMs();
+    iKeptMs = len > 0 && aMs > len - 3000 ? 0 : aMs;
+    iKeptFor = iSongId;
+}
+
+// the song pauses; the video starts where it was left, else from 0:00, or where the song was
+// (through the segment map)
 void CVideoMode::Enter()
 {
     TPlayerState st = iPlayer.State();
@@ -168,7 +144,8 @@ void CVideoMode::Enter()
     TInt songMs = iPlayer.PositionMs();
     iPlayer.Pause();
     iSameMoment = iHost.VmSameMoment();
-    iStartVideoMs = iSameMoment ? (TInt)yt::SongToVideoMs(iPair, songMs) : 0;
+    iStartVideoMs = iSameMoment ? (TInt)yt::SongToVideoMs(iPair, songMs)
+                                 : (iKeptFor == iSongId ? iKeptMs : 0);
     iLastVideoMs = iStartVideoMs;
     if (!iScreen) {
         iScreen = CVideoScreen::NewL(*this);
@@ -176,8 +153,18 @@ void CVideoMode::Enter()
     }
     iPlayer.SetKeyTarget(iScreen);
     iScreen->SetVolumeStep(iPlayer.Volume());
+    iFetch->SetExact(EFalse);           // one on the phone plays, whatever its quality
     iScreen->CloseVideo();
+    if (iHost.VmBare()) {
+        iMiniRect = TRect();
+        iScreen->ShowBareL(iTitle, iArtist);
+        if (iOnAtTap && !iWasPlaying) iScreen->Pause();     // paused while the video was looked up
+        LogF("video mode: song at %d ms -> video at %d ms, in the player", songMs, iStartVideoMs);
+        StartFetch(iStartVideoMs);
+        return;
+    }
     iScreen->ShowL(iTitle, iArtist);
+    if (iOnAtTap && !iWasPlaying) iScreen->Pause();
     // the app is turned sideways already (Auto rotation): the video takes the whole screen
     TSize scr = CCoeEnv::Static()->ScreenDevice()->SizeInPixels();
     if (scr.iWidth > scr.iHeight) iScreen->SetLandscape(ETrue);
@@ -205,7 +192,7 @@ void CVideoMode::Song()
 {
     if (iResolving) {
         // still looking: stay with the song
-        if (iTag) { iHub.CancelTag(*this, iTag); iTag = 0; }
+        iLook->Cancel();
         iResolving = EFalse;
         iHost.VmChanged();
         return;
@@ -216,10 +203,32 @@ void CVideoMode::Song()
 // back to the song: where it was paused, or at the moment the video was at (or the next song)
 void CVideoMode::Leave(TBool aNext, TBool aResume)
 {
-    if (!iScreen) return;
+    if (!iScreen || iLeaving) return;
+    if (aNext) {
+        TInt k = iHost.VmNextVideo();
+        if (k == 1) return;
+        if (k == 2) aNext = aResume = EFalse;
+    }
+    iLeaveNext = aNext;
+    iLeaveResume = aResume;
+    if (!iScreen->Bare()) { DoLeave(); return; }
+    // closing the phone's video player stands still for about a second: the player's page shows
+    // the cover first, else its hole for the picture stays black that long
+    iLeaving = ETrue;
+    iHost.VmChanged();
+    iLeaveTimer->Cancel();
+    iLeaveTimer->Start(80000, 80000, TCallBack(LeaveCb, this));
+}
+
+void CVideoMode::DoLeave()
+{
+    iLeaveTimer->Cancel();
+    TBool aNext = iLeaveNext, aResume = iLeaveResume;
+    iLeaving = EFalse;
     TBool hadVideo = iScreen->HasVideo();
     TInt vMs = hadVideo ? iScreen->PositionMs() : iLastVideoMs;
-    TBool playing = hadVideo ? iScreen->Playing() : iWasPlaying;
+    TBool playing = hadVideo ? iScreen->Playing() : iWasPlaying && !iScreen->Held();
+    if (aNext) iKeptFor.Zero(); else KeepPlace(vMs);
     iScreen->Hide();                    // first: the player lets go of the window file
     iHost.VmRestoreRotation();          // the full screen button may have turned the app sideways
     if (iFetch->Busy()) iFetch->Cancel();
@@ -315,6 +324,7 @@ void CVideoMode::VideoExpand()
 void CVideoMode::SongPlays()
 {
     if (!Mini()) return;
+    KeepPlace(PositionMs());
     iScreen->Hide();
     if (iFetch->Busy()) iFetch->Cancel();
     iPlayer.SetKeyTarget(NULL);
@@ -388,12 +398,14 @@ void CVideoMode::QualityMenuL()
         t.Format(_L("%dp"), hs[i]);
         if (hs[i] == 360) t.Append(_L(" (default)"));
         if (hs[i] > 480) t.Append(_L(" (heavy on the 808)"));
+        if (iHost.VmBare() && hs[i] == Height()) t.Append(_L("\tnow"));
         o->AppendL(t);
     }
     TInt k = iHost.VmChoose(_L("Video quality"), *o);
     CleanupStack::PopAndDestroy(o);
     if (k >= 0 && k < hs.Count() && Shown()) {
         iHost.VmSetHeight(hs[k]);
+        iFetch->SetExact(ETrue);
         TInt pos = iScreen->HasVideo() ? iScreen->PositionMs() : iLastVideoMs;
         iScreen->CloseVideo();
         iStartVideoMs = pos;

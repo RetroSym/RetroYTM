@@ -11,9 +11,11 @@
 #include "ui_engine.h"
 #include "ui_thumbs.h"
 
+class MGpuPage;
 class CUiPage;
 class CUiPlayer;
 class CUiEq;
+class CGpuHost;
 class CIdle;
 
 enum TUiTab { ETabHome = 0, ETabExplore, ETabLibrary, ETabCount };
@@ -70,6 +72,8 @@ public:
     void HostStatusBar(TBool aShow);
     void HostMinimize();
     void HostPlayerClose() { OpenPlayer(EFalse); }
+    void HostPlayerOpen() { OpenPlayer(ETrue); }
+    void HostCoverReady(const TDesC8& aId);
     void HostBack();
     void HostExit();
     TInt HostPageType();
@@ -77,12 +81,38 @@ public:
     // a menu as a dark bottom sheet over the dimmed screen; returns the option
     // picked or -1. Waits (nested scheduler) like the dialog it replaces.
     // KErrNotSupported when a sheet is already up (the caller then uses a dialog).
+    TInt HostText(const TDesC& aPrompt, TDes& aText);
+    void GpuTyped(const TDesC& aText);
+    void GpuTextDone(TBool aOk, const TDesC& aText);
     TInt HostChoose(const TDesC& aTitle, const MDesCArray& aOptions);
     void HostOfflineRoot(TBool aOn, TInt aKey, const TDesC& aTitle);
     CUiFonts* HostFonts() { return iFonts; }
     TInt HostMode() { return (TInt)iMode; }
     TBool NoTabs() const { return iOfflineHome != NULL; }   // offline mode: the tab bar is gone
     void PushL(CUiPage* aPage);      // takes ownership
+    // ---- the graphics-chip screens (gpu_host). With them this view draws nothing: the album flow
+    // is the start page, the library's lists and the page stack slide over it, then the player
+    TBool GpuOn();
+    void GpuRefresh();
+    TInt HiresPivot() const;                 // the TUiPivot whose list the hi-res header shows
+    TInt HiresKind() const { return iHiresKind; }
+    void SetHiresKind(TInt aKind);
+    TInt HiresCount() const { return iHiresN; }
+    TInt Pivots();
+    CUiPage* PivotPage(TInt aI);
+    void PivotOn(TInt aI);
+    void GpuTile(TInt aI, TDes& aName, TDes& aSub);
+    TBool GpuIdle();
+    void GpuGone(MGpuPage* aPage);
+    TBool HostGpu() { return GpuOn(); }
+    void HostEq();
+    TBool HostSelect(const CUiItem* aItem, TBool aDo);
+    void HostPointer(const TPointerEvent& aEvent);
+    void StartGpu();                 // once the model runs; without the chip nothing changes
+    void GpuRestart(TBool aAgain);   // the chip was taken away, or the screen's size changed
+    void GpuDo(TInt aWhat, TInt aArg, const CUiItem* aItem);
+    void GpuSheetDone(TInt aRow) { SheetClose(aRow); }
+    void SetForeground(TBool aOn);
     void Back();
     void Exit();
 private:
@@ -101,6 +131,16 @@ private:
     // MUiThumbsObserver
     void ThumbReady(const TDesC8& aUrl);
 
+    void ShowFlow();
+    void GpuUpright(TBool aOn);
+    CUiPage* GpuTop();               // the page on top, NULL: the flow
+    void GpuLayers();                // builds the DLL's levels again as they are here
+    void OpenLibrary();
+    void OpenTiles(TBool aSlide);
+    void OpenTile(TInt aI);
+    void CloseTiles();
+    void OpenArtist(const CUiItem* aItem);
+    void FillPivotL(TInt aI);
     CUiScreen* Active();
     CUiPage* TopPage();
     void Render();
@@ -166,6 +206,17 @@ private:
     CUiPlayer* iPlayer;
     TBool iPlayerOpen;
     CUiEq* iEq;
+    CGpuHost* iGpu;             // NULL until StartGpu
+    TBool iGpuLib;              // the library is open over the flow
+    TBool iGpuTiles;            // offline: the page of tiles is, under everything else
+    TInt iVidN, iVidMb;         // downloaded videos
+    RPointerArray<CUiPage> iLeaving;         // popped, still sliding away
+    CUiPage* iPivots[EPvYouTube];        // the library's lists (TUiPivot, without YouTube Music)
+    TBool iPivotOld[EPvYouTube];         // its rows must be made again
+    TInt iPivot;
+    TInt iPivotGen;             // of the phone's music they were made from
+    TInt iHiresKind;            // songs, albums, artists, languages
+    TInt iHiresN;               // hi-res songs on the phone
     TInt iEqMode;               // TUiEqMode
     TBool iEqFromSheet;         // Back from the full screen returns to the sheet
     TInt iTab;
@@ -198,6 +249,9 @@ private:
     TBool iAnimating;
 
     // menu sheet
+    CActiveSchedulerWait iTextWait; // HostText
+    TDes* iTextTo;
+    TBool iTextOk;
     CActiveSchedulerWait iSheetWait;
     const MDesCArray* iSheetOpts;   // not owned (lives for the HostChoose call)
     HBufC* iSheetTitle;

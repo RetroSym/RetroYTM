@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs build/fp2/out/* into dist/RetroYTMn.sis, self-signed (cert/ is made once, git-ignore it).
+# Packs build/fp2/out/* into dist/RetroYTM.sis, self-signed (cert/ is made once, git-ignore it).
 # Platform dependency: S60 3rd Edition (0x101F7961), as every app of this repo set.
 set -e
 cd "$(dirname "$0")"
@@ -17,11 +17,11 @@ if [ ! -f cert/key.pem ]; then
 fi
 S=build/sis
 rm -rf "$S" && mkdir -p "$S/sys/bin" "$S/resource/apps" "$S/private/10003a3f/import/apps"
-cp "$O/retroytmn.exe" "$S/sys/bin/"
+cp "$O/retroytmn.exe" "$O/retroytmgl.dll" "$S/sys/bin/"
 cp "$O/retroytmn.rsc" "$O/retroytmn_aif.mif" "$S/resource/apps/"
 cp "$O/retroytmn_reg.rsc" "$S/private/10003a3f/import/apps/"
 mkdir -p dist
 "$PY" "$ENS" simplesis --uid=0xE7A3D505 --version="$VERSION" --caption="RetroYTM" --vendor="RetroYTM" \
-  --cert=cert/cert.pem --privkey=cert/key.pem "$S" dist/RetroYTMn.sis </dev/null >build/simplesis.log 2>&1 \
+  --cert=cert/cert.pem --privkey=cert/key.pem "$S" dist/RetroYTM.sis </dev/null >build/simplesis.log 2>&1 \
   || { cat build/simplesis.log; exit 1; }
-echo "dist/RetroYTMn.sis: $(wc -c <dist/RetroYTMn.sis) bytes"
+echo "dist/RetroYTM.sis: $(wc -c <dist/RetroYTM.sis) bytes"

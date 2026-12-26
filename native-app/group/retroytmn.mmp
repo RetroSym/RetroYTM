@@ -16,12 +16,12 @@ MACRO           YT_MP3_VFP
 
 SOURCEPATH      ..\symbian
 SOURCE          app.cpp real_model.cpp
-SOURCE          ui_view.cpp ui_page.cpp ui_player.cpp ui_engine.cpp ui_gfx.cpp
+SOURCE          ui_view.cpp ui_page.cpp ui_page_gpu.cpp ui_player.cpp ui_engine.cpp ui_gfx.cpp
 SOURCE          ui_thumbs.cpp ui_model.cpp ui_text.cpp ui_fakemodel.cpp ui_log.cpp
 SOURCE          service.cpp adapters.cpp settings.cpp localscan.cpp scrobble.cpp thumbs.cpp auth.cpp
 SOURCE          net.cpp player.cpp pcm_audio.cpp queue.cpp cache.cpp volkeys.cpp soundfx.cpp
-SOURCE          ui_eq.cpp
-SOURCE          videomode.cpp ui_video.cpp vfetch.cpp
+SOURCE          ui_eq.cpp gpu_host.cpp
+SOURCE          videomode.cpp ui_video.cpp vfetch.cpp viddl.cpp
 
 SOURCEPATH      ..\core
 SOURCE          json.cpp ytm.cpp hls.cpp id3.cpp translit.cpp eq.cpp aa.cpp
@@ -66,6 +66,7 @@ LIBRARY         avkon.lib ws32.lib apgrfx.lib fbscli.lib bitgdi.lib gdi.lib efsr
 LIBRARY         imageconversion.lib charconv.lib hal.lib
 LIBRARY         esock.lib insock.lib commdb.lib random.lib
 LIBRARY         mediaclientaudio.lib mediaclientvideo.lib mmfdevsound.lib estlib.lib libc.lib libm.lib
+LIBRARY         centralrepository.lib
 LIBRARY         remconcoreapi.lib remconinterfacebase.lib
 // sound effects on the music player (S60 Audio Effects API)
 LIBRARY         audioequalizereffect.lib bassboosteffect.lib stereowideningeffect.lib

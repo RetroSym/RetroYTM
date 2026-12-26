@@ -13,9 +13,13 @@
 #include "ui_page.h"
 #include "ui_player.h"
 #include "ui_eq.h"
+#include "gpu_host.h"
+#include "localscan.h"
+#include <utf.h>
 #include "ui_text.h"
 #include "ui_log.h"
 #include "app.hrh"
+#include "app.h"
 
 const TInt KFramePeriodUs = 16667;     // 60 Hz
 _LIT(KSelAll, "Select all");
@@ -125,6 +129,8 @@ void CUiView::CreateBuffersL()
 CUiView::~CUiView()
     {
     if (iSheetWait.IsStarted()) iSheetWait.AsyncStop();
+    if (iTextWait.IsStarted()) iTextWait.AsyncStop();
+    delete iGpu;            // first: it draws from everything below
     delete iSheetTitle;
     iModel.SetObserver(NULL);
     iModel.SetHost(NULL);
@@ -134,6 +140,8 @@ CUiView::~CUiView()
     delete iEq;
     delete iPlayer;
     iStack.ResetAndDestroy();
+    iLeaving.ResetAndDestroy();
+    for (TInt i = 0; i < EPvYouTube; i++) delete iPivots[i];
     for (TInt i = 0; i < ETabCount; i++) delete iRoots[i];
     delete iOfflineHome;
     delete iDeadRoot;
@@ -154,6 +162,7 @@ CUiView::~CUiView()
 CUiPage* CUiView::TopPage()
     {
     if (iStack.Count()) return iStack[iStack.Count() - 1];
+    if (iGpuLib && PivotPage(iPivot)) return PivotPage(iPivot);
     return iRoots[iTab];
     }
 
@@ -199,8 +208,17 @@ void CUiView::PushL(CUiPage* aPage)
     {
     TUiPerf perf("push page", aPage->Type());
     CleanupStack::PushL(aPage);
+    CUiPage* top = GpuTop();
     iStack.AppendL(aPage);
     CleanupStack::Pop(aPage);
+    if (GpuOn())
+        {
+        if (top) top->Deactivated();
+        aPage->Activated();
+        iGpu->Ui()->ClosePlayer();
+        iGpu->Ui()->Push(aPage, ETrue);
+        return;
+        }
     CloseEqQuiet();
     if (iPlayerOpen) { iPlayer->Deactivated(); iPlayerOpen = EFalse; }
     CUiPage* under = iStack.Count() > 1 ? iStack[iStack.Count() - 2] : iRoots[iTab];
@@ -212,6 +230,24 @@ void CUiView::PushL(CUiPage* aPage)
 void CUiView::Back()
     {
     TUiPerf perf("back");
+    if (GpuOn())
+        {
+        CUiPage* top = GpuTop();
+        if (iGpu->Ui()->Back() || (top && top->LeaveSelect())) { GpuRefresh(); return; }
+        if (iStack.Count())
+            {
+            // the page slides away, then GpuGone deletes it
+            if (iLeaving.Append(top) != KErrNone) return;
+            iStack.Remove(iStack.Count() - 1);
+            top->Deactivated();
+            if (GpuTop()) GpuTop()->Activated();
+            iGpu->Ui()->Pop();
+            }
+        else if (iGpuLib) { iGpuLib = EFalse; iGpu->Ui()->Pop(); }
+        else if (iGpuTiles) { iGpuTiles = EFalse; iGpu->Ui()->Pop(); return; }
+        else { HostMinimize(); return; }        // at the flow: to the background, the music keeps playing
+        return;
+        }
     if (iEqMode != EEqClosed)
         {
         OpenEq(iEqMode == EEqFull && iEqFromSheet ? EEqSheet : EEqClosed);
@@ -241,6 +277,14 @@ void CUiView::Back()
     task.SendToBackground();
     }
 
+// the other mode was chosen on the page of tiles: its cover flow shows
+void CUiView::CloseTiles()
+    {
+    if (!iGpuTiles || iGpuLib || iStack.Count()) return;
+    iGpuTiles = EFalse;
+    iGpu->Ui()->Pop();
+    }
+
 void CUiView::SetTab(TInt aTab)
     {
     if (NoTabs()) aTab = ETabHome;               // offline mode: the start page only
@@ -254,6 +298,12 @@ void CUiView::SetTab(TInt aTab)
 
 void CUiView::OpenPlayer(TBool aOpen)
     {
+    if (iGpu && iGpu->Ui())
+        {
+        if (!aOpen) { iGpu->Ui()->ClosePlayer(); return; }
+        if (iModel.Current()) iGpu->Ui()->ShowPlayer();
+        return;
+        }
     if (aOpen == iPlayerOpen) return;
     TUiPerf perf(aOpen ? "player open" : "player close");
     if (aOpen)
@@ -275,6 +325,7 @@ void CUiView::OpenPlayer(TBool aOpen)
 // the equaliser opens over the player (the sheet) or as its own screen (full)
 void CUiView::OpenEq(TInt aMode)
     {
+    if (GpuOn()) { if (aMode != EEqClosed) iGpu->Ui()->ShowEq(); return; }
     if (aMode == iEqMode) return;
     if (aMode != EEqClosed)
         {
@@ -465,7 +516,11 @@ void CUiView::DoAction(const TUiAction& a)
     }
 
 // ------------------------------------------------------------------ MUiHost
-void CUiView::HostToast(const TDesC& aText) { Toast(aText); }
+void CUiView::HostToast(const TDesC& aText)
+    {
+    if (GpuOn()) iGpu->Ui()->Toast(aText);
+    else Toast(aText);
+    }
 
 static void DestroyItems(TAny* aItems)
     {
@@ -477,6 +532,7 @@ void CUiView::HostListL(const TDesC& aTitle, const TDesC& aEmpty, RPointerArray<
     {
     CleanupStack::PushL(TCleanupItem(DestroyItems, &aItems));
     CUiPage* top = TopPage();
+    if (GpuOn() && aReplace && !GpuTop()) { CleanupStack::PopAndDestroy(); return; }
     // offline mode: the start page (On this phone) is filled even while a page is over it
     if (aReplace && NoTabs() && !(top->Type() == EPageList && top->Key() == aKey) &&
         iRoots[ETabHome]->Type() == EPageList && iRoots[ETabHome]->Key() == aKey)
@@ -560,7 +616,7 @@ void CUiView::HostScaleChanged()
 
 void CUiView::HostFlush()
     {
-    if (!iDirty || iPlayerOpen) return;
+    if (!iDirty || iPlayerOpen || GpuOn()) return;
     iDirty = EFalse;
     TInt64 t0 = UiNowUs();
     Render();
@@ -576,14 +632,26 @@ void CUiView::HostFlush()
 
 void CUiView::HostRefresh()
     {
+    if (GpuOn()) { if (GpuTop()) GpuTop()->Rebuild(); return; }
     if (!iPlayerOpen) TopPage()->Rebuild();
     ChromeChanged();
     }
 
 void CUiView::HostBack() { Back(); Redraw(); }
 void CUiView::HostExit() { Exit(); }
-TInt CUiView::HostPageType() { return TopPage()->Type(); }
-TInt CUiView::HostPageKey() { return TopPage()->Key(); }
+// over the flow no page is on top; the library's lists play as lists, its YouTube Music page like Home
+TInt CUiView::HostPageType()
+    {
+    if (!GpuOn()) return TopPage()->Type();
+    CUiPage* p = GpuTop();
+    return p ? p->Type() : (TInt)EPageHome;
+    }
+TInt CUiView::HostPageKey()
+    {
+    if (!GpuOn()) return TopPage()->Key();
+    CUiPage* p = GpuTop();
+    return p ? p->Key() : 0;
+    }
 
 // ------------------------------------------------------------------ menu sheet
 // The model's menus (song, queue, player, app, sleep timer, choosers) come up
@@ -603,8 +671,9 @@ static TInt SheetIcon(const TDesC& aText)
     if (SheetStarts(aText, _L("Remove from Liked"))) return EIcHeartOn;
     if (aText.Compare(_L("Like")) == 0) return EIcHeart;
     if (SheetStarts(aText, _L("Add to playlist"))) return EIcPlus;
-    if (aText.Compare(_L("Download")) == 0) return EIcDl;
-    if (SheetStarts(aText, _L("Cancel download")) || SheetStarts(aText, _L("Remove download")) ||
+    if (SheetStarts(aText, _L("Download"))) return EIcDl;
+    if (SheetStarts(aText, _L("Cancel video")) || SheetStarts(aText, _L("Remove video")) ||
+        SheetStarts(aText, _L("Cancel download")) || SheetStarts(aText, _L("Remove download")) ||
         SheetStarts(aText, _L("Remove from queue"))) return EIcClose;
     if (SheetStarts(aText, _L("Sleep timer"))) return EIcClock;
     if (SheetStarts(aText, _L("Autoplay"))) return EIcRepeat;
@@ -637,6 +706,41 @@ TInt CUiView::SheetRowAt(const TPoint& aPt) const
     return i >= 0 && i < iSheetOpts->MdcaCount() ? i : -1;
     }
 
+// a line of text from the screens' own keyboard
+TInt CUiView::HostText(const TDesC& aPrompt, TDes& aText)
+    {
+    if (!GpuOn() || iTextWait.IsStarted() || iSheetOpen) return KErrNotSupported;
+    iTextTo = &aText;
+    iTextOk = EFalse;
+    iGpu->Ui()->Keyboard(aPrompt, aText, aText.MaxLength(), EFalse);
+    iTextWait.Start();
+    iTextTo = NULL;
+    return iTextOk;
+    }
+
+void CUiView::GpuTyped(const TDesC& aText)
+    {
+    CUiPage* p = GpuTop();
+    if (p && p->Type() == EPageSearch) TRAP_IGNORE(p->SetTypedL(aText));
+    }
+
+void CUiView::GpuTextDone(TBool aOk, const TDesC& aText)
+    {
+    if (iTextWait.IsStarted())
+        {
+        iTextOk = aOk;
+        if (aOk && iTextTo) iTextTo->Copy(aText.Left(iTextTo->MaxLength()));
+        iTextWait.AsyncStop();
+        return;
+        }
+    CUiPage* p = GpuTop();
+    if (!aOk || !p || p->Type() != EPageSearch || iModel.Setting(ESetOfflineMode)) return;
+    TBuf<128> q(aText);
+    q.Trim();
+    TRAPD(err, p->SetQueryL(q));
+    if (err != KErrNone) UiLog(_L("search failed %d"), err);
+    }
+
 TInt CUiView::HostChoose(const TDesC& aTitle, const MDesCArray& aOptions)
     {
     if (iSheetOpen || iSheetWait.IsStarted() || !iBack || aOptions.MdcaCount() <= 0) return KErrNotSupported;
@@ -665,7 +769,10 @@ TInt CUiView::HostChoose(const TDesC& aTitle, const MDesCArray& aOptions)
     iChromeTouch = EFalse;
     iChromeAct.iType = EActNone;
     Redraw();
+    TBool gpu = GpuOn();
+    if (gpu) iGpu->Ui()->Sheet(*iSheetTitle, aOptions);
     iSheetWait.Start();             // until SheetClose (the frame clock keeps running)
+    if (gpu && iGpu && iGpu->Ui()) iGpu->Ui()->SheetGone();
     iSheetOpts = NULL;
     iSheetOpen = EFalse;
     iSheetBase = EFalse;
@@ -880,6 +987,12 @@ TBool CUiView::SheetKey(TUint aCode)
 void CUiView::QueryL()
     {
     CUiPage* page = TopPage();
+    if (GpuOn())
+        {
+        page = GpuTop();
+        if (page && page->Type() == EPageSearch) iGpu->Ui()->Keyboard(KNullDesC, page->Query(), 100, ETrue);
+        return;
+        }
     if (iPlayerOpen || page->Type() != EPageSearch) return;
     TBuf<128> q;
     q.Copy(page->Query().Left(128));
@@ -1081,7 +1194,7 @@ void CUiView::HostOfflineRoot(TBool aOn, TInt aKey, const TDesC& aTitle)
     if (aOn == NoTabs()) { ChromeChanged(); return; }
     // Pages above the start page stay (a switch from Settings returns to it with Back); no
     // page is deleted here, since the tap that asked may come from one of them.
-    TBool rootShown = iStack.Count() == 0 && !iPlayerOpen;
+    TBool rootShown = iStack.Count() == 0 && !iPlayerOpen && !GpuOn();
     if (rootShown) iRoots[iTab]->Deactivated();
     if (aOn)
         {
@@ -1102,6 +1215,13 @@ void CUiView::HostOfflineRoot(TBool aOn, TInt aKey, const TDesC& aTitle)
         }
     iTab = ETabHome;
     if (rootShown) iRoots[iTab]->Activated();
+    if (GpuOn())
+        {
+        if (iPivot >= Pivots()) iPivot = EPvSongs;
+        iGpu->HomeChanged();
+        iGpu->Ui()->PivotsChanged();
+        CloseTiles();
+        }
     ChromeChanged();
     }
 
@@ -1118,18 +1238,18 @@ void CUiView::RenderBottom()
     if (it) DrawMini(p, it, 0, 0, w, U(52));
     if (NoTabs()) return;
     // tabs
-    TInt ty = U(52);
+    TInt ty = U(52), n = ETabCount;
     p.Rect(0, ty, w, ty + 1, KUiLine);
-    for (TInt i = 0; i < ETabCount; i++)
-        DrawTab(p, i, w * i / ETabCount, w * (i + 1) / ETabCount, ty);
+    for (TInt i = 0; i < n; i++)
+        DrawTab(p, i, w * i / n, w * (i + 1) / n, ty);
     }
 
 // one bottom tab: the chosen tab gets an amber icon on a soft amber pill
 void CUiView::DrawTab(TUiPainter& p, TInt i, TInt x1, TInt x2, TInt ty)
     {
-    _LIT(KHome, "Home"); _LIT(KExplore, "Explore"); _LIT(KLibrary, "Library");
-    const TDesC& label = i == 0 ? KHome() : (i == 1 ? KExplore() : KLibrary());
-    TInt icon = i == 0 ? EIcHomeO : (i == 1 ? EIcExploreO : EIcLibraryO);
+    _LIT(KHome, "Home"); _LIT(KExplore, "Explore"); _LIT(KLibrary, "Library"); _LIT(KAlbums, "Albums");
+    const TDesC& label = i < 0 ? KAlbums() : (i == 0 ? KHome() : (i == 1 ? KExplore() : KLibrary()));
+    TInt icon = i < 0 ? EIcNote : (i == 0 ? EIcHomeO : (i == 1 ? EIcExploreO : EIcLibraryO));
     TBool on = iTab == i && iStack.Count() == 0;
     TInt cx = (x1 + x2) / 2, cy = ty + U(20);
     if (on) p.RRect(cx - U(28), cy - U(14), cx + U(28), cy + U(14), U(14), KUiAccTint);
@@ -1180,8 +1300,9 @@ void CUiView::RenderBottomLand(TUiPainter& p)
     TInt tw = TabsW();
     p.Rect(0, 0, w, bh, KUiBar);
     p.Rect(0, 0, w, 1, KUiLine);
-    for (TInt i = 0; i < ETabCount; i++)
-        DrawTab(p, i, tw * i / ETabCount, tw * (i + 1) / ETabCount, 0);
+    TInt n = ETabCount;
+    for (TInt i = 0; i < n; i++)
+        DrawTab(p, i, tw * i / n, tw * (i + 1) / n, 0);
     const CUiItem* it = iModel.Current();
     if (!it) return;
     DrawMini(p, it, tw, U(1), w, bh);
@@ -1235,10 +1356,9 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
         TInt tw = TabsW();
         if (x < tw)
             {
-            TInt i = x * ETabCount / tw;
-            if (i >= ETabCount) i = ETabCount - 1;
+            TInt n = ETabCount, i = Min(n - 1, x * n / tw);
             a.iType = EActTab; a.iArg = i;
-            a.iBox = TRect(tw * i / ETabCount, tabs, tw * (i + 1) / ETabCount, H());
+            a.iBox = TRect(tw * i / n, tabs, tw * (i + 1) / n, H());
             return ETrue;
             }
         TInt bx = w - U(76);
@@ -1249,10 +1369,9 @@ TBool CUiView::ChromeHit(const TPoint& aPt, TUiAction& a)
         }
     if (y >= tabs && !NoTabs())
         {
-        TInt i = x * ETabCount / w;
-        if (i >= ETabCount) i = ETabCount - 1;
+        TInt n = ETabCount, i = Min(n - 1, x * n / w);
         a.iType = EActTab; a.iArg = i;
-        a.iBox = TRect(w * i / ETabCount, tabs, w * (i + 1) / ETabCount, H());
+        a.iBox = TRect(w * i / n, tabs, w * (i + 1) / n, H());
         return ETrue;
         }
     if (HasMini() && y >= tabs - U(52))
@@ -1278,6 +1397,7 @@ void CUiView::KickIdle()
 void CUiView::Redraw()
     {
     iDirty = ETrue;
+    if (GpuOn()) return;
     if (iIdle && iIdle->IsActive()) iIdle->Cancel();
     if (iTimer && !iTimer->Running()) iTimer->Start();
     }
@@ -1360,6 +1480,7 @@ void CUiView::Render()
 void CUiView::Frame()
     {
     if (iDeadRoot) { delete iDeadRoot; iDeadRoot = NULL; }
+    if (GpuOn()) { iTimer->Stop(); return; }
     HB_STAGE("frame");
     TInt64 now = UiNowUs();
     CUiScreen* s = Active();
@@ -1493,6 +1614,7 @@ void CUiView::Relayout()
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->SizeChanged();
     if (iPlayer) iPlayer->SizeChanged();
     if (iEq) iEq->SizeChanged();
+    if (GpuOn()) iGpu->RestartSoon();       // not from here: a tap on one of its pages may have brought us
     iFingerDown = EFalse;
     iChromeTouch = EFalse;
     iChromeAct.iType = EActNone;
@@ -1511,6 +1633,7 @@ void CUiView::Relayout()
 void CUiView::HandleResourceChange(TInt aType)
     {
     CCoeControl::HandleResourceChange(aType);
+    if (iGpu && iGpu->Turned()) return;
     if (aType == KEikDynamicLayoutVariantSwitch) SetRect(iAvkonAppUi->ClientRect());
     }
 
@@ -1586,6 +1709,23 @@ TKeyResponse CUiView::OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType)
 void CUiView::ModelChanged(TInt aWhat, TInt aFeed)
     {
     HB_STAGE("model changed");
+    if (iGpu)
+        {
+        if (aWhat & EChgLibrary) iGpu->LibraryChanged();
+        if (iGpu->Ui()) iGpu->Ui()->ModelChanged(aWhat, aFeed);
+        if (GpuOn() && (aWhat & EChgLibrary))
+            {
+            iModel.VideoTotals(iVidN, iVidMb);
+            // the lists of the phone's music only when it changed, the playlists at every change
+            CLocalScan* ls = iModel.LocalMusic();
+            TInt gen = ls && !ls->Scanning() ? ls->Gen() : iPivotGen;
+            for (TInt i = 0; i < EPvYouTube; i++) if (i == EPvPlaylists || gen != iPivotGen) iPivotOld[i] = ETrue;
+            if (gen != iPivotGen) { iPivotGen = gen; iHiresN = iModel.HiResSongs(); }
+            iGpu->Ui()->PivotsChanged();
+            }
+        if ((aWhat & EChgFeed) && aFeed == EFeedHome) iGpu->HomeChanged();
+        }
+    for (TInt i = 0; i < EPvYouTube; i++) if (iPivots[i]) iPivots[i]->ModelChanged(aWhat, aFeed);
     for (TInt i = 0; i < ETabCount; i++) iRoots[i]->ModelChanged(aWhat, aFeed);
     if (iOfflineHome) iOfflineHome->ModelChanged(aWhat, aFeed);
     for (TInt i = 0; i < iStack.Count(); i++) iStack[i]->ModelChanged(aWhat, aFeed);
@@ -1600,6 +1740,305 @@ void CUiView::ModelChanged(TInt aWhat, TInt aFeed)
         }
     else
         Redraw();
+    }
+
+// ------------------------------------------------------------------ the graphics-chip screens
+TBool CUiView::GpuOn() { return iGpu && iGpu->Ui(); }
+void CUiView::GpuRefresh() { if (GpuOn()) iGpu->Ui()->Refresh(); }
+
+CUiPage* CUiView::GpuTop()
+    {
+    if (iStack.Count()) return iStack[iStack.Count() - 1];
+    return iGpuLib ? PivotPage(iPivot) : NULL;
+    }
+
+void CUiView::StartGpu()
+    {
+    _LIT(KOff, "E:\\Data\\RetroYTMN\\nogpu.txt");      // debug: the processor-drawn screens only
+    TEntry e;
+    if (iFs.Entry(KOff, e) == KErrNone) { UiLog(_L("gpu: off (nogpu.txt)")); return; }
+    TRAPD(err, iGpu = CGpuHost::NewL(*this, iModel, iFs);
+               iGpu->LibraryChanged();
+               iGpu->StartL(TRect(PositionRelativeToScreen(), Size())));
+    UiLog(_L("gpu: start %d"), err);
+    if (err != KErrNone) { delete iGpu; iGpu = NULL; return; }
+    for (TInt i = 0; i < EPvYouTube; i++) iPivotOld[i] = ETrue;
+    CLocalScan* ls = iModel.LocalMusic();
+    if (ls && !ls->Scanning()) iPivotGen = ls->Gen();
+    iHiresN = iModel.HiResSongs();
+    TopPage()->Deactivated();
+    iStack.ResetAndDestroy();
+    iPlayerOpen = EFalse;
+    CloseEqQuiet();
+    iGpu->HomeChanged();
+    iModel.VideoTotals(iVidN, iVidMb);
+    ShowFlow();
+    }
+
+void CUiView::GpuRestart(TBool aAgain)
+    {
+    if (iSheetOpen) SheetClose(-1);
+    if (iTextWait.IsStarted()) GpuTextDone(EFalse, KNullDesC);
+    iGpu->Stop();
+    iLeaving.ResetAndDestroy();
+    if (aAgain)
+        {
+        TRAPD(err, iGpu->StartL(TRect(PositionRelativeToScreen(), Size())));
+        UiLog(_L("gpu: built again %d"), err);
+        }
+    if (GpuOn()) { ShowFlow(); GpuLayers(); }
+    else
+        {
+        // without the chip: the page stack stays, drawn by the processor
+        iGpuLib = iGpuTiles = EFalse;
+        GpuUpright(EFalse);
+        TopPage()->Activated();
+        ChromeChanged();
+        }
+    }
+
+void CUiView::GpuLayers()
+    {
+    if (iGpuTiles) iGpu->Ui()->ShowTiles(EFalse);
+    if (iGpuLib) iGpu->Ui()->ShowLibrary(iPivot, EFalse);
+    for (TInt i = 0; i < iStack.Count(); i++) iGpu->Ui()->Push(iStack[i], EFalse);
+    }
+
+void CUiView::ShowFlow()
+    {
+    GpuUpright(ETrue);
+    if (GpuOn()) iGpu->Ui()->ShowFlow();
+    }
+
+// automatic rotation: the slow system one is off while these screens show, which turn by themselves
+void CUiView::GpuUpright(TBool aOn)
+    {
+    if (iModel.Setting(ESetRotation) == 0) YtmApplyRotation(aOn ? 1 : 0);
+    }
+
+void CUiView::SetForeground(TBool aOn)
+    {
+    if (GpuOn()) iGpu->Ui()->SetForeground(aOn);
+    else if (aOn) DrawNow();
+    }
+
+void CUiView::HostCoverReady(const TDesC8& aId)
+    {
+    if (GpuOn()) iGpu->Ui()->CoverReady(aId);
+    }
+
+void CUiView::HostEq() { OpenEq(EEqFull); }
+void CUiView::HostPointer(const TPointerEvent& aEvent) { if (GpuOn()) iGpu->Ui()->Pointer(aEvent); }
+
+// ---- the library
+// the library is this phone's, online too
+TInt CUiView::Pivots() { return EPvYouTube; }
+
+CUiPage* CUiView::PivotPage(TInt aI)
+    {
+    if (aI == EPvYouTube) return iOfflineHome ? iOfflineHome : iRoots[ETabHome];
+    return aI >= 0 && aI < EPvYouTube ? iPivots[aI] : NULL;
+    }
+
+// the hi-res header's buttons: which list it shows
+TInt CUiView::HiresPivot() const
+    {
+    static const TInt KKinds[] = { EPvSongs, EPvAlbums, EPvArtists, EPvLangs };
+    return KKinds[iHiresKind];
+    }
+
+void CUiView::SetHiresKind(TInt aKind)
+    {
+    if (aKind < 0 || aKind > 3 || aKind == iHiresKind) return;
+    iHiresKind = aKind;
+    TRAPD(err, FillPivotL(EPvHires));
+    if (err != KErrNone) UiLog(_L("library: hi-res list %d failed %d"), aKind, err);
+    GpuRefresh();
+    }
+
+void CUiView::OpenLibrary()
+    {
+    if (iGpuLib || iStack.Count()) return;
+    if (iPivot >= Pivots()) iPivot = EPvSongs;
+    if (iPivot < EPvYouTube && iPivotOld[iPivot]) { TRAP_IGNORE(FillPivotL(iPivot)); }
+    iGpuLib = ETrue;
+    PivotOn(iPivot);
+    iGpu->Ui()->ShowLibrary(iPivot, ETrue);
+    }
+
+// all of the library on one page, over the flow
+void CUiView::OpenTiles(TBool aSlide)
+    {
+    if (!GpuOn() || iGpuTiles || iGpuLib || iStack.Count()) return;
+    iGpuTiles = ETrue;
+    iGpu->Ui()->ShowTiles(aSlide);
+    }
+
+static const TInt KTilePivot[] = { EPvSongs, -1, EPvAlbums, EPvArtists, EPvPlaylists, EPvHires, -1, EPvFolders, EPvLangs };
+
+void CUiView::GpuTile(TInt aI, TDes& aName, TDes& aSub)
+    {
+    aName.Zero();
+    aSub.Zero();
+    switch (aI)
+        {
+    case EGtSongs: aName.Copy(_L("Songs")); break;
+    case EGtVideos:
+        aName.Copy(_L("Videos"));
+        if (iVidN) aSub.Format(_L("%d, %d MB"), iVidN, iVidMb); else aSub.Copy(_L("none yet"));
+        return;
+    case EGtAlbums: aName.Copy(_L("Albums")); break;
+    case EGtArtists: aName.Copy(_L("Artists")); break;
+    case EGtPlaylists: aName.Copy(_L("Playlists")); break;
+    case EGtHires:
+        aName.Copy(_L("Hi-Res"));
+        aSub.Format(iHiresN == 1 ? _L("%d song") : _L("%d songs"), iHiresN);
+        return;
+    case EGtDownloads: aName.Copy(_L("Downloads")); return;
+    case EGtFolders: aName.Copy(_L("Folders")); break;
+    case EGtLangs: aName.Copy(_L("Languages")); break;
+    default: return;
+        }
+    CUiPage* p = iPivots[KTilePivot[aI]];           // made one by one while nothing moves
+    if (p) aSub.Num(p->OwnCount());
+    }
+
+void CUiView::OpenTile(TInt aI)
+    {
+    if (aI < 0 || aI >= EGtCount) return;
+    if (KTilePivot[aI] >= 0)
+        {
+        if (iGpuLib) return;
+        iPivot = KTilePivot[aI];
+        OpenLibrary();
+        return;
+        }
+    iModel.UiAction(EActLib, aI == EGtVideos ? ELibVideos : ELibDownloads, NULL);
+    }
+
+void CUiView::PivotOn(TInt aI)
+    {
+    iPivot = aI;
+    if (PivotPage(aI)) PivotPage(aI)->Activated();
+    }
+
+void CUiView::FillPivotL(TInt aI)
+    {
+    TUiPerf perf("library list", aI);
+    RPointerArray<CUiItem> items;
+    CleanupStack::PushL(TCleanupItem(DestroyItems, &items));
+    TBuf<160> empty;
+    iModel.LibraryItemsL(aI == EPvHires ? HiresPivot() : aI, aI == EPvHires, items, empty);
+    if (!iPivots[aI])
+        {
+        iPivots[aI] = CUiPage::NewL(*this, EPageList);
+        iPivots[aI]->SetKey(KListKeyPivot + aI);
+        }
+    CUiPage* p = iPivots[aI];
+    p->SetEmptyL(empty);
+    p->ResetItems();
+    while (items.Count())
+        {
+        p->AdoptItemL(items[0]);
+        items.Remove(0);
+        }
+    CleanupStack::PopAndDestroy();          // items (empty now)
+    iPivotOld[aI] = EFalse;
+    p->Rebuild();
+    }
+
+// one waiting list at a time, the one on the screen first
+TBool CUiView::GpuIdle()
+    {
+    for (TInt k = 0; k < EPvYouTube; k++)
+        {
+        TInt i = (iPivot + k) % EPvYouTube;
+        if (!iPivotOld[i]) continue;
+        TRAPD(err, FillPivotL(i));
+        if (err != KErrNone) { UiLog(_L("library: list %d failed %d"), i, err); iPivotOld[i] = EFalse; }
+        return ETrue;
+        }
+    return EFalse;
+    }
+
+void CUiView::GpuGone(MGpuPage* aPage)
+    {
+    for (TInt i = 0; i < iLeaving.Count(); i++)
+        if (static_cast<MGpuPage*>(iLeaving[i]) == aPage)
+            {
+            delete iLeaving[i];
+            iLeaving.Remove(i);
+            return;
+            }
+    }
+
+TBool CUiView::HostSelect(const CUiItem* aItem, TBool aDo)
+    {
+    CUiPage* p = GpuOn() && !iGpu->Ui()->PlayerOpen() ? GpuTop() : NULL;
+    return p && aItem && p->SelectItem(aItem, aDo);
+    }
+
+// a song's artist: on the phone its songs, else a search for artists
+void CUiView::OpenArtist(const CUiItem* aItem)
+    {
+    if (!aItem || !aItem->iArtist->Length()) return;
+    HBufC* name = aItem->iArtist->Alloc();              // aItem may go when a page opens
+    if (!name) return;
+    TBool local = aItem->iId->Left(4) == _L8("loc:");
+    TRAPD(err,
+        if (local)
+            {
+            HBufC8* id = HBufC8::NewLC(name->Length() * 3 + 6);
+            id->Des().Copy(_L8("lx:a:"));
+            HBufC8* u = CnvUtfConverter::ConvertFromUnicodeToUtf8L(*name);
+            id->Des().Append(*u);
+            delete u;
+            id->Des().Append('\0');
+            CUiItem* it = CUiItem::NewL(EKindArtist, (const char*)id->Ptr(), NULL, NULL, NULL, NULL, NULL, 0);
+            CleanupStack::PushL(it);
+            delete it->iTitle;
+            it->iTitle = NULL;
+            it->iTitle = name->AllocL();
+            iModel.UiAction(EActOpen, 0, it);
+            CleanupStack::PopAndDestroy(2);     // it, id
+            }
+        else if (iModel.Setting(ESetOfflineMode)) HostToast(_L("Offline mode is on"));
+        else
+            {
+            CUiPage* p = CUiPage::NewL(*this, EPageSearch);
+            CleanupStack::PushL(p);
+            TUiAction a;
+            a.iType = EActFilter;
+            a.iArg = 3;                         // artists
+            p->HandleAction(a);
+            p->SetQueryL(*name);
+            CleanupStack::Pop(p);
+            PushL(p);
+            });
+    if (err != KErrNone) UiLog(_L("artist failed %d"), err);
+    delete name;
+    }
+
+void CUiView::GpuDo(TInt aWhat, TInt aArg, const CUiItem* aItem)
+    {
+    TUiAction a;
+    switch (aWhat)
+        {
+    case EGpuLibrary: OpenTiles(ETrue); break;
+    case EGpuTile: OpenTile(aArg); break;
+    case EGpuHires: if (!iGpuLib) iPivot = EPvHires; OpenLibrary(); break;
+    case EGpuSearch:
+        a.iType = EActSearch;
+        DoAction(a);
+        break;
+    case EGpuAv: iModel.UiAction(EActAvMode, aArg, NULL); break;
+    case EGpuOpen: a.iType = EActOpen; a.iItem = aItem; DoAction(a); break;
+    case EGpuBack: Back(); break;
+    case EGpuMode: iModel.UiAction(EActOffline, 0, NULL); break;
+    case EGpuAppMenu: iModel.UiAction(EActAppMenu, 0, NULL); break;
+    case EGpuArtist: OpenArtist(aItem); break;
+    default: break;
+        }
     }
 
 void CUiView::ThumbReady(const TDesC8& aUrl)

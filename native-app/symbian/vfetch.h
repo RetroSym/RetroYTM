@@ -5,7 +5,7 @@
 //      <dir>tmp\<id>.v / .a); a failed piece is retried twice, a refused first piece moves to
 //      the next client.
 //   3. joins them with core/mp4 (Mp4Muxer::Step from a CIdle, 256 KB a step) into
-//      <dir><id>_<height>p.mp4, then deletes the two pieces files.
+//      the name SaveAs gave (a watch: <dir><id>_<height>p.mp4), then deletes the two pieces files.
 // Downloads keep the file in F:\YT\ (E:\YT\ when there is no F: drive).
 // Watching STREAMS (0.2.0): both streams download side by side, and every few seconds of
 // what has arrived is joined into a small MP4 "window" that starts at a keyframe
@@ -39,6 +39,13 @@ public:
                              TInt /*aTotalMs*/, TBool /*aLast*/) {}
 };
 
+// the downloads have the video's name, so the list of them says which file is which video
+class MKeptVideos
+{
+public:
+    virtual TBool KeptVideo(const TDesC8& aVideoId, TInt& aHeight, TDes& aPath) = 0;    // EFalse: not saved
+};
+
 class CRtFileSource;
 class CRtFileSink;
 
@@ -51,6 +58,15 @@ public:
     // Returns KErrNone or an error (KErrInUse while another job runs).
     // A watch (!aKeep) streams from aStartMs: FetchWindow calls, no FetchDone unless it fails.
     TInt Start(const TDesC8& aVideoId, TInt aMaxHeight, TBool aKeep, TInt aStartMs = 0);
+    // Only asks what there is: FetchDone, then Qualities() and SizeAt(). Touches no file.
+    TInt Probe(const TDesC8& aVideoId);
+    // bytes of picture and sound together at a height of Qualities() (0 unknown)
+    TInt SizeAt(TInt aHeight) const;
+    // a watch: only a file of the height asked for will do (the quality was chosen by hand)
+    void SetExact(TBool aOn) { iExact = aOn; }
+    void SetSaved(MKeptVideos* aKept) { iKept = aKept; }     // where a watch looks for a download first
+    void SaveAs(const TDesC& aPath) { iSaveAs = aPath; }     // the file the next download becomes
+    TInt Permille() const { return iLastPermille < 0 ? 0 : iLastPermille; }
     TBool Streaming() const { return iState == EStream; }
     void NextWindow();                  // the player reached the end of the window it had
     void SeekStream(TInt aMs);          // play from aMs (a position in the whole video)
@@ -65,7 +81,7 @@ public:
     // watched copy in the cache at <= aMaxHeight (highest first)
     TBool FindLocal(const TDesC8& aVideoId, TInt aMaxHeight, TDes& aPath);
     static void YtDir(RFs& aFs, TDes& aDir);       // "F:\YT\" or "E:\YT\"
-    enum { KCacheKeep = 6, KChunk = 0x100000, KMuxStep = 0x40000, KFirstChunk = 0x40000,
+    enum { KCacheKeep = 6, KChunk = 0x100000, KKeepChunk = 0x80000, KMuxStep = 0x40000, KFirstChunk = 0x40000,
            KFirstWindowMs = 6000, KWindowMs = 5000, KAheadMs = 300000 };
 private:
     enum TState { EIdle = 0, ESession, EPlayer, EVideo, EAudio, EJoin, EStream };
@@ -84,6 +100,7 @@ private:
     void PlayerReply(TInt aErr, TInt aHttp, const TDesC8& aBody);
     void NextClient(const char* aWhy);
     void SendChunk();
+    TBool Readdress();
     void ChunkReply(TInt aErr, TInt aHttp);
     void StartJoinL();
     static TInt JoinCb(TAny* aSelf);
@@ -109,6 +126,8 @@ private:
     void CloseJoin();
     void TrimCache();
     void PiecePath(TBool aVideo, TDes& aPath);
+    void JoinPath(TDes& aPath);
+    void DeletePieces();
     void FinalPath(TInt aHeight, TDes& aPath);
     TInt FileSize(const TDesC& aPath);
 
@@ -119,7 +138,7 @@ private:
     TState iState;
     TBuf8<16> iVid;
     TInt iMaxHeight;
-    TBool iKeep;
+    TBool iKeep, iProbe, iExact;
     TInt iClient;               // index in DefaultClients()
     TInt iTag;                  // net tag of the request in flight (0 none)
     TInt iNextTag;
@@ -129,10 +148,14 @@ private:
     TInt iPos;                  // bytes of the current stream on the card
     TInt iLen;                  // its length
     TInt iRetries;
+    // an address that stopped working halfway: a new one, then on from the same byte
+    TState iBack;               // EVideo / EAudio / EStream while the new address is asked for, else EIdle
+    TInt iBackItag, iBackLen, iBackAt, iBackN;
     TBool iFirstPiece;
-    RArray<TInt> iQualities;
+    RArray<TInt> iQualities, iSizes;
     TFileName iDir;             // "F:\YT\" or the cache folder under it
-    TFileName iOut;
+    TFileName iOut, iSaveAs;
+    MKeptVideos* iKept;
     // join
     CIdle* iIdle;
     CRtFileSource* iVs;

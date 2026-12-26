@@ -1,0 +1,31 @@
+// GPU cover flow test app (not part of RetroYTM). UID 0xE7A3D518, registered in UIDS.md.
+// Needs Belle (libGLESv2); build.sh puts the Belle headers in ..\gl.
+TARGET          flowtest.exe
+TARGETTYPE      exe
+UID             0x100039CE 0xE7A3D518
+SECUREID        0xE7A3D518
+VENDORID        0
+CAPABILITY      ReadUserData ReadDeviceData
+EPOCSTACKSIZE   0x10000
+EPOCHEAPSIZE    0x40000 0x1000000
+
+SOURCEPATH      ..\src
+SOURCE          flow.cpp gl2d.cpp
+
+SOURCEPATH      ..\data
+START RESOURCE  flowtest.rss
+HEADER
+TARGETPATH      \resource\apps
+END
+START RESOURCE  flowtest_reg.rss
+TARGETPATH      \private\10003a3f\import\apps
+END
+
+USERINCLUDE     ..\src
+SYSTEMINCLUDE   ..\gl
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\stdapis
+
+LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib avkon.lib ws32.lib
+LIBRARY         fbscli.lib bitgdi.lib gdi.lib efsrv.lib imageconversion.lib charconv.lib hal.lib
+LIBRARY         libegl.lib libglesv2.lib sensrvclient.lib sensrvutil.lib

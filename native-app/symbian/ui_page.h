@@ -6,6 +6,7 @@
 #ifndef UI_PAGE_H
 #define UI_PAGE_H
 #include "ui_engine.h"
+#include "gpu_if.h"
 
 class CUiView;
 
@@ -18,12 +19,13 @@ enum TUiPageType
 enum TUiLibKey
     {
     ELibLiked = 1, ELibHistory, ELibLocal, ELibDownloads, ELibCached, ELibMyPlaylists, ELibNewPlaylist,
-    ELibSettings, ELibBench, ELibHires
+    ELibSettings, ELibBench, ELibHires, ELibExplore, ELibVideos
     };
 const TInt KSetBench = 100;
 const TInt KSetExit = 101;
 const TInt KSetMinimize = 102;
 const TInt KListKeyLiked = 1;      // list page key of the phone's Liked songs (real_model EKeyLiked)
+const TInt KListKeyHistory = 2;
 const TInt KListKeyLocal = 3;      // real_model EKeyLocal / EKeyDownloads / EKeyCached / local sublists
 const TInt KListKeyDownloads = 4;
 const TInt KListKeyCached = 5;
@@ -32,6 +34,8 @@ const TInt KListKeyLocalSel = 11;
 const TInt KListKeyHires = 12;
 const TInt KListKeyHiresHub = 13;
 const TInt KListKeyLocalFind = 14;   // search results on the phone (real_model EKeyLocalFind)
+const TInt KListKeyVideos = 20;      // the downloaded videos
+const TInt KListKeyPivot = 100;      // + TUiPivot: a list under one of the library's big headers
 const TInt KBulkAll = 100;         // EActBulk arg: download the whole list
 
 // track list sort chips
@@ -62,7 +66,8 @@ public:
     CUiStrip* iStrip;                       // rows, chips (owned by the page)
     };
 
-class CUiPage : public CUiScreen, public MUiContent, public MUiStripContent
+class CUiPage : public CUiScreen, public MUiContent, public MUiStripContent,
+                public MGpuPage
     {
 public:
     static CUiPage* NewL(CUiView& aView, TInt aType, const CUiItem* aItem = NULL, const TDesC* aTitle = NULL);
@@ -78,6 +83,7 @@ public:
     void SetEmptyL(const TDesC& aText);      // list pages: text when there are no items
     void SetSubL(const TDesC& aSub);
     void SetQueryL(const TDesC& aQuery);
+    void SetTypedL(const TDesC& aText);      // while it is typed: what this phone has
     const TDesC& Query() const { return iQuery ? *iQuery : KNullDesC(); }
     TInt Filter() const { return iFilter; }
     void Rebuild();
@@ -85,9 +91,20 @@ public:
     TBool HandleAction(const TUiAction& aAct);
     // multi-select on track lists (the view draws the top bar from these)
     TBool Selecting() const { return iSelect; }
+    TInt OwnCount() const { return iOwn.Count(); }
     TInt SelCount() const { return iSelN; }
     TBool AllSelected() const { return iSelect && iSelN > 0 && iSelN >= iSorted.Count(); }
     TBool LeaveSelect();                     // ETrue when it was in select mode
+
+    TBool SelectItem(const CUiItem* aItem, TBool aDo);   // select mode with this song chosen (aDo EFalse: could it?)
+    // MGpuPage
+    TInt GpuGen() { return iGpuGen; }
+    TInt GpuRows() { return iGpuMap.Count(); }
+    void GpuRow(TInt aRow, TGpuRow& aOut);
+    void GpuHead(TGpuHead& aOut);
+    TInt GpuChips(TInt& aOn);
+    const TDesC& GpuChip(TInt aI);
+    void GpuAct(TInt aAct, TInt aRow, TInt aSub);
 
     // CUiScreen
     void Draw(TUiPainter& aP, const TRect& aArea);
@@ -155,6 +172,11 @@ private:
     TInt ViewH() const;
     void UpdateMax();
 
+    void GpuBuilt();
+    void GpuLine();
+    void GpuSortL();
+    TInt SortKey() const;           // the setting that keeps this list's order
+
     TInt iType;
     TInt iKey;                      // model's key of a list page (0 none)
     HBufC* iEmpty;                  // list page: text when empty
@@ -162,6 +184,8 @@ private:
     CUiItem* iItem;                 // detail page subject (own copy)
     HBufC* iTitle;
     HBufC* iSub;
+    TBool iTyped;                    // iQuery was not looked up on YouTube Music (yet)
+    TInt iFound;                     // songs on this phone that match iQuery
     HBufC* iQuery;
     TInt iFilter;
     TInt iFeed;                     // model feed shown (-1 none)
@@ -210,5 +234,13 @@ private:
     TBool BarHit(const TPoint& aPt) const;
     void BarTo(TInt aY);
     TUiAction iPress;
+    // for the graphics-chip screens
+    TInt iGpuGen;
+    TInt iGpuFlags;                 // TGpuPageFlags
+    RArray<TInt> iGpuMap;           // row -> block
+    TBuf<100> iGpuLine;
+    TBuf<24> iGpuSel;
+    TPtrC iGpuArtist;               // points into this page's items
+    CUiFeedKeep* iKeep;             // under another page: this page's feed, taken out of the model
     };
 #endif

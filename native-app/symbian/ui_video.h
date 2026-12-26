@@ -63,6 +63,9 @@ public:
     virtual void VideoWindowEnded() = 0;
     virtual void VideoSeek(TInt aMs) = 0;       // a position in the whole video
     virtual void VideoPosition(TInt aMs) = 0;   // every half second while playing
+    // the bare picture (ShowBareL): something the screen under it shows has changed / a touch on it
+    virtual void VideoChanged() {}
+    virtual void VideoPointer(const TPointerEvent& /*aEvent*/) {}   // iPosition: on the whole screen
 };
 
 class CVideoScreen : public CCoeControl, public MVideoPlayerUtilityObserver, public MVolKeyObserver,
@@ -82,6 +85,16 @@ public:
     void SetMini(const TRect& aRect);
     void SetFullL();                            // from the bar to the whole screen
     TBool Mini() const { return iMini; }
+    // only the picture, placed with SetMini over a screen that draws title, buttons and slider itself
+    // (the graphics-chip player). aTurn: SetTurn, the picture lies sideways for a turned phone
+    void ShowBareL(const TDesC& aTitle, const TDesC& aSub);
+    TBool Bare() const { return iBare; }
+    void SetTurn(TInt aTurn);               // 0 upright, 1 left side up, 2 right side up
+    const TDesC& Message() const { return iMsg; }
+    void Seek(TInt aMs) { SeekTo(aMs); Changed(); }
+    void Toggle() { TogglePlay(); }
+    TInt LengthMs() const { return TotalMs(); }
+    void SetVolumePm(TInt aPm);
     void Hide();                                // closes the player, back to portrait
     TBool Shown() const { return iShown; }
     void SetProgress(const TDesC& aText, TInt aPermille);    // aPermille < 0: no bar
@@ -96,7 +109,8 @@ public:
     void CloseVideo();
     TInt PositionMs() const { return iBaseMs + iPosMs; }     // in the whole video
     TBool HasVideo() const { return iState >= EReady; }
-    TBool Playing() const { return iState == EPlaying; }
+    TBool Playing() const { return iState == EPlaying && !iHold; }
+    TBool Held() const { return iHold && iState < EReady; }     // paused while it loads
     void Pause();
     void Resume();
     void SetVolumeStep(TInt aStep);            // 0..10
@@ -123,6 +137,7 @@ private:
     void MvpuoPlayComplete(TInt aError);
     void MvpuoEvent(const TMMFEvent& aEvent);
 
+    void Changed() { if (iBare) iObs.VideoChanged(); DrawDeferred(); }
     void Layout();
     void PlaceVideo();                          // display window + scale for the current layout
     void ShowBars(TBool aOn);
@@ -135,6 +150,7 @@ private:
     void VolumeAt(TInt aX);
     void DrawVolume(CWindowGc& aGc) const;      // full screen (portrait: PaintCtl)
     void TogglePlay();
+    TBool WillPlay() const { return !iHold && (iState == EPlaying || iState < EReady); }
     void Fail(TInt aErr, const TDesC& aText);
     static TInt TickCb(TAny* aSelf);
     void Tick();
@@ -154,8 +170,13 @@ private:
     CVideoPlayerUtility* iVp;
     CPeriodic* iTick;                           // 500 ms: position, bar hiding
     TState iState;
+    TBool iHold;                                // pause was pressed before a part shows: it stops at its first picture
+    CPeriodic* iFirst;                          // one shot after a part starts: its first picture is there
+    static TInt FirstCb(TAny* aSelf);
     TBool iShown;
     TBool iMini;                                // the video bar
+    TBool iBare;
+    TInt iTurn;
     TBool iLandscape;
     TBool iBars;                                // the controls show (portrait: always, under the
                                                 // picture; full screen: after a tap, a few seconds)

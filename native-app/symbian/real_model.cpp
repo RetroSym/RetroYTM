@@ -42,6 +42,9 @@ enum TSetKey
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
 _LIT(KTechSep, " \x2022 ");
 
+// a video in the lists: "vd:" and its song's id
+static TBool IsVd(const TDesC8& aId) { return aId.Left(3) == _L8("vd:"); }
+
 // "44.1 kHz" / "96 kHz"
 static void KHzText(TInt aRate, TDes& aOut)
     {
@@ -160,10 +163,14 @@ void CRealModel::ConstructL()
     if (iSvc->HasLocal()) iSvc->Local().SetObserver(this);
     LogLine("boot: model player");
     iPlayer = CPlayer::NewL(*this, iFs, iSvc->DataDir(), &iSvc->Streams(), &iSvc->Segments());
+    iPlayer->SetOffline(iSvc->Settings().iOfflineMode);
     LogLine("boot: model callbacks");
     iDefer = new (ELeave) CAsyncCallBack(TCallBack(DeferCb, this), CActive::EPriorityStandard);
     iSoon = new (ELeave) CAsyncCallBack(TCallBack(SoonCb, this), CActive::EPriorityLow);
     iThumbCb = new (ELeave) CAsyncCallBack(TCallBack(ThumbCb, this), CActive::EPriorityLow);
+    iSheetCb = new (ELeave) CAsyncCallBack(TCallBack(SheetCb, this), CActive::EPriorityStandard);
+    iNextVidCb = new (ELeave) CAsyncCallBack(TCallBack(NextVideoCb, this), CActive::EPriorityStandard);
+    iVidDl = CVideoDl::NewL(iSvc->Hub(), iSvc->Session(), iFs, iSvc->DataDir(), *this);
     iEqHas = -1;
     for (TInt i = 0; i < yt::EqPresetCount(); i++)
         {
@@ -177,10 +184,15 @@ void CRealModel::ConstructL()
 
 CRealModel::~CRealModel()
     {
+    iHiresIds.Close();
     delete iVideoMode;          // before the player and the service it uses
     iVideoMode = NULL;
+    delete iVidDl;
+    delete iSheetCb;
+    delete iNextVidCb;
+    delete iDlItem;
     delete iLocalSel;
-    for (TInt i = 0; i < 7; i++) iLocG[i].Close();
+    for (TInt i = 0; i < 10; i++) iLocG[i].Close();
     if (iPlayer && iSvc) SaveResume();
     if (iPlayer) iPlayer->Stop();
     delete iPlayer;
@@ -240,6 +252,7 @@ void CRealModel::StartL()
         }
     iStarted = ETrue;
     RestoreResume();
+    iVidDl->SetOffline(st.iOfflineMode);        // else goes on with what was waiting
     // start page: the phone's music when chosen, or when the last session had no network
     if (st.iOfflineMode && iHost)
         {
@@ -278,6 +291,7 @@ void CRealModel::WentOffline()
     if (iOfflineSwitched || !iHost) return;
     iOfflineSwitched = ETrue;
     LogLine("offline: showing On this phone");
+    if (iHost->HostGpu()) return;                   // the flow shows the phone's music anyway
     // only over the start page: never pull the user away from where they went
     if (iHost->HostPageType() == EPageHome) TRAP_IGNORE(LibraryL(ELibLocal));
     }
@@ -376,6 +390,7 @@ CUiItem* CRealModel::LocalItemL(const CLocalSong& aS)
     CUiItem* it = CUiItem::NewL(EKindSong, iScrId.c_str(), iScrT.c_str(), iScrA.c_str(), iScrAl.c_str(), NULL,
                                 iScrId.c_str(), 0);
     CleanupStack::PushL(it);
+    it->iHires = aS.HiRes();
     if (UiRomanizeOn())
         {
         it->iRawTitle = tc::Ptr8(iScrT).AllocL();
@@ -425,6 +440,24 @@ void CRealModel::KeptSubL(CUiItem& aIt, const TQItem& aQ)
     aIt.iSub = h;
     }
 
+// "loc:" + 8 hex digits of a hi-res file? A sorted list of the numbers, made again after a scan
+TBool CRealModel::IsHiresId(const TDesC& aId)
+    {
+    if (aId.Left(4) != _L("loc:") || !iSvc->HasLocal()) return EFalse;
+    CLocalScan& ls = iSvc->Local();
+    TUint n = 0;
+    if (!ls.Scanning() && (!iHiresMade || ls.Gen() != iHiresGen))
+        {
+        iHiresMade = ETrue;
+        iHiresGen = ls.Gen();
+        iHiresIds.Reset();
+        for (TInt i = 0; i < ls.Count(); i++)
+            if (ls.At(i).HiRes() && TLex(ls.At(i).iId.Mid(4)).Val(n, EHex) == KErrNone) iHiresIds.Append(n);
+        iHiresIds.Sort();
+        }
+    return TLex(aId.Mid(4)).Val(n, EHex) == KErrNone && iHiresIds.FindInOrder(n) >= 0;
+    }
+
 CUiItem* CRealModel::ItemL(const TQItem& aQ)
     {
     yt::Str id, t, a, al;
@@ -435,6 +468,7 @@ CUiItem* CRealModel::ItemL(const TQItem& aQ)
     yt::Str th = tc::Str8(aQ.iThumb);
     CUiItem* it = CUiItem::NewL(aQ.iKind == EQVideo ? EKindVideo : EKindSong, id.c_str(), t.c_str(),
                                 a.c_str(), al.c_str(), NULL, th.c_str(), aQ.iDurSecs);
+    it->iHires = IsHiresId(aQ.iId);
     if (UiRomanizeOn())
         {
         CleanupStack::PushL(it);
@@ -522,6 +556,66 @@ TInt CRealModel::Feed(TInt aFeed, const RPointerArray<CUiShelf>*& aShelves)
     if (aFeed < 0 || aFeed >= EFeedCount) { aShelves = NULL; return ELoadNone; }
     aShelves = &iShelves[aFeed];
     return iState[aFeed];
+    }
+
+static HBufC8* Buf8(const yt::Str& aText) { return aText.empty() ? NULL : tc::Ptr8(aText).Alloc(); }
+
+CUiFeedKeep* CRealModel::KeepFeed(TInt aFeed)
+    {
+    if ((aFeed != EFeedDetail && aFeed != EFeedSearch) || iState[aFeed] != ELoadOk || !iShelves[aFeed].Count()) return NULL;
+    CUiFeedKeep* k = new CUiFeedKeep;
+    if (!k) return NULL;
+    for (TInt i = 0; i < iShelves[aFeed].Count(); i++)
+        if (k->iShelves.Append(iShelves[aFeed][i]) != KErrNone) { k->iShelves.Reset(); delete k; return NULL; }
+    iShelves[aFeed].Reset();
+    iState[aFeed] = ELoadNone;
+    TInt& more = aFeed == EFeedDetail ? iDetailMoreReq : iMoreReq;
+    if (more) { iSvc->Cancel(more); more = 0; }
+    if (aFeed == EFeedDetail)
+        {
+        k->iId = iDetailId;
+        iDetailId = NULL;
+        k->iCont = Buf8(iDetailCont);
+        k->iContNew = iDetailContNew;
+        iDetailCont = yt::Str();
+        }
+    else
+        {
+        k->iQuery = iQuery;
+        iQuery = NULL;
+        k->iFilter = iFilter;
+        k->iCont = Buf8(iSearchCont);
+        iSearchCont = yt::Str();
+        }
+    return k;
+    }
+
+void CRealModel::RestoreFeed(TInt aFeed, CUiFeedKeep* aKeep)
+    {
+    if (iReq[aFeed]) { iSvc->Cancel(iReq[aFeed]); iReq[aFeed] = 0; }
+    iShelves[aFeed].ResetAndDestroy();
+    for (TInt i = 0; i < aKeep->iShelves.Count(); i++) iShelves[aFeed].Append(aKeep->iShelves[i]);
+    aKeep->iShelves.Reset();
+    iState[aFeed] = ELoadOk;
+    yt::Str cont;
+    if (aKeep->iCont) cont = tc::Str8(*aKeep->iCont);
+    if (aFeed == EFeedDetail)
+        {
+        delete iDetailId;
+        iDetailId = aKeep->iId;
+        aKeep->iId = NULL;
+        iDetailCont = cont;
+        iDetailContNew = aKeep->iContNew;
+        }
+    else
+        {
+        delete iQuery;
+        iQuery = aKeep->iQuery;
+        aKeep->iQuery = NULL;
+        iFilter = aKeep->iFilter;
+        iSearchCont = cont;
+        }
+    delete aKeep;
     }
 
 const TDesC& CRealModel::FeedError(TInt aFeed)
@@ -875,6 +969,8 @@ void CRealModel::LibraryReady(TInt aReq, TLibraryKind aKind, const yt::Vec<yt::S
         if (!iDefer->IsActive()) iDefer->CallBack();            // the chooser is a modal dialog: not inside a net callback
         return;
         }
+    if (iLibQuiet && aKind == ELibPlaylists) { iLibQuiet = EFalse; Notify(EChgLibrary); return; }
+    iLibQuiet = EFalse;
     RPointerArray<CUiItem> items;
     CleanupStack::PushL(TCleanupItem(ResetItems, &items));
     for (size_t s = 0; s < aShelves.size(); s++)
@@ -944,8 +1040,8 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
             {
             if (offline)
                 {
-                if (iSvc->Settings().iOfflineMode) SetFeedError(f, _L("Offline mode is on. "), _L("Your music is in Library > On this phone."));
-                else SetFeedError(f, _L("Offline: no network. "), _L("Your music is in Library > On this phone."));
+                if (iSvc->Settings().iOfflineMode) SetFeedError(f, _L("Offline mode is on. "), _L("The music on this phone still plays."));
+                else SetFeedError(f, _L("No internet connection. "), _L("The music on this phone still plays."));
                 WentOffline();
                 }
             else SetFeedError(f, f == EFeedSearch ? _L("Search failed: ") : _L("Could not load: "), aMsg);
@@ -1000,8 +1096,17 @@ void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
     }
 
 // ------------------------------------------------------------------ player
+// the video plays inside the player: the player's buttons and slider are the video's then
+TBool CRealModel::VideoOn() { return iVideoMode && iVideoMode->Shown() && iVideoMode->Bare(); }
+TInt CRealModel::PositionMs() { return VideoOn() ? iVideoMode->PositionMs() : iPlayer->PositionMs(); }
+TInt CRealModel::DurationMs() { return VideoOn() ? iVideoMode->DurationMs() : iPlayer->DurationMs(); }
+TInt CRealModel::AvailableMs() { return VideoOn() ? iVideoMode->PositionMs() : iPlayer->AvailableMs(); }
+void CRealModel::VideoText(TDes& aOut) { aOut.Zero(); if (VideoOn()) iVideoMode->Text(aOut); }
+
 TInt CRealModel::PlayState()
     {
+    if (VideoOn()) return iVideoMode->HasVideo() ? (iVideoMode->Playing() ? EUiPlaying : EUiPaused)
+                                                   : (iVideoMode->Held() ? EUiPaused : EUiLoading);
     if (!iCurrent) return EUiStopped;
     switch (iPlayer->State())
         {
@@ -1202,10 +1307,13 @@ void CRealModel::PlayerVolumeChanged(TInt aStep)
     CSettings& st = iSvc->Settings();
     if (st.iVolumeStep != aStep) { st.iVolumeStep = aStep; st.Save(); }
     if (!iStarted) return;
-    TBuf<32> t;
-    t.Format(_L("Volume %d / 10"), aStep);
-    Toast(t);
-    Notify(EChgPlayer);
+    if (!VmBare())                      // the graphics-chip screens show a slider
+        {
+        TBuf<32> t;
+        t.Format(_L("Volume %d / 10"), aStep);
+        Toast(t);
+        }
+    Notify(EChgPlayer | EChgVolume);
     }
 
 void CRealModel::PlayerNeedMore(const TQItem& aLast)
@@ -1255,8 +1363,17 @@ TBool CRealModel::Liked(const CUiItem& aItem)
 // ------------------------------------------------------------------ play
 void CRealModel::PlayItemsL(const RPointerArray<CUiItem>& aItems, TInt aIndex, TBool aShuffle)
     {
+    if (!aShuffle && aIndex >= 0 && aIndex < aItems.Count() && IsVd(*aItems[aIndex]->iId))
+        {
+        TInt v = VideoOf(*aItems[aIndex]);
+        if (v >= 0 && iVidDl->State(v) == CVideoDl::ESaved) PlaySavedL(v);
+        else Toast(_L("This video is not on the phone yet"));
+        return;
+        }
     TInt page = iHost ? iHost->HostPageType() : EPageList;
-    TBool list = aItems.Count() > 1 && (page == EPageList || page == EPageDetail || aShuffle);
+    // the phone's own songs have no radio: the rest of their list follows wherever they were tapped
+    TBool local = aIndex >= 0 && aIndex < aItems.Count() && aItems[aIndex]->iId->Left(4) == _L8("loc:");
+    TBool list = aItems.Count() > 1 && (page == EPageList || page == EPageDetail || aShuffle || local);
     if (!list)
         {
         if (aIndex >= 0 && aIndex < aItems.Count() && aItems[aIndex]->IsTrack()) PlayRadioL(*aItems[aIndex]);
@@ -1267,7 +1384,7 @@ void CRealModel::PlayItemsL(const RPointerArray<CUiItem>& aItems, TInt aIndex, T
     TInt start = 0;
     for (TInt i = 0; i < aItems.Count(); i++)
         {
-        if (!aItems[i]->IsTrack()) continue;
+        if (!aItems[i]->IsTrack() || IsVd(*aItems[i]->iId)) continue;
         if (i == aIndex) start = q.Count();
         TQItem t;
         ToQ(*aItems[i], t);
@@ -1327,6 +1444,12 @@ void CRealModel::ToggleLike(const CUiItem& aItem)
     if (iSvc->SignedIn() && !q.iPath.Length())
         iSvc->Rate(*aItem.iId, on ? ERateLike : ERateNone);
     Notify(EChgPlayer | EChgLibrary);
+    // the open Liked list follows; later, as the caller still holds one of its rows
+    if (iHost && iHost->HostPageType() == EPageList && iHost->HostPageKey() == EKeyLiked)
+        {
+        iSoonKey = EKeyLiked;
+        if (!iSoon->IsActive()) iSoon->CallBack();
+        }
     }
 
 void CRealModel::Dislike(const CUiItem& aItem)
@@ -1343,6 +1466,16 @@ void CRealModel::Dislike(const CUiItem& aItem)
 void CRealModel::Command(TInt aCmd, const CUiItem* aItem, TInt aArg)
     {
     CSettings& st = iSvc->Settings();
+    if (VideoOn())
+        switch (aCmd)
+            {
+        case ECmdToggle: iVideoMode->Toggle(); return;
+        case ECmdNext: iVideoMode->Next(); return;
+        case ECmdPrev: iVideoMode->Seek(0); return;
+        case ECmdSeekMs: iVideoMode->Seek(aArg); return;
+        case ECmdVolumeFine: iVideoMode->SetVolume(aArg & 0xFFFF); break;       // and the player's own, below
+        default: break;
+            }
     switch (aCmd)
         {
     case ECmdToggle: if (iPlayer->Current()) iPlayer->Toggle(); break;
@@ -1374,6 +1507,10 @@ void CRealModel::Command(TInt aCmd, const CUiItem* aItem, TInt aArg)
         }
     case ECmdVolume: iPlayer->SetVolumeStep(aArg > 0 ? 1 : -1); break;
     case ECmdVolumeSet: iPlayer->SetVolume(aArg); break;
+    case ECmdVolumeFine:
+        iPlayer->SetVolumePm(aArg & 0xFFFF);
+        if ((aArg & 0x10000) && st.iVolumeStep != iPlayer->Volume()) { st.iVolumeStep = iPlayer->Volume(); st.Save(); }
+        break;
     case ECmdItemMenu:
         if (aItem)
             {
@@ -1399,8 +1536,10 @@ TInt CRealModel::Setting(TInt aKey)
         case ESetOmtpFix: return st.iOmtpFix;
         case ESetOfflineMode: return st.iOfflineMode;
         case ESetVolBar: return st.iVolBar;
+        case ESetRotation: return st.iRotation;
         case ESetSortLiked: return st.iSortLiked;
         case ESetSortOther: return st.iSortOther;
+        case ESetSortSongs: return st.iSortSongs;
         default: return 0;
         }
     }
@@ -1430,6 +1569,8 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
     case ESetOfflineMode:
         st.iOfflineMode = aValue != 0;
         iSvc->Hub().Net().SetOfflineMode(st.iOfflineMode);
+        iPlayer->SetOffline(st.iOfflineMode);
+        iVidDl->SetOffline(st.iOfflineMode);
         st.Save();
         ApplyOfflineRoot();
         if (!st.iOfflineMode) { iOfflineSwitched = ETrue; ReloadRoots(); }   // Home loads again
@@ -1440,7 +1581,10 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
         break;
     case ESetSortLiked:
     case ESetSortOther:
-        if (aKey == ESetSortLiked) st.iSortLiked = aValue; else st.iSortOther = aValue;
+    case ESetSortSongs:
+        if (aKey == ESetSortLiked) st.iSortLiked = aValue;
+        else if (aKey == ESetSortSongs) st.iSortSongs = aValue;
+        else st.iSortOther = aValue;
         st.Save();
         return;                          // nothing else shows it
     default:
@@ -1453,7 +1597,34 @@ void CRealModel::SetSetting(TInt aKey, TInt aValue)
 // ------------------------------------------------------------------ dialogs
 TInt CRealModel::Choose(const TDesC& aTitle, const MDesCArray& aOptions)
     {
+    iModal++;
+    TInt k = ChooseIt(aTitle, aOptions);
+    if (--iModal == 0 && iSheetDue) { iSheetDue = EFalse; iSheetCb->CallBack(); }
+    return k;
+    }
+
+TInt CRealModel::ChooseIt(const TDesC& aTitle, const MDesCArray& aOptions)
+    {
     // the app's own dark sheet first; the phone's list pop-up when it can't show one
+    // "Name\tvalue": the graphics-chip menu puts the value on the right, the others say "Name: value"
+    TBool tab = EFalse;
+    for (TInt i = 0; i < aOptions.MdcaCount(); i++) if (aOptions.MdcaPoint(i).Locate('\t') >= 0) tab = ETrue;
+    if (tab && !(iHost && iHost->HostGpu()))
+        {
+        CDesCArrayFlat* o = new CDesCArrayFlat(8);
+        if (!o) return -1;
+        TRAPD(e, for (TInt i = 0; i < aOptions.MdcaCount(); i++)
+                     {
+                     TBuf<128> t;
+                     t.Copy(aOptions.MdcaPoint(i).Left(126));
+                     TInt at = t.Locate('\t');
+                     if (at >= 0) t.Replace(at, 1, _L(": "));
+                     o->AppendL(t);
+                     });
+        TInt k = e == KErrNone ? ChooseIt(aTitle, *o) : -1;
+        delete o;
+        return k;
+        }
     if (iHost)
         {
         TInt k = iHost->HostChoose(aTitle, aOptions);
@@ -1475,6 +1646,13 @@ TInt CRealModel::Choose(const TDesC& aTitle, const MDesCArray& aOptions)
 
 TBool CRealModel::QueryText(const TDesC& aPrompt, TDes& aText)
     {
+    if (iHost)
+        {
+        iModal++;
+        TInt k = iHost->HostText(aPrompt, aText);
+        if (--iModal == 0 && iSheetDue) { iSheetDue = EFalse; iSheetCb->CallBack(); }
+        if (k != KErrNotSupported) return k;
+        }
     TInt ok = 0;
     TRAPD(err,
         CAknTextQueryDialog* dlg = CAknTextQueryDialog::NewL(aText);
@@ -1486,13 +1664,331 @@ TBool CRealModel::QueryText(const TDesC& aPrompt, TDes& aText)
     }
 
 // ------------------------------------------------------------------ menus
-void CRealModel::DlLabel(const CUiItem& aItem, TDes& aOut)
+static void MbText(TInt aBytes, TDes& aOut) { aOut.Num(Max(1, (aBytes + 0x80000) >> 20)); aOut.Append(_L(" MB")); }
+
+TInt CRealModel::VideoOf(const CUiItem& aItem)
     {
+    TPtrC8 id8(*aItem.iId);
+    if (IsVd(id8)) id8.Set(id8.Mid(3));
+    if (id8.Length() == 0 || id8.Length() > 24) return -1;
+    TBuf<24> id;
+    id.Copy(id8);
+    return iVidDl->Find(id);
+    }
+
+TBool CRealModel::VideoSaved(const CUiItem& aItem)
+    {
+    TInt v = VideoOf(aItem);
+    return v >= 0 && iVidDl->State(v) == CVideoDl::ESaved;
+    }
+
+void CRealModel::VideoSub(TInt aI, TDes& aOut)
+    {
+    aOut.Format(_L("%dp"), iVidDl->Height(aI));
+    TInt st = iVidDl->State(aI);
+    if (st == CVideoDl::EFailed) { aOut.Append(_L(", not downloaded")); return; }
+    if (st == CVideoDl::EWaiting) { aOut.Append(_L(", waiting")); return; }
+    if (iVidDl->Bytes(aI) <= 0) return;
+    TBuf<16> mb;
+    MbText(iVidDl->Bytes(aI), mb);
+    aOut.Append(_L(", "));
+    aOut.Append(mb);
+    }
+
+void CRealModel::DlRowsL(const CUiItem& aItem, RArray<TInt>& aWhat, CDesCArray& aRows)
+    {
+    if (yt::IsLocalId(tc::Str8(*aItem.iId)) || aItem.iId->Length() > 24) return;
     TBuf<24> id;
     tc::ToUtf16(*aItem.iId, id);
-    if (!iPlayer->IsDownload(id)) { aOut.Copy(_L("Download")); return; }
-    TDownloadState s = iPlayer->DownloadState(id);
-    aOut.Copy(s == EDlsQueued || s == EDlsLoading ? _L("Cancel download") : _L("Remove download"));
+    TBool song = iPlayer->IsDownload(id);
+    TInt v = VideoOf(aItem), vs = v >= 0 ? (TInt)iVidDl->State(v) : (TInt)CVideoDl::ENone;
+    TBool video = vs != CVideoDl::ENone && vs != CVideoDl::EFailed;
+    TBuf<64> t;
+    if (!iSvc->Settings().iOfflineMode && !(song && video))
+        {
+        t.Copy(_L("Download\t"));
+        t.Append(song ? _L("video") : (video ? _L("song") : _L("song or video")));
+        aWhat.AppendL(EDlAsk);
+        aRows.AppendL(t);
+        }
+    if (song)
+        {
+        TDownloadState s = iPlayer->DownloadState(id);
+        aWhat.AppendL(EDlSong);
+        aRows.AppendL(s == EDlsQueued || s == EDlsLoading ? _L("Cancel download") : _L("Remove download"));
+        }
+    if (v >= 0)
+        {
+        t.Copy(vs == CVideoDl::ELoading || vs == CVideoDl::EWaiting ? _L("Cancel video download\t") : _L("Remove video\t"));
+        TBuf<40> sub;
+        VideoSub(v, sub);
+        if (vs == CVideoDl::ELoading) sub.Format(_L("%d%%"), iVidDl->Permille(v) / 10);
+        t.Append(sub);
+        aWhat.AppendL(EDlVideo);
+        aRows.AppendL(t);
+        }
+    }
+
+// a row of DlRowsL was picked; EFalse: it is none of them
+TBool CRealModel::DlRowL(TInt aRow, const CUiItem& aItem)
+    {
+    TInt v = VideoOf(aItem);
+    if (aRow == EDlSong) ToggleDownload(aItem);
+    else if (aRow == EDlAsk)
+        {
+        if (v >= 0 && iVidDl->State(v) != CVideoDl::EFailed) ToggleDownload(aItem);     // only the song is missing
+        else AskDownloadL(aItem, EFalse);
+        }
+    else if (aRow == EDlVideo)
+        {
+        if (v < 0) return ETrue;
+        if (VideoOn() && iCurrent && VideoOf(*iCurrent) == v && iVidDl->State(v) == CVideoDl::ESaved)
+            { Toast(_L("This video plays now. Go back to the song first")); return ETrue; }
+        TBool saved = iVidDl->State(v) == CVideoDl::ESaved;
+        iVidDl->Remove(v);
+        Toast(saved ? _L("Video removed") : _L("Video download cancelled"));
+        RefreshDownloads();
+        }
+    else return EFalse;
+    return ETrue;
+    }
+
+// find out what the song's video can be had in; the sheet follows (DownloadSheetL)
+void CRealModel::AskDownloadL(const CUiItem& aItem, TBool aVideoOnly)
+    {
+    CUiItem* c = aItem.CloneL();
+    delete iDlItem;
+    iDlItem = c;
+    iDlVideoOnly = aVideoOnly;
+    TQItem q;
+    ToQ(aItem, q);
+    TInt e = iVidDl->Probe(q, iVideoMode ? iVideoMode->VideoIdOf(*aItem.iId) : TPtrC8());
+    if (e != KErrNone) { VdProbed(e, _L("No video for this song")); return; }
+    Toast(_L("Looking up the choices..."));
+    }
+
+void CRealModel::VdProbed(TInt aErr, const TDesC& aMsg)
+    {
+    LogF("download choices: %d, %d heights", aErr, iVidDl->Heights().Count());
+    iDlErr = aErr;
+    iDlMsg.Copy(aMsg.Left(iDlMsg.MaxLength()));
+    if (iModal) iSheetDue = ETrue;          // another menu is open: after it
+    else iSheetCb->CallBack();
+    }
+
+TInt CRealModel::SheetCb(TAny* aSelf)
+    {
+    CRealModel* m = static_cast<CRealModel*>(aSelf);
+    TRAPD(e, m->DownloadSheetL());
+    if (e != KErrNone) LogF("download sheet: %d", e);
+    return 0;
+    }
+
+void CRealModel::DownloadSheetL()
+    {
+    if (!iDlItem || iVidDl->Probing()) return;      // asked again meanwhile
+    TBuf<24> id;
+    tc::ToUtf16(*iDlItem->iId, id);
+    TBool song = !iDlVideoOnly && !iPlayer->IsDownload(id), gpu = iHost && iHost->HostGpu();
+    if (iDlErr != KErrNone && !song) { Toast(iDlMsg); return; }
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(8);
+    CleanupStack::PushL(o);
+    RArray<TInt> what;                              // a height, 0 the song, -1 a heading
+    CleanupClosePushL(what);
+    TBuf<120> t;
+    if (song)
+        {
+        if (gpu) { what.AppendL(-1); o->AppendL(_L("\nSong")); }
+        t.Copy(_L("Audio only"));
+        if (iDlItem->iDurSecs > 0)
+            {
+            TBuf<16> mb;
+            MbText(iDlItem->iDurSecs * (iSvc->Settings().iHighQuality ? 16200 : 6100), mb);     // 128 / 48 kbit/s
+            t.Append(_L("\tabout "));
+            t.Append(mb);
+            }
+        what.AppendL(0);
+        o->AppendL(t);
+        }
+    if (gpu && (song || iDlErr != KErrNone))
+        {
+        t.Copy(_L("\nVideo"));
+        if (iDlErr != KErrNone) { t.Append(_L(": ")); t.Append(iDlMsg); }
+        what.AppendL(-1);
+        o->AppendL(t);
+        }
+    const RArray<TInt>& hs = iVidDl->Heights();
+    if (iDlErr == KErrNone)
+        for (TInt i = 0; i < hs.Count(); i++)
+            {
+            if (hs[i] > 720) continue;
+            t.Zero();
+            if (!gpu) t.Copy(_L("Video "));
+            t.AppendFormat(_L("%dp"), hs[i]);
+            if (hs[i] > 480) t.Append(_L(" (heavy on the 808)"));
+            if (iVidDl->SizeAt(hs[i]) > 0)
+                {
+                TBuf<16> mb;
+                MbText(iVidDl->SizeAt(hs[i]), mb);
+                t.Append('\t');
+                t.Append(mb);
+                }
+            what.AppendL(hs[i]);
+            o->AppendL(t);
+            }
+    TInt k = Choose(iDlVideoOnly ? _L("Download video in") : _L("Download"), *o);
+    if (k >= 0 && k < what.Count()) k = what[k]; else k = -1;
+    CleanupStack::PopAndDestroy(2);     // what, o
+    if (k < 0) return;
+    if (k == 0) { ToggleDownload(*iDlItem); return; }
+    TInt e = iVidDl->Get(k);
+    if (e == KErrAlreadyExists) Toast(_L("This video is on the phone already"));
+    else if (e == KErrDiskFull) Toast(_L("Not enough space on the phone for this video"));
+    else if (e != KErrNone) { LogF("video download: %d", e); Toast(_L("Could not start the download")); }
+    else
+        {
+        t.Format(_L("Downloading video, %dp"), k);
+        Toast(t);
+        }
+    RefreshDownloads();
+    }
+
+void CRealModel::VdProgress() { Notify(EChgPosition); }
+
+void CRealModel::VdDone(const TQItem& aSong, TInt aErr, const TDesC& aMsg)
+    {
+    TBuf<160> t;
+    t.Copy(aErr == KErrNone ? _L("Video saved: ") : _L("Video not downloaded: "));
+    if (aErr == KErrNone) t.Append(aSong.iTitle.Left(100));
+    else t.Append(aMsg.Length() ? aMsg.Left(100) : aSong.iTitle.Left(100));
+    Toast(t);
+    RefreshDownloads();
+    }
+
+void CRealModel::RefreshDownloads()
+    {
+    TInt key = iHost ? iHost->HostPageKey() : 0;
+    if (key == EKeyDownloads || key == KListKeyVideos) TRAP_IGNORE(OpenListL(key, ETrue));
+    Notify(EChgLibrary);
+    }
+
+void CRealModel::DownloadsSub(TDes& aOut)
+    {
+    TInt n = iPlayer->Downloads().Count(), v = iVidDl->Count();
+    aOut.Format(n == 1 ? _L("%d song") : _L("%d songs"), n);
+    if (v) aOut.AppendFormat(v == 1 ? _L(", %d video") : _L(", %d videos"), v);
+    }
+
+// the row of a video, loading or saved
+CUiItem* CRealModel::VideoItemL(TInt aI)
+    {
+    TQItem q = iVidDl->At(aI);
+    q.iPath = iVidDl->File(aI);
+    TBuf<24> id(_L("vd:"));
+    id.Append(q.iId.Left(21));
+    q.iId = id;
+    q.iKind = EQVideo;
+    CUiItem* it = ItemL(q);
+    CleanupStack::PushL(it);
+    TBuf<180> sub(_L("Video "));
+    TBuf<40> s;
+    VideoSub(aI, s);
+    sub.Append(s);
+    if (it->iArtist->Length()) { sub.Append(KTechSep); sub.Append(it->iArtist->Left(100)); }
+    HBufC* h = sub.AllocL();
+    delete it->iSub;
+    it->iSub = h;
+    CleanupStack::Pop(it);
+    return it;
+    }
+
+TInt CRealModel::VideoLoading(const CUiItem& aItem, TDes& aLine)
+    {
+    if (!IsVd(*aItem.iId)) return -1;
+    TInt v = VideoOf(aItem);
+    if (v < 0 || !iVidDl->IsLoading(v)) return -1;
+    TInt pm = iVidDl->Permille(v), mb = (iVidDl->Bytes(v) + 0x80000) >> 20;
+    aLine.Format(_L("Video %dp"), iVidDl->Height(v));
+    if (mb > 0) aLine.AppendFormat(_L(", %d of %d MB"), mb * pm / 1000, mb);
+    return pm;
+    }
+
+TInt CRealModel::VideoNow(const CUiItem* aSong)
+    {
+    TInt i = iVidDl->Now();
+    if (i < 0 || (aSong && VideoOf(*aSong) != i)) return -1;
+    return iVidDl->Permille(i);
+    }
+
+void CRealModel::VideoTotals(TInt& aCount, TInt& aMb)
+    {
+    TInt64 sum = 0;
+    aCount = 0;
+    for (TInt i = 0; i < iVidDl->Count(); i++)
+        if (iVidDl->State(i) == CVideoDl::ESaved) { aCount++; sum += iVidDl->Bytes(i); }
+    aMb = (TInt)((sum + 0x80000) >> 20);
+    }
+
+void CRealModel::VideoMenuL(TInt aI)
+    {
+    if (aI < 0) return;
+    CUiItem* it = VideoItemL(aI);
+    CleanupStack::PushL(it);
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(4);
+    CleanupStack::PushL(o);
+    TInt st = iVidDl->State(aI);
+    TBool first = st == CVideoDl::ESaved || (st == CVideoDl::EFailed && !iSvc->Settings().iOfflineMode);
+    if (first) o->AppendL(st == CVideoDl::ESaved ? _L("Play") : _L("Try again"));
+    o->AppendL(st == CVideoDl::ESaved || st == CVideoDl::EFailed ? _L("Remove video") : _L("Cancel video download"));
+    TInt k = Choose(*it->iTitle, *o);
+    TInt v = VideoOf(*it);                  // the list may have changed under the menu
+    if (k >= 0 && !first) k++;
+    if (v >= 0 && k == 0)
+        {
+        if (st == CVideoDl::ESaved) PlaySavedL(v);
+        else { iVidDl->Retry(); RefreshDownloads(); }
+        }
+    else if (v >= 0 && k == 1) DlRowL(EDlVideo, *it);
+    CleanupStack::PopAndDestroy(2);         // o, it
+    }
+
+// a video from the list: its song is the player's, its picture comes at once
+void CRealModel::PlaySavedL(TInt aI)
+    {
+    TQItem q = iVidDl->At(aI);
+    q.iPath.Zero();
+    RQItemArray a;
+    CleanupClosePushL(a);
+    a.AppendL(q);
+    iPlayer->PlayQueueL(a, 0);              // (closes a video that plays)
+    CleanupStack::PopAndDestroy(&a);
+    iPlayer->Pause();
+    SyncPlayer(ETrue);
+    iVidRun = q.iId;
+    AvModeL(1);
+    if (iHost) iHost->HostPlayerOpen();
+    }
+
+TInt CRealModel::VmNextVideo()
+    {
+    const TQItem* c = iPlayer->Current();
+    if (!c || iVidRun.Length() == 0 || c->iId != iVidRun) return 0;
+    TInt i = iVidDl->Find(iVidRun);
+    if (i < 0) return 0;
+    if (iVidDl->NextSaved(i) < 0) return 2;
+    iNextVidCb->CallBack();
+    return 1;
+    }
+
+TInt CRealModel::NextVideoCb(TAny* aSelf)
+    {
+    CRealModel* m = static_cast<CRealModel*>(aSelf);
+    TInt i = m->iVidDl->Find(m->iVidRun);
+    if (i >= 0) i = m->iVidDl->NextSaved(i);
+    if (i < 0) return 0;
+    TRAPD(e, m->PlaySavedL(i));
+    if (e != KErrNone) LogF("next video: %d", e);
+    return 0;
     }
 
 TInt CRealModel::DownloadMark(const CUiItem& aItem)
@@ -1520,7 +2016,7 @@ void CRealModel::BulkL(TInt aOp, const RPointerArray<CUiItem>& aItems)
         {
         for (TInt i = 0; i < aItems.Count(); i++)
             {
-            if (!aItems[i]->IsTrack()) continue;
+            if (!aItems[i]->IsTrack() || IsVd(*aItems[i]->iId)) continue;
             TQItem q;
             ToQ(*aItems[i], q);
             // files on the phone and songs already saved / queued stay as they are
@@ -1548,7 +2044,7 @@ void CRealModel::BulkL(TInt aOp, const RPointerArray<CUiItem>& aItems)
         {
         for (TInt i = 0; i < aItems.Count(); i++)
             {
-            if (!aItems[i]->IsTrack()) continue;
+            if (!aItems[i]->IsTrack() || IsVd(*aItems[i]->iId)) continue;
             TQItem q;
             ToQ(*aItems[i], q);
             iPlayer->AddLastL(q);
@@ -1566,13 +2062,13 @@ void CRealModel::BulkL(TInt aOp, const RPointerArray<CUiItem>& aItems)
         if (!iSvc->SignedIn()) { Toast(_L("Sign in (Settings) to add to your playlists")); return; }
         TInt len = 0;
         for (TInt i = 0; i < aItems.Count(); i++)
-            if (aItems[i]->IsTrack() && !yt::IsLocalId(tc::Str8(*aItems[i]->iId))) len += aItems[i]->iId->Length() + 1;
+            if (aItems[i]->IsTrack() && !yt::IsLocalId(tc::Str8(*aItems[i]->iId)) && !IsVd(*aItems[i]->iId)) len += aItems[i]->iId->Length() + 1;
         if (len == 0) { Toast(_L("Files on the phone cannot go to a playlist")); return; }
         HBufC8* ids = HBufC8::NewL(len);
         TPtr8 p = ids->Des();
         for (TInt i = 0; i < aItems.Count(); i++)
             {
-            if (!aItems[i]->IsTrack() || yt::IsLocalId(tc::Str8(*aItems[i]->iId))) continue;
+            if (!aItems[i]->IsTrack() || yt::IsLocalId(tc::Str8(*aItems[i]->iId)) || IsVd(*aItems[i]->iId)) continue;
             if (p.Length()) p.Append(',');
             p.Append(*aItems[i]->iId);
             n++;
@@ -1606,14 +2102,27 @@ void CRealModel::ToggleDownload(const CUiItem& aItem)
         iPlayer->Download(q);
         Toast(iPlayer->IsSaved(q.iId) ? _L("Saved for offline") : _L("Downloading"));
         }
-    if (iHost && iHost->HostPageKey() == EKeyDownloads) TRAP_IGNORE(OpenListL(EKeyDownloads, ETrue));
-    Notify(EChgLibrary);
+    RefreshDownloads();
     }
 
 void CRealModel::ItemMenuL(const CUiItem& aIt)
     {
+    if (IsVd(*aIt.iId)) { VideoMenuL(VideoOf(aIt)); return; }
     CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(8);
     CleanupStack::PushL(o);
+    if (aIt.iId->Left(3) == _L8("lx:"))
+        {
+        // an artist, album, folder, language or list of the phone's music
+        o->AppendL(_L("Play"));
+        o->AppendL(_L("Shuffle"));
+        o->AppendL(_L("Add to queue"));
+        o->AppendL(_L("Open"));
+        TInt i = Choose(*aIt.iTitle, *o);
+        CleanupStack::PopAndDestroy(o);
+        if (i == 3) LocalOpenL(aIt);
+        else if (i >= 0) PlayGroupL(aIt, i);
+        return;
+        }
     if (!aIt.IsTrack())
         {
         if (aIt.iPlid)
@@ -1631,26 +2140,34 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
         }
     TBool liked = Liked(aIt);
     TBool isLocal = yt::IsLocalId(tc::Str8(*aIt.iId));
-    TBuf<32> dl;
-    DlLabel(aIt, dl);
-    o->AppendL(_L("Play now"));
-    o->AppendL(_L("Play next"));
-    o->AppendL(_L("Add to queue"));
-    o->AppendL(_L("Start radio"));
-    o->AppendL(liked ? _L("Remove from Liked songs") : _L("Like"));
-    o->AppendL(_L("Add to playlist..."));
-    if (!isLocal) o->AppendL(dl);
-    o->AppendL(_L("Song info"));
-    TInt infoIdx = o->Count() - 1;
+    TBool offline = iSvc->Settings().iOfflineMode;
+    // what needs YouTube Music is only there when it can work
+    enum { MPlay = 0, MNext, MLast, MRadio, MLike, MList, MInfo, MSel };
+    RArray<TInt> what;
+    CleanupClosePushL(what);
+#define ROW(id, text) { what.AppendL(id); o->AppendL(text); }
+    ROW(MPlay, _L("Play now"));
+    ROW(MNext, _L("Play next"));
+    ROW(MLast, _L("Add to queue"));
+    if (!offline) ROW(MRadio, _L("Start radio"));
+    ROW(MLike, liked ? _L("Remove from Liked songs") : _L("Like"));
+    if (!offline && !isLocal) ROW(MList, _L("Add to playlist..."));
+    DlRowsL(aIt, what, *o);
+    ROW(MInfo, _L("Song info"));
+    if (iHost && iHost->HostSelect(&aIt, EFalse)) ROW(MSel, _L("Select..."));
+#undef ROW
     TInt i = Choose(*aIt.iTitle, *o);
-    CleanupStack::PopAndDestroy(o);
+    if (i >= 0) i = what[i];
+    CleanupStack::PopAndDestroy(2);     // what, o
+    if (i == MSel) { iHost->HostSelect(&aIt, ETrue); return; }
     if (i < 0) { SyncPlayer(EFalse); return; }
-    if (i == infoIdx) { TRAPD(err, SongInfoL(aIt)); if (err != KErrNone) LogF("song info: %d", err); SyncPlayer(EFalse); return; }
+    if (i == MInfo) { TRAPD(err, SongInfoL(aIt)); if (err != KErrNone) LogF("song info: %d", err); SyncPlayer(EFalse); return; }
+    if (DlRowL(i, aIt)) { SyncPlayer(EFalse); return; }
     TQItem q;
     ToQ(aIt, q);
     switch (i)
         {
-    case 0:
+    case MPlay:
         {
         RQItemArray a;
         CleanupClosePushL(a);
@@ -1659,12 +2176,11 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
         CleanupStack::PopAndDestroy(&a);
         break;
         }
-    case 1: iPlayer->AddNextL(q); Toast(_L("Plays next")); break;
-    case 2: iPlayer->AddLastL(q); Toast(_L("Added to the queue")); break;
-    case 3: PlayRadioL(aIt); break;
-    case 4: ToggleLike(aIt); break;
-    case 5: AddToPlaylistL(aIt); break;
-    case 6: if (!isLocal) ToggleDownload(aIt); break;
+    case MNext: iPlayer->AddNextL(q); Toast(_L("Plays next")); break;
+    case MLast: iPlayer->AddLastL(q); Toast(_L("Added to the queue")); break;
+    case MRadio: PlayRadioL(aIt); break;
+    case MLike: ToggleLike(aIt); break;
+    case MList: AddToPlaylistL(aIt); break;
     default: break;
         }
     SyncPlayer(EFalse);
@@ -1905,6 +2421,27 @@ void CRealModel::SongInfoL(const CUiItem& aItem)
                 InfoLine(out, _L("Offline: "), _L("Kept on the phone"));
             }
         }
+    if (iHost && iHost->HostGpu())
+        {
+        // a sheet: "Label: value" lines as rows
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(8);
+        CleanupStack::PushL(o);
+        TPtrC rest(*msg);
+        while (rest.Length())
+            {
+            TInt n = rest.Locate('\n');
+            HBufC* l = (n < 0 ? rest : rest.Left(n)).AllocLC();
+            TPtr p = l->Des();
+            TInt c = p.Find(_L(": "));
+            if (c > 0) p.Replace(c, 2, _L("\t"));
+            if (p.Length()) o->AppendL(p);
+            CleanupStack::PopAndDestroy(l);
+            rest.Set(n < 0 ? TPtrC() : rest.Mid(n + 1));
+            }
+        Choose(_L("Song info"), *o);
+        CleanupStack::PopAndDestroy(2);     // o, msg
+        return;
+        }
     CAknMessageQueryDialog* dlg = CAknMessageQueryDialog::NewL(*msg);
     dlg->PrepareLC(R_AVKON_MESSAGE_QUERY_DIALOG);
     if (dlg->QueryHeading()) dlg->QueryHeading()->SetTextL(_L("Song info"));
@@ -1959,6 +2496,15 @@ void CRealModel::SleepSub(TDes& aOut)
     aOut.Format(_L(" (%d min)"), Max(1, m.Int() + 1));
     }
 
+void CRealModel::SleepRow(TDes& aOut)
+    {
+    TBuf<24> s;
+    SleepSub(s);                        // " (15 min)" or nothing
+    aOut.Copy(_L("Sleep timer\t"));
+    if (s.Length() > 3) aOut.Append(s.Mid(2, s.Length() - 3));
+    else aOut.Append(_L("off"));
+    }
+
 void CRealModel::SleepMenuL()
     {
     CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(6);
@@ -2002,49 +2548,100 @@ void CRealModel::PlayerMenuL()
     CSettings& st = iSvc->Settings();
     CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(6);
     CleanupStack::PushL(o);
-    TBuf<48> t(_L("Sleep timer"));
-    TBuf<24> sl;
-    SleepSub(sl);
-    t.Append(sl);
-    o->AppendL(t);
-    o->AppendL(st.iAutoplay ? _L("Autoplay: on") : _L("Autoplay: off"));
-    o->AppendL(st.iOmtpFix ? _L("Mono (OMTP fix): on") : _L("Stereo (OMTP fix: off)"));
     CUiItem* cur = iCurrent ? iCurrent->CloneL() : NULL;
     CleanupStack::PushL(cur);
-    TBool canDl = cur && !yt::IsLocalId(tc::Str8(*cur->iId));
+    enum { MSleep = 0, MAuto, MMono, MRadio, MList, MInfo, MQuality };
+    RArray<TInt> what;
+    CleanupClosePushL(what);
+#define ROW(id, text) { what.AppendL(id); o->AppendL(text); }
+    TBuf<48> t;
+    SleepRow(t);
+    ROW(MSleep, t);
+    TBool offline = st.iOfflineMode, isLocal = cur && yt::IsLocalId(tc::Str8(*cur->iId));
+    if (!offline) ROW(MAuto, st.iAutoplay ? _L("Autoplay\ton") : _L("Autoplay\toff"));
+    ROW(MMono, st.iOmtpFix ? _L("Mono (OMTP fix)\ton") : _L("Mono (OMTP fix)\toff"));
     if (cur)
         {
-        TBuf<32> dl;
-        DlLabel(*cur, dl);
-        o->AppendL(_L("Start radio"));
-        o->AppendL(_L("Add to playlist..."));
-        if (canDl) o->AppendL(dl);
-        o->AppendL(_L("Song info"));
+        if (!offline) ROW(MRadio, _L("Start radio"));
+        if (!offline && !isLocal) ROW(MList, _L("Add to playlist..."));
+        DlRowsL(*cur, what, *o);
+        ROW(MInfo, _L("Song info"));
         }
-    TInt infoIdx = cur ? o->Count() - 1 : -1;
-    TInt i = Choose(_L("Player"), *o);
-    if (cur && i == infoIdx) { TRAPD(err, SongInfoL(*cur)); if (err != KErrNone) LogF("song info: %d", err); CleanupStack::PopAndDestroy(2); return; }
+    if (VideoOn())
+        {
+        t.Format(_L("Video quality\t%dp"), iVideoHeight);
+        ROW(MQuality, t);
+        }
+#undef ROW
+    TInt i = Choose(cur ? TPtrC(*cur->iTitle) : TPtrC(_L("Player")), *o);
+    if (i >= 0) i = what[i];
+    if (cur && DlRowL(i, *cur)) { CleanupStack::PopAndDestroy(3); return; }
     switch (i)
         {
-    case 0: SleepMenuL(); break;
-    case 1:
+    case MSleep: SleepMenuL(); break;
+    case MAuto:
         SetSetting(ESetAutoplay, !st.iAutoplay);
         Toast(st.iAutoplay ? _L("Autoplay on") : _L("Autoplay off"));
         break;
-    case 2:
+    case MMono:
         SetSetting(ESetOmtpFix, !st.iOmtpFix);
         Toast(st.iOmtpFix ? _L("Mono on (FLAC, MP3)") : _L("Stereo"));
         break;
-    case 3: if (cur) PlayRadioL(*cur); break;
-    case 4: if (cur) AddToPlaylistL(*cur); break;
-    case 5: if (canDl) ToggleDownload(*cur); break;
+    case MRadio: PlayRadioL(*cur); break;
+    case MList: AddToPlaylistL(*cur); break;
+    case MInfo: { TRAPD(err, SongInfoL(*cur)); if (err != KErrNone) LogF("song info: %d", err); break; }
+    case MQuality: if (VideoOn()) iVideoMode->QualityMenuL(); break;
     default: break;
         }
-    CleanupStack::PopAndDestroy(2);    // cur, o
+    CleanupStack::PopAndDestroy(3);    // what, cur, o
+    }
+
+// what the account keeps; the library itself is this phone's
+void CRealModel::AccountMenuL()
+    {
+    if (!iSvc->SignedIn()) { SignIn(EFalse); return; }
+    static const TInt KLists[] = { ELibYtLiked, ELibMyPlaylists, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibNewPlaylist };
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(6);
+    CleanupStack::PushL(o);
+    o->AppendL(_L("Liked music"));
+    o->AppendL(_L("Playlists"));
+    o->AppendL(_L("Albums"));
+    o->AppendL(_L("Artists"));
+    o->AppendL(_L("Songs"));
+    o->AppendL(_L("New playlist..."));
+    TInt i = Choose(_L("My YouTube Music"), *o);
+    CleanupStack::PopAndDestroy(o);
+    if (i >= 0) LibraryL(KLists[i]);
     }
 
 void CRealModel::AppMenuL()
     {
+    if (iHost && iHost->HostGpu())
+        {
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(6);
+        CleanupStack::PushL(o);
+        TUiEq eq;
+        TBool have = Eq(eq);
+        o->AppendL(have && eq.iOn ? _L("Equaliser\ton") : _L("Equaliser\toff"));
+        TBuf<48> t;
+        SleepRow(t);
+        o->AppendL(t);
+        o->AppendL(iSvc->Settings().iOfflineMode ? _L("Offline mode\ton") : _L("Offline mode\toff"));
+        TBool online = !iSvc->Settings().iOfflineMode;
+        if (online) o->AppendL(_L("My YouTube Music..."));
+        o->AppendL(_L("Settings"));
+        o->AppendL(_L("Exit"));
+        TInt i = Choose(_L("RetroYTM"), *o);
+        CleanupStack::PopAndDestroy(o);
+        if (online && i == 3) { AccountMenuL(); return; }
+        if (online && i > 3) i--;
+        if (i == 0) iHost->HostEq();
+        else if (i == 1) SleepMenuL();
+        else if (i == 2) UiAction(EActOffline, 0, NULL);
+        else if (i == 3) iHost->HostOpenL(EPageSettings, NULL);
+        else if (i == 4) iHost->HostExit();
+        return;
+        }
     CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(6);
     CleanupStack::PushL(o);
     o->AppendL(_L("Settings"));
@@ -2150,10 +2747,17 @@ void CRealModel::DirsSub(TDes& aOut)
 // (TLocGroup is in real_model.h: a name that points into the song objects, so a group costs no heap cell.)
 static TInt CmpLocGroup(const TLocGroup& a, const TLocGroup& b) { return a.iName.CompareC(b.iName); }
 
-// kind 0 artist, 1 album, 2 folder, 3 language. EFalse = the song has no such tag. aKey points into the song.
+// kind 0 artist, 1 album, 2 folder, 3 language, 4 artist of a song without an album. EFalse = the song has no such tag. aKey points into the song.
 static TBool LocKeyP(const CLocalSong& s, TInt aKind, TPtrC& aKey)
     {
     aKey.Set(KNullDesC);
+    if (aKind == 4)
+        {
+        // (the flow makes one entry per artist of them too; no artist: one entry for all)
+        if (s.iAlbum && s.iAlbum->Length()) return EFalse;
+        if (s.iArtist) aKey.Set(*s.iArtist);
+        return ETrue;
+        }
     if (aKind == 0 && s.iArtist) aKey.Set(*s.iArtist);
     else if (aKind == 1 && s.iAlbum) aKey.Set(*s.iAlbum);
     else if (aKind == 3) aKey.Set(s.iLang);
@@ -2170,7 +2774,7 @@ static TBool LocKeyP(const CLocalSong& s, TInt aKind, TPtrC& aKey)
 const RArray<TLocGroup>& CRealModel::LocGroupsL(TInt aKind, TBool aHiRes)
     {
     CLocalScan& ls = iSvc->Local();
-    TInt slot = aHiRes ? (aKind == 0 ? 4 : (aKind == 1 ? 5 : 6)) : aKind;
+    TInt slot = aKind + (aHiRes ? 5 : 0);
     TBool keep = !ls.Scanning();
     if (keep && iLocGGen[slot] == ls.Gen()) return iLocG[slot];
     TUiPerf perf("local groups", slot);
@@ -2209,6 +2813,201 @@ void CRealModel::HiresCountsL(TInt& aSongs, TInt& aArtists)
     }
 
 static const TUint32 KLocColors[] = { 0x2E7D6B, 0x7B4FA3, 0xC4572F, 0x3A6EA5, 0x9C8A2E, 0xA33F5B, 0x4F7F3A };
+
+TInt CRealModel::HiResSongs()
+    {
+    TInt n = 0;
+    if (iSvc->HasLocal())
+        for (TInt i = 0; i < iSvc->Local().Count(); i++) if (iSvc->Local().At(i).HiRes()) n++;
+    return n;
+    }
+
+static TBool Matches(const CLocalSong& s, const TDesC& aQuery)
+    {
+    return (s.iTitle && s.iTitle->FindF(aQuery) >= 0) || (s.iArtist && s.iArtist->FindF(aQuery) >= 0) ||
+           (s.iAlbum && s.iAlbum->FindF(aQuery) >= 0) || (s.iPath && s.iPath->FindF(aQuery) >= 0);
+    }
+
+// songs that play without the network: the files, then what was downloaded or kept
+void CRealModel::LocalFindL(const TDesC& aQuery, TInt aMax, RPointerArray<CUiItem>& aItems)
+    {
+    if (iSvc->HasLocal())
+        for (TInt i = 0; i < iSvc->Local().Count() && aItems.Count() < aMax; i++)
+            {
+            const CLocalSong& s = iSvc->Local().At(i);
+            if (!Matches(s, aQuery)) continue;
+            CUiItem* it = LocalItemL(s); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
+            }
+    for (TInt k = 0; k < 2; k++)
+        {
+        const RQItemArray& q = k ? iPlayer->History() : iPlayer->Downloads();
+        for (TInt i = 0; i < q.Count() && aItems.Count() < aMax; i++)
+            {
+            if (q[i].iTitle.FindF(aQuery) < 0 && q[i].iArtist.FindF(aQuery) < 0) continue;
+            if (q[i].iPath.Length() || yt::IsLocalId(tc::ToUtf8(q[i].iId)) || !iPlayer->IsSaved(q[i].iId)) continue;
+            if (k && iPlayer->IsDownload(q[i].iId)) continue;       // is there already
+            CUiItem* it = ItemL(q[i]); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
+            }
+        }
+    }
+
+TInt CRealModel::LocalMatches(const TDesC& aQuery)
+    {
+    TInt n = 0;
+    if (iSvc->HasLocal() && aQuery.Length())
+        for (TInt i = 0; i < iSvc->Local().Count(); i++) if (Matches(iSvc->Local().At(i), aQuery)) n++;
+    return n;
+    }
+
+static const char* const KGroupId[] = { "a:", "b:", "d:", "l:", "n:" };
+
+// the rows of one kind of group (artists, albums, folders, languages; 4: songs without an album)
+void CRealModel::GroupRowsL(TInt aKind, TBool aHiRes, RPointerArray<CUiItem>& aItems)
+    {
+    static const TUint32 KCols[] = { 0x2E7D6B, 0x7B4FA3, 0xC4572F, 0x3A6EA5, 0x9C8A2E, 0xA33F5B, 0x4F7F3A };
+    CLocalScan& ls = iSvc->Local();
+    const RArray<TLocGroup>& g = LocGroupsL(aKind, aHiRes);
+    for (TInt i = 0; i < g.Count(); i++)
+        {
+        const TLocGroup& gr = g[i];
+        const CLocalSong& f = ls.At(gr.iFirst);
+        yt::Str id(aHiRes ? "lx:h" : "lx:");
+        id += KGroupId[aKind];
+        id += tc::ToUtf8(gr.iName);
+        TPtrC nm(gr.iName);
+        TBuf<100> sub;
+        TBuf<24> n;
+        n.Format(gr.iCount == 1 ? _L("%d song") : _L("%d songs"), gr.iCount);
+        if (aKind == 1 && f.iArtist && f.iArtist->Length()) { sub.Copy(f.iArtist->Left(60)); sub.Append(KTechSep); }
+        if (aKind == 4)
+            {
+            sub.Copy(gr.iName.Length() ? gr.iName.Left(60) : _L("Unknown artist"));
+            sub.Append(KTechSep);
+            nm.Set(_L("Singles"));
+            }
+        sub.Append(n);
+        TBuf8<24> cov;
+        cov.Copy(f.iId);
+        TUint32 col = KCols[(gr.iName.Length() + (gr.iName.Length() ? gr.iName[0] : 0)) % 7];
+        if (aKind == 2)
+            {
+            nm.Set(gr.iName.Left(gr.iName.Length() - 1));      // the last folder's name
+            TInt sl = nm.LocateReverse('\\');
+            if (sl >= 0) nm.Set(nm.Mid(sl + 1));
+            sub.Append(KTechSep);
+            sub.Append(gr.iName.Left(sub.MaxLength() - sub.Length()));
+            cov.Copy(_L8("ico:3"));
+            }
+        else if (aKind == 3) { cov.Copy(_L8("ico:0")); col = 0x2F8FA3; }
+        yt::Str cs = tc::Str8(cov);
+        CUiItem* it = LocRowL(aKind == 0 ? EKindArtist : (aKind == 1 || aKind == 4 ? EKindAlbum : EKindPlaylist), id.c_str(), nm, sub, cs.c_str(), col);
+        CleanupStack::PushL(it);
+        aItems.AppendL(it);
+        CleanupStack::Pop(it);
+        }
+    }
+
+static TInt CmpTitle(const CUiItem& a, const CUiItem& b)
+    {
+    TInt c = a.iTitle->CompareC(*b.iTitle);
+    return c ? c : a.iSub->CompareC(*b.iSub);
+    }
+
+void CRealModel::LibraryItemsL(TInt aPivot, TBool aHiRes, RPointerArray<CUiItem>& aItems, TDes& aEmpty)
+    {
+    if (aPivot == EPvPlaylists) { PlaylistRowsL(aItems); return; }
+    if (!iSvc->HasLocal()) { aEmpty.Copy(_L("Local music is not available (see the log).")); return; }
+    CLocalScan& ls = iSvc->Local();
+    if (ls.Scanning()) aEmpty.Copy(_L("Looking for music..."));
+    else if (aHiRes) aEmpty.Copy(_L("No hi-res songs. Hi-res means 24-bit or above 48 kHz."));
+    else aEmpty.Copy(_L("No music found on this phone. Choose its folders in Settings."));
+    if (ls.Count() == 0 && !ls.Scanning()) { iScanLoud = EFalse; iSvc->RescanLocal(); }
+    switch (aPivot)
+        {
+    case EPvSongs:
+        for (TInt i = 0; i < ls.Count(); i++)
+            {
+            if (aHiRes && !ls.At(i).HiRes()) continue;
+            CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
+            }
+        break;
+    case EPvAlbums:
+        GroupRowsL(1, aHiRes, aItems);
+        GroupRowsL(4, aHiRes, aItems);
+        aItems.Sort(TLinearOrder<CUiItem>(CmpTitle));
+        break;
+    case EPvArtists: GroupRowsL(0, aHiRes, aItems); break;
+    case EPvFolders: GroupRowsL(2, aHiRes, aItems); break;
+    case EPvLangs: GroupRowsL(3, aHiRes, aItems); break;
+    default: break;
+        }
+    }
+
+// how many of these can play now: all, or in offline mode those on the phone
+TInt CRealModel::PlayableCount(const RQItemArray& aItems)
+    {
+    TInt n = 0;
+    for (TInt i = 0; i < aItems.Count(); i++) if (iPlayer->CanPlay(aItems[i])) n++;
+    return n;
+    }
+
+void CRealModel::PlaylistRowsL(RPointerArray<CUiItem>& aItems)
+    {
+    TBuf<80> sub;
+    CUiItem* it;
+#define PL(id, ttl, sb, ico, col) { it = LocRowL(EKindPlaylist, id, _L(ttl), sb, ico, col); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it); }
+#define PLN(n) sub.Format((n) == 1 ? _L("%d song") : _L("%d songs"), (n))
+    PLN(PlayableCount(iSvc->Library().Likes()));
+    PL("lx:liked", "Liked songs", sub, "ico:7", 0x6E4310);
+    PL("lx:recent", "Recently added", _L("The newest files on this phone"), "ico:6", 0x9C8A2E);
+    DownloadsSub(sub);
+    PL("lx:dl", "Downloads", sub, "ico:5", 0x3A6EA5);
+    PL("lx:kept", "Kept on the phone", _L("Played songs, ready offline"), "ico:0", 0x4F7F3A);
+    PLN(PlayableCount(iPlayer->History()));
+    PL("lx:history", "History", sub, "ico:8", 0x5B5B66);
+#undef PL
+#undef PLN
+    }
+
+// play, shuffle or queue (aHow 0, 1, 2) every song of a group
+void CRealModel::PlayGroupL(const CUiItem& aItem, TInt aHow)
+    {
+    RPointerArray<CUiItem> items;
+    CleanupStack::PushL(TCleanupItem(ResetItems, &items));
+    if (*aItem.iId == _L8("lx:liked") || *aItem.iId == _L8("lx:dl") || *aItem.iId == _L8("lx:kept") || *aItem.iId == _L8("lx:history"))
+        {
+        TBool kept = *aItem.iId == _L8("lx:kept");
+        const RQItemArray& q = *aItem.iId == _L8("lx:liked") ? iSvc->Library().Likes() :
+                               (*aItem.iId == _L8("lx:dl") ? iPlayer->Downloads() : iPlayer->History());
+        for (TInt i = 0; i < q.Count(); i++)
+            {
+            if ((kept && !iPlayer->IsCached(q[i].iId)) || !iPlayer->CanPlay(q[i])) continue;
+            CUiItem* it = ItemL(q[i]); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
+            }
+        }
+    else if (aItem.iId->Left(5) == _L8("lx:yt") || *aItem.iId == _L8("lx:signin")) LocalOpenL(aItem);
+    else
+        {
+        HBufC8* sel = aItem.iId->AllocL();
+        HBufC8* was = iLocalSel;
+        iLocalSel = sel;
+        TBuf<160> t;
+        TRAPD(err, LocalSelL(items, t));
+        iLocalSel = was;
+        delete sel;
+        User::LeaveIfError(err);
+        }
+    if (items.Count() && aHow == 2)
+        {
+        for (TInt i = 0; i < items.Count(); i++) { TQItem q; ToQ(*items[i], q); iPlayer->AddLastL(q); }
+        TBuf<48> t;
+        t.Format(items.Count() == 1 ? _L("%d song added to the queue") : _L("%d songs added to the queue"), items.Count());
+        Toast(t);
+        SyncPlayer(EFalse);
+        }
+    else if (items.Count()) PlayItemsL(items, 0, aHow == 1);
+    CleanupStack::PopAndDestroy();
+    }
 
 CUiItem* CRealModel::LocRowL(TInt aKind, const char* aId, const TDesC& aTitle, const TDesC& aSub, const char* aThumb, TUint32 aColor)
     {
@@ -2363,6 +3162,9 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
     else if (iLocalSel->Left(6) == _L8("lx:ha:")) { kind = 0; hires = ETrue; pre = 6; }
     else if (iLocalSel->Left(6) == _L8("lx:hb:")) { kind = 1; hires = ETrue; pre = 6; }
     else if (iLocalSel->Left(6) == _L8("lx:hl:")) { kind = 3; hires = ETrue; pre = 6; }
+    else if (iLocalSel->Left(6) == _L8("lx:hd:")) { kind = 2; hires = ETrue; pre = 6; }
+    else if (iLocalSel->Left(5) == _L8("lx:n:")) kind = 4;
+    else if (iLocalSel->Left(6) == _L8("lx:hn:")) { kind = 4; hires = ETrue; pre = 6; }
     if (kind >= 0) tc::ToUtf16(iLocalSel->Mid(pre), want);
     if (recent) aTitle.Copy(_L("Recently added"));
     else if (kind == 2)
@@ -2371,6 +3173,7 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
         TInt sl = trim.LocateReverse('\\');
         aTitle.Copy((sl >= 0 ? trim.Mid(sl + 1) : trim).Left(aTitle.MaxLength()));
         }
+    else if (kind == 4) aTitle.Copy(_L("Singles"));
     else if (kind >= 0) aTitle.Copy(want.Left(aTitle.MaxLength()));
     if (recent)
         {
@@ -2394,7 +3197,7 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
     for (TInt i = 0; i < ls.Count(); i++)
         {
         if (hires && !ls.At(i).HiRes()) continue;
-        if (!LocKeyP(ls.At(i), kind, key) || key != want) continue;
+        if (!LocKeyP(ls.At(i), kind, key) || key.CompareC(want)) continue;
         CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
         }
     }
@@ -2403,6 +3206,14 @@ void CRealModel::LocalOpenL(const CUiItem& aItem)
     {
     if (*aItem.iId == _L8("lx:dl")) { OpenListL(EKeyDownloads, EFalse); return; }
     if (*aItem.iId == _L8("lx:kept")) { OpenListL(EKeyCached, EFalse); return; }
+    if (*aItem.iId == _L8("lx:liked")) { OpenListL(EKeyLiked, EFalse); return; }
+    if (*aItem.iId == _L8("lx:history")) { OpenListL(EKeyHistory, EFalse); return; }
+    if (*aItem.iId == _L8("lx:signin")) { SignIn(EFalse); return; }
+    if (*aItem.iId == _L8("lx:ytliked")) { LibraryL(ELibYtLiked); return; }
+    if (*aItem.iId == _L8("lx:ytalbums")) { LibraryL(ELibYtAlbums); return; }
+    if (*aItem.iId == _L8("lx:ytartists")) { LibraryL(ELibYtArtists); return; }
+    if (*aItem.iId == _L8("lx:ytsongs")) { LibraryL(ELibYtSongs); return; }
+    if (*aItem.iId == _L8("lx:ytnew")) { LibraryL(ELibNewPlaylist); return; }
     if (!iSvc->HasLocal()) return;
     if (*aItem.iId == _L8("lx:songs")) { OpenListSoonL(EKeyLocal, _L("All songs")); return; }
     if (*aItem.iId == _L8("lx:hires")) { OpenListSoonL(EKeyHiresHub, _L("Hi-Res Audio")); return; }
@@ -2433,6 +3244,8 @@ void CRealModel::LocalOpenL(const CUiItem& aItem)
     HBufC8* sel = aItem.iId->AllocL();
     delete iLocalSel;
     iLocalSel = sel;
+    // with the graphics chip the page slides in with its rows (a list made meanwhile would stop the slide)
+    if (iHost && iHost->HostGpu()) { OpenListL(EKeyLocalSel, EFalse); return; }
     TBuf<60> st;
     if (aItem.iTitle) st.Copy(aItem.iTitle->Left(st.MaxLength()));
     OpenListSoonL(EKeyLocalSel, st);
@@ -2484,12 +3297,13 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         const RQItemArray& l = iSvc->Library().Likes();
         for (TInt i = 0; i < l.Count(); i++)
             {
+            if (!iPlayer->CanPlay(l[i])) continue;
             CUiItem* it = ItemL(l[i]); CleanupStack::PushL(it);
             if (l[i].iPath.Length() || iPlayer->IsDownload(l[i].iId)) KeptSubL(*it, l[i]);
             items.AppendL(it); CleanupStack::Pop(it);
             }
         title.Set(_L("Liked songs"));
-        empty.Set(_L("Tap the thumb on the player to like a song."));
+        empty.Set(_L("Tap the heart on the player to like a song."));
         break;
         }
     case EKeyHistory:
@@ -2498,7 +3312,7 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         const RQItemArray& h = iPlayer->History();
         for (TInt i = 0; i < h.Count(); i++)
             {
-            if (aKey == EKeyCached && !iPlayer->IsCached(h[i].iId)) continue;
+            if ((aKey == EKeyCached && !iPlayer->IsCached(h[i].iId)) || !iPlayer->CanPlay(h[i])) continue;
             CUiItem* it = ItemL(h[i]); CleanupStack::PushL(it);
             // (History: only the cheap ones, so a long list still opens at once)
             if (aKey == EKeyCached || h[i].iPath.Length() || iPlayer->IsDownload(h[i].iId)) KeptSubL(*it, h[i]);
@@ -2542,9 +3356,7 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         for (TInt i = 0; i < ls.Count(); i++)
             {
             const CLocalSong& s = ls.At(i);
-            if (!((s.iTitle && s.iTitle->FindF(iLocalQuery) >= 0) || (s.iArtist && s.iArtist->FindF(iLocalQuery) >= 0) ||
-                  (s.iAlbum && s.iAlbum->FindF(iLocalQuery) >= 0) || (s.iPath && s.iPath->FindF(iLocalQuery) >= 0)))
-                continue;
+            if (!Matches(s, iLocalQuery)) continue;
             CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
             }
         break;
@@ -2600,7 +3412,19 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         empty.Set(_L("Nothing here."));
         break;
     case EKeyDownloads:
+    case KListKeyVideos:
         {
+        for (TInt i = 0; i < iVidDl->Count(); i++)
+            {
+            CUiItem* it = VideoItemL(i); CleanupStack::PushL(it);
+            items.AppendL(it); CleanupStack::Pop(it);
+            }
+        if (aKey == KListKeyVideos)
+            {
+            title.Set(_L("Videos"));
+            empty.Set(_L("No videos yet. When online, use Download in a song's menu, or the button on its video."));
+            break;
+            }
         const RQItemArray& d = iPlayer->Downloads();
         for (TInt i = 0; i < d.Count(); i++)
             {
@@ -2609,7 +3433,7 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
             items.AppendL(it); CleanupStack::Pop(it);
             }
         title.Set(_L("Downloads"));
-        empty.Set(_L("Use Download in a song's ... menu to keep it for offline listening."));
+        empty.Set(_L("Use Download in a song's ... menu to keep it, or its video, on the phone."));
         break;
         }
     default:
@@ -2623,7 +3447,7 @@ void CRealModel::YtLibrary(TLibraryKind aKind)
     {
     if (!iSvc->SignedIn()) { Toast(_L("Sign in first (Settings)")); return; }
     Toast(_L("Loading..."));
-    iLibChoose = EFalse;
+    iLibChoose = iLibQuiet = EFalse;
     iLibReq = Max(0, iSvc->Library(aKind));
     }
 
@@ -2635,6 +3459,7 @@ void CRealModel::LibraryL(TInt aArg)
     case ELibHistory: OpenListL(EKeyHistory, EFalse); break;
     case ELibCached: OpenListL(EKeyCached, EFalse); break;
     case ELibDownloads: OpenListL(EKeyDownloads, EFalse); break;
+    case ELibVideos: OpenListL(KListKeyVideos, EFalse); break;
     case ELibLocal:
         if (iSvc->HasLocal() && iSvc->Local().Count() == 0 && !iSvc->Local().Scanning()) { iScanLoud = EFalse; iSvc->RescanLocal(); }
         OpenListL(EKeyLocalHub, EFalse);
@@ -2666,6 +3491,7 @@ void CRealModel::LibraryL(TInt aArg)
         }
     case ELibSignIn: SignIn(EFalse); break;
     case ELibSettings: if (iHost) iHost->HostOpenL(EPageSettings, NULL); break;
+    case ELibExplore: if (iHost) iHost->HostOpenL(EPageExplore, NULL); break;
     default: break;
         }
     }
@@ -2696,7 +3522,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
             }
         else sub.Copy(_L("Local music not available"));
         ROW(ELibHires, _L("Hi-Res Audio"), sub, EIcLibrary);
-        sub.Format(_L("%d songs"), iPlayer->Downloads().Count());
+        DownloadsSub(sub);
         ROW(ELibDownloads, _L("Downloads"), sub, EIcDl);
         ROW(ELibCached, _L("Kept on the phone"), _L("Played songs, ready offline"), EIcNote);
         TITLE(_L("YouTube Music account"));
@@ -2743,7 +3569,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
     TITLE(_L("Network"));
-    ROW(ESkOffline, _L("Offline mode"), st.iOfflineMode ? _L("On: never connects; use Library > On this phone") : _L("Off: connects when needed"), EIcGear);
+    ROW(ESkOffline, _L("Offline mode"), st.iOfflineMode ? _L("On: only the music on this phone") : _L("Off: connects when needed"), EIcGear);
     RegionSub(sub);
     ROW(ESkRegion, _L("Region"), sub, EIcExploreO);
     TITLE(_L("Display"));
@@ -2752,12 +3578,13 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     sub.Copy(rot == 1 ? _L("Portrait") : (rot == 2 ? _L("Landscape") : _L("Auto: follows the phone")));
     }
     ROW(ESkRotation, _L("Screen rotation"), sub, EIcGear);
-    ROW(ESkScale, _L("Size"), st.iUiScale == 1 ? _L("Large") : (st.iUiScale == 2 ? _L("Larger") : _L("Normal")), EIcGear);
+    TBool gpu = iHost && iHost->HostGpu();           // its screens have one size and one start page
+    if (!gpu) ROW(ESkScale, _L("Size"), st.iUiScale == 1 ? _L("Large") : (st.iUiScale == 2 ? _L("Larger") : _L("Normal")), EIcGear);
     ROW(ESkStatusBar, _L("Status bar"), st.iStatusBar ? _L("Shown (clock, battery, signal)") : _L("Hidden: full screen"), EIcGear);
     TITLE(_L("Text"));
     ROW(ESkRomanize, _L("Romanise titles"), st.iRomanize ? _L("On: Indic scripts in Latin letters") : _L("Off"), EIcNote);
     TITLE(_L("Music on this phone"));
-    ROW(ESkStartOn, _L("Start on"), st.iStartOn ? _L("On this phone") : _L("Home (On this phone when offline)"), EIcHomeO);
+    if (!gpu) ROW(ESkStartOn, _L("Start on"), st.iStartOn ? _L("On this phone") : _L("Home (On this phone when offline)"), EIcHomeO);
     DirsSub(sub);
     ROW(ESkMusicDirs, _L("Music folders"), sub, EIcLibrary);
     LocalSub(sub);
@@ -2770,8 +3597,8 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     ROW(ESkClear, _L("Clear the song cache"), _L("Downloads are kept"), EIcMinus);
     ROW(ESkAp, _L("Access point"), st.iIap ? _L("Chosen") : _L("Phone default"), EIcExploreO);
     TITLE(_L("App"));
-    ROW(ESkFake, _L("UI test mode"), _L("Made-up data + scroll test on the next start, once"), EIcGear);
-    ROW(KSetBench, _L("Scroll test"), _L("60 rows, frame stats in the log"), EIcQueue);
+    if (!gpu) ROW(ESkFake, _L("UI test mode"), _L("Made-up data + scroll test on the next start, once"), EIcGear);
+    if (!gpu) ROW(KSetBench, _L("Scroll test"), _L("60 rows, frame stats in the log"), EIcQueue);
     sub.Copy(_L8("RetroYTM " RYTMN_VERSION));
     ROW(ESkAbout, _L("About"), sub, EIcLogo);
     ROW(KSetMinimize, _L("Minimize"), _L("Keep playing in the background"), EIcDown);
@@ -2788,6 +3615,7 @@ TInt CRealModel::PlayerFormat(TDes& aOut)
     {
     aOut.Zero();
     if (!iCurrent || !iCurrent->iId) return 0;
+    if (VideoOn()) { aOut.Format(_L("Video %dp"), iVideoMode->Height()); return 2; }
     TBuf<24> id;
     if (iCurrent->iId->Length() < id.MaxLength()) id.Copy(*iCurrent->iId);
     if (id.Left(4) == _L("loc:"))
@@ -2809,6 +3637,9 @@ TInt CRealModel::PlayerFormat(TDes& aOut)
 TInt CRealModel::AvMode()
     {
     if (!iCurrent) return -1;
+    // no switch where there is no video to switch to
+    if (!VideoOn() && (yt::IsLocalId(tc::Str8(*iCurrent->iId)) ||
+                       (iSvc->Settings().iOfflineMode && !VideoSaved(*iCurrent)))) return -1;
     return iVideoMode ? iVideoMode->State() : 0;
     }
 
@@ -2819,20 +3650,55 @@ TBool CRealModel::VmSameMoment()
 
 void CRealModel::VmRestoreRotation()
     {
+    if (VmBare()) return;                   // the graphics-chip screens turn back by themselves
     YtmApplyRotation(iSvc->Settings().iRotation);
     }
 
-// aArg 1: the song's video (from where the "Video starts" setting says); 0: back to the song
+// aArg 1: the song's video (from where the "Video starts" setting says); 0: back to the song;
+// 2: choose the quality; 3: download the video that plays
 void CRealModel::AvModeL(TInt aArg)
     {
-    if (aArg == 0) { if (iVideoMode) iVideoMode->Song(); return; }
+    TBool offline = iSvc->Settings().iOfflineMode;
+    if (aArg == 2)
+        {
+        if (offline) Toast(_L("Offline: the saved video plays in the quality it has"));
+        else if (VideoOn()) iVideoMode->QualityMenuL();
+        return;
+        }
     if (!iCurrent || !iCurrent->iId) return;
+    TInt v = VideoOf(*iCurrent), vs = v >= 0 ? (TInt)iVidDl->State(v) : (TInt)CVideoDl::ENone;
+    if (aArg == 3)
+        {
+        if (vs == CVideoDl::ENone || vs == CVideoDl::EFailed)
+            {
+            if (offline) Toast(_L("Offline mode is on")); else AskDownloadL(*iCurrent, ETrue);
+            return;
+            }
+        if (vs == CVideoDl::ESaved) { Toast(_L("This video is on the phone already")); return; }
+        VideoMenuL(v);
+        return;
+        }
+    if (aArg == 0)
+        {
+        TBuf<24> id;
+        if (iCurrent->iId->Length() <= id.MaxLength()) id.Copy(*iCurrent->iId);
+        if (offline && VideoOn() && !iPlayer->IsSaved(id)) { Toast(_L("Only the video of this song is on the phone")); return; }
+        if (iVideoMode) iVideoMode->Song();
+        return;
+        }
     if (iCurrent->iId->Left(4) == _L8("loc:")) { Toast(_L("Video not available")); return; }
-    if (iSvc->Settings().iOfflineMode) { Toast(_L("Videos need the network: offline mode is on")); return; }
+    if (offline && vs != CVideoDl::ESaved) { Toast(_L("Videos need the network: offline mode is on")); return; }
     if (!iVideoMode)
         {
         if (iVideoHeight <= 0) iVideoHeight = 360;
         iVideoMode = CVideoMode::NewL(iSvc->Hub(), iSvc->Session(), iFs, *iPlayer, *this);
+        iVideoMode->SetSaved(iVidDl);
+        }
+    if (vs == CVideoDl::ESaved)
+        {
+        TBuf8<16> vid;
+        iVidDl->VideoId(v, vid);
+        iVideoMode->Know(*iCurrent->iId, vid);
         }
     const TDesC& artist = iCurrent->iArtist->Length() ? *iCurrent->iArtist : *iCurrent->iSub;
     iVideoMode->VideoL(*iCurrent->iId, *iCurrent->iTitle, artist, iCurrent->iKind == EKindVideo);
@@ -3094,7 +3960,7 @@ void CRealModel::SettingL(TInt aArg)
     case ESkDlDir: DownloadDirL(); break;
     case ESkRetryDl:
         {
-        TInt n = iPlayer->RetryDownloads();
+        TInt n = iPlayer->RetryDownloads() + iVidDl->Retry();
         TBuf<40> t;
         if (n) t.Format(_L("Trying %d again"), n); else t.Copy(_L("Nothing to retry"));
         Toast(t);
@@ -3242,8 +4108,14 @@ TBool CRealModel::UiAction(TInt aAct, TInt aArg, const CUiItem* aItem)
         TInt key = iHost && iHost->HostPageType() == EPageList ? iHost->HostPageKey() : 0;
         if (key != EKeyLocal && key != EKeyLocalHub && key != EKeyLocalSel && key != EKeyHires &&
             key != EKeyHiresHub && key != EKeyLocalFind) return EFalse;
+        }
+        // fall through
+    case EActFindLocal:
+        {
+        TInt key = iHost ? iHost->HostPageKey() : 0;
         TBuf<64> q(iLocalQuery);
-        if (!QueryText(_L("Search this phone"), q)) break;
+        if (aAct == EActFindLocal && aArg == 1 && iQuery) q.Copy(iQuery->Left(q.MaxLength()));
+        else if (!QueryText(_L("Search this phone"), q)) break;
         q.Trim();
         if (q.Length() == 0) break;
         iLocalQuery.Copy(q);
@@ -3261,7 +4133,7 @@ TBool CRealModel::UiAction(TInt aAct, TInt aArg, const CUiItem* aItem)
         {
         TBool on = !iSvc->Settings().iOfflineMode;
         SetSetting(ESetOfflineMode, on);
-        Toast(on ? _L("Offline: only the music on this phone") : _L("Online: Home and Explore are back"));
+        Toast(on ? _L("Offline: only the music on this phone") : _L("Online: YouTube Music"));
         break;
         }
     default:
@@ -3363,9 +4235,40 @@ void CRealModel::ThumbPump()
         }
     }
 
+// ---- the graphics-chip screens
+CLocalScan* CRealModel::LocalMusic() { return iSvc->HasLocal() ? &iSvc->Local() : NULL; }
+
+CUiItem* CRealModel::LocalSongL(const TDesC8& aId)
+    {
+    TBuf<24> id;
+    id.Copy(aId.Left(24));
+    const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(id) : NULL;
+    return s ? LocalItemL(*s) : NULL;
+    }
+
+TInt CRealModel::CoverSrc(const TDesC8& aId, TDes& aFile, TDes& aSong)
+    {
+    aSong.Zero();
+    if (!iSvc->HasThumbs()) return KErrNotFound;
+    TBool have = iSvc->Thumbs().FilePath(aId, aFile);       // fills the name even when it is missing
+    if (aId.Left(4) != _L8("loc:"))
+        {
+        if (have) return KErrNone;
+        iSvc->Thumbs().Fetch(aId);
+        return KErrNotReady;
+        }
+    TBuf<24> id;
+    id.Copy(aId.Left(24));
+    const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(id) : NULL;
+    if (!s || !s->iPath) return KErrNotFound;
+    aSong.Copy(*s->iPath);
+    return KErrNone;
+    }
+
 void CRealModel::ThumbReady(const TDesC8& aUrl)
     {
     TFileName path;
+    if (iHost) iHost->HostCoverReady(aUrl);
     if (!iUiThumbs) return;
     if (iSvc->HasThumbs() && iSvc->Thumbs().FilePath(aUrl, path)) iUiThumbs->FileReady(aUrl, path);
     else iUiThumbs->FileFailed(aUrl);

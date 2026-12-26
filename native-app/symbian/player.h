@@ -58,6 +58,8 @@ public:
     void PlayQueueL(const RQItemArray& aItems, TInt aIndex);
     void Jump(TInt aIndex);
     void Next();
+    void SetOffline(TBool aOn) { iOffline = aOn; }        // offline mode: only what is on the phone plays
+    TBool CanPlay(const TQItem& aItem);
     void Prev();                                          // restart if >4 s in
     void Toggle();                                        // play/pause/restart
     void Pause();
@@ -92,6 +94,8 @@ public:
     void SetVolume(TInt aStep);
     void SetVolumeStep(TInt aDelta);                      // +1 / -1
     TInt Volume() const { return iVolStep; }
+    TInt VolumePm() const { return iVolPm; }
+    void SetVolumePm(TInt aPm);                  // 0..1000, says nothing (a finger is on the slider)
     CVolKeys& VolKeys() { return *iVol; }
     // ---- sound effects (equaliser, bass boost, stereo widening, loudness)
     CSoundFx& SoundFx() { return *iFx; }
@@ -193,8 +197,9 @@ private:
     TPlayerState iState;
     TBuf<96> iMessage;
     TInt iPosMs, iOpenedMs, iAudioDurMs, iLocalDurMs;
+    TBool iOffline;
     TBool iWantPlay, iOpening, iAudioReady, iAutoplay, iSleepAtEnd;
-    TInt iFails, iErrTicks, iVolStep, iNextTag, iSleepMin, iTickCount;
+    TInt iFails, iErrTicks, iVolStep, iVolPm, iNextTag, iSleepMin, iTickCount;
     TUint iLastToggleTick;
     TInt iStallPos, iStallTicks, iStallStage;   // stuck-playback watchdog (Bluetooth sinks can stall the decoder)
     TInt iSleepUntilTick;

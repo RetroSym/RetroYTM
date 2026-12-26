@@ -327,6 +327,8 @@ TInt CWorker::StartNet()
             return iFailErr ? iFailErr : KErrNotReady;
     }
     iM->iRetryNow = 0;
+    if (!iSs.Handle()) iSs.Connect();       // a failed ResetSs left it closed
+    if (!iSs.Handle()) { SetStuck(ETrue); BackOff(KErrNoMemory); return KErrNoMemory; }
     const char* how = "";
     TInt iap = PickIap(iJob->iIap, &how);
     if (iap <= 0) {

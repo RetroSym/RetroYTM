@@ -1,0 +1,13 @@
+NAME FLOW
+#include <eikon.rh>
+#include <avkon.rsg>
+#include <avkon.rh>
+#include <appinfo.rh>
+RESOURCE RSS_SIGNATURE { }
+RESOURCE TBUF r_default_document_name { buf = ""; }
+RESOURCE EIK_APP_INFO { }
+RESOURCE LOCALISABLE_APP_INFO r_flow_info
+    {
+    short_caption = "Flow test";
+    caption_and_icon = CAPTION_AND_ICON_INFO { caption = "Flow test"; };
+    }

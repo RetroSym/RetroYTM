@@ -24,7 +24,7 @@ _LIT(KFakeUiFlag, "E:\\Data\\RetroYTMN\\fakeui.txt");
 
 class CRealModel : public CBase, public MUiModel, public MServiceObserver, public MPlayerObserver,
                    public MLocalScanObserver, public MThumbObserver, public MUiThumbSource,
-                   public IExportTagger, public MVideoModeHost
+                   public IExportTagger, public MVideoModeHost, public MVideoDlObserver
     {
 public:
     static CRealModel* NewL(RFs& aFs);
@@ -40,17 +40,25 @@ public:
     const TDesC& FeedError(TInt aFeed);
     const CUiItem* Current() { return iCurrent; }
     TInt PlayState();
-    TInt PositionMs() { return iPlayer->PositionMs(); }
-    TInt DurationMs() { return iPlayer->DurationMs(); }
-    TInt AvailableMs() { return iPlayer->AvailableMs(); }
-    TInt BufferingPercent() { return iPlayer->BufferPercent(); }
+    TInt PositionMs();
+    TInt DurationMs();
+    TInt AvailableMs();
+    TInt BufferingPercent() { return VideoOn() ? -1 : iPlayer->BufferPercent(); }
+    void VideoText(TDes& aOut);
+    void LibraryItemsL(TInt aPivot, TBool aHiRes, RPointerArray<CUiItem>& aItems, TDes& aEmpty);
+    TInt HiResSongs();
+    void LocalFindL(const TDesC& aQuery, TInt aMax, RPointerArray<CUiItem>& aItems);
+    TInt LocalMatches(const TDesC& aQuery);
+    CUiFeedKeep* KeepFeed(TInt aFeed);
+    void RestoreFeed(TInt aFeed, CUiFeedKeep* aKeep);
     TBool Shuffle() { return iPlayer->Queue().Shuffle(); }
     TInt Repeat() { return iPlayer->Queue().Repeat(); }
-    TInt VolumePermille() { return iPlayer->Volume() * 100; }
+    TInt VolumePermille() { return iPlayer->VolumePm(); }
     TInt PlayerFormat(TDes& aOut);
     TInt AvMode();
+    TInt VideoHeight() { return VideoOn() ? iVideoMode->Height() : 0; }
     TBool VideoBar() { return iVideoMode && iVideoMode->Mini(); }
-    void PlaceVideoBar(const TRect& aRect) { if (iVideoMode) iVideoMode->PlaceMini(aRect); }
+    void PlaceVideoBar(const TRect& aRect, TInt aTurn) { if (iVideoMode) { iVideoMode->SetTurn(aTurn); iVideoMode->PlaceMini(aRect); } }
     // MVideoModeHost (the player's Song / Video switch)
     void VmToast(const TDesC& aText) { Toast(aText); }
     void VmChanged() { Notify(EChgPlayer); }
@@ -60,9 +68,17 @@ public:
     TInt VmChoose(const TDesC& aTitle, const MDesCArray& aOptions) { return Choose(aTitle, aOptions); }
     TBool VmSameMoment();
     void VmClosePlayer() { if (iHost) iHost->HostPlayerClose(); }
+    void VmPosition() { Notify(EChgPosition); }
+    TBool VmBare() { return iHost && iHost->HostGpu(); }
+    void VmPointer(const TPointerEvent& aEvent) { if (iHost) iHost->HostPointer(aEvent); }
     TInt VmHeight() { return iVideoHeight; }
     void VmSetHeight(TInt aHeight) { iVideoHeight = aHeight; }
     void VmRestoreRotation();
+    TInt VmNextVideo();
+    // MVideoDlObserver
+    void VdProbed(TInt aErr, const TDesC& aMsg);
+    void VdProgress();
+    void VdDone(const TQItem& aSong, TInt aErr, const TDesC& aMsg);
     void AvModeL(TInt aArg);
     TInt Queue(const RPointerArray<CUiItem>*& aItems) { aItems = &iQueue; return iPlayer->Queue().Index(); }
     TInt Lyrics(const CUiLyrics*& aLyrics);
@@ -79,6 +95,12 @@ public:
     void More(TInt aFeed);
     TBool MoreBusy(TInt aFeed);
     TInt DownloadMark(const CUiItem& aItem);
+    TInt VideoLoading(const CUiItem& aItem, TDes& aLine);
+    TInt VideoNow(const CUiItem* aSong);
+    void VideoTotals(TInt& aCount, TInt& aMb);
+    CLocalScan* LocalMusic();
+    CUiItem* LocalSongL(const TDesC8& aId);
+    TInt CoverSrc(const TDesC8& aId, TDes& aFile, TDes& aSong);
     void Bulk(TInt aOp, const RPointerArray<CUiItem>& aItems);
     TBool Eq(TUiEq& aOut);
     void SetEq(TInt aWhat, TInt aArg, TInt aValue);
@@ -89,6 +111,13 @@ public:
     void NetIdleTick();                 // once a second: close the idle connection while music plays (radio coexistence)
 
 private:
+    TBool VideoOn();
+    void GroupRowsL(TInt aKind, TBool aHiRes, RPointerArray<CUiItem>& aItems);
+    TInt PlayableCount(const RQItemArray& aItems);
+    void PlaylistRowsL(RPointerArray<CUiItem>& aItems);
+    void PlayGroupL(const CUiItem& aItem, TInt aHow);
+    void SleepRow(TDes& aOut);
+    TBool iLibQuiet;                   // the account's playlists for the library, asked for by nobody
     void WentOffline();
     void SaveResume();
     void RestoreResume();
@@ -157,11 +186,38 @@ private:
     void QueueMenuL(TInt aIndex);
     void PlayerMenuL();
     void AppMenuL();
+    void AccountMenuL();
     void AddToPlaylistL(const CUiItem& aItem);
     void BulkL(TInt aOp, const RPointerArray<CUiItem>& aItems);
     void ChoosePlaylistL();
     void ToggleDownload(const CUiItem& aItem);
-    void DlLabel(const CUiItem& aItem, TDes& aOut);
+    // the menu rows of what a song has on the phone or can get; their ids are TDlRow
+    enum TDlRow { EDlAsk = 100, EDlSong, EDlVideo };
+    void DlRowsL(const CUiItem& aItem, RArray<TInt>& aWhat, CDesCArray& aRows);
+    TBool DlRowL(TInt aRow, const CUiItem& aItem);
+    void AskDownloadL(const CUiItem& aItem, TBool aVideoOnly);
+    void DownloadSheetL();
+    static TInt SheetCb(TAny* aSelf);
+    static TInt NextVideoCb(TAny* aSelf);
+    TInt VideoOf(const CUiItem& aItem);            // index in iVidDl of its video, -1 none
+    TBool VideoSaved(const CUiItem& aItem);
+    void VideoSub(TInt aI, TDes& aOut);            // "360p, 25 MB"
+    CUiItem* VideoItemL(TInt aI);
+    void VideoMenuL(TInt aI);
+    void PlaySavedL(TInt aI);
+    void RefreshDownloads();
+    void DownloadsSub(TDes& aOut);
+    TInt ChooseIt(const TDesC& aTitle, const MDesCArray& aOptions);
+    CVideoDl* iVidDl;
+    CAsyncCallBack* iSheetCb;       // the download sheet, once its choices are known
+    CAsyncCallBack* iNextVidCb;
+    CUiItem* iDlItem;               // the song it is for
+    TBool iDlVideoOnly;
+    TInt iDlErr;
+    TBuf<80> iDlMsg;
+    TInt iModal;                    // menus and keyboards open now
+    TBool iSheetDue;
+    TBuf<24> iVidRun;               // the song whose video was opened from the list of videos
     void SleepMenuL();
     void LibraryL(TInt aArg);
     void YtLibrary(TLibraryKind aKind);
@@ -172,14 +228,18 @@ private:
     CAsyncCallBack* iSoon;
     TInt iSoonKey;
     void KeptSubL(CUiItem& aIt, const TQItem& aQ);
+    TBool IsHiresId(const TDesC& aId);
+    RArray<TUint> iHiresIds;
+    TInt iHiresGen;
+    TBool iHiresMade;
     void LocalHubKeptL(RPointerArray<CUiItem>& aItems);
     void ApplyOfflineRoot();
     CUiItem* LocalItemL(const CLocalSong& aS);
     yt::Str iScrId, iScrT, iScrA, iScrAl;   // scratch for LocalItemL
     const RArray<TLocGroup>& LocGroupsL(TInt aKind, TBool aHiRes);
     void HiresCountsL(TInt& aSongs, TInt& aArtists);
-    RArray<TLocGroup> iLocG[7];        // kept groups: kinds 0-3, hi-res artists / albums / languages
-    TInt iLocGGen[7];                  // CLocalScan::Gen() they were built for (0 = none)
+    RArray<TLocGroup> iLocG[10];       // kept groups: kinds 0-4, then the same of the hi-res songs
+    TInt iLocGGen[10];                 // CLocalScan::Gen() they were built for (0 = none)
     void LocalHubL(RPointerArray<CUiItem>& aItems);
     void LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle);
     void LocalOpenL(const CUiItem& aItem);

@@ -46,7 +46,7 @@ enum TUiIcon
     EIcGear, EIcPerson, EIcMore, EIcHomeO, EIcExploreO, EIcLibraryO, EIcHeart, EIcHeartOn,
     EIcQueue, EIcShuffle, EIcPlus, EIcMinus, EIcRepeat, EIcRepeat1, EIcThumbUp, EIcThumbUpOn,
     EIcThumbDown, EIcClose, EIcLogo, EIcNote, EIcLibrary, EIcDl, EIcRadio, EIcClock,
-    EIcRewind, EIcFull, EIcFullExit, EIcHeadphones, EIcVideoBox   // the video screen and the Song / Video switch
+    EIcRewind, EIcFull, EIcFullExit, EIcHeadphones, EIcVideoBox, EIcLyrics, EIcVolLo, EIcVolHi, EIcFf, EIcRew, EIcList, EIcEq /* UiEqIcon */   // the video screen and the Song / Video switch
     };
 
 // Fonts by (pixel size, bold), fetched once from a bitmap device.

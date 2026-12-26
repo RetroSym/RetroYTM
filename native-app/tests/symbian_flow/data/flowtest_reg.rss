@@ -1,0 +1,10 @@
+#include <appinfo.rh>
+#include <flowtest.rsg>
+UID2 KUidAppRegistrationResourceFile
+UID3 0xE7A3D518
+RESOURCE APP_REGISTRATION_INFO
+    {
+    app_file = "flowtest";
+    localisable_resource_file = "\\resource\\apps\\flowtest";
+    localisable_resource_id = R_FLOW_INFO;
+    }

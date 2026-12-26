@@ -139,7 +139,8 @@ enum TUiActType
     EActEq,            // the equaliser: arg 0 close, 1 the quick sheet, 2 the full screen
     EActLyric,         // a tap on a synced lyric line: play from it (arg = the line's time in ms)
     EActOffline,       // the Online / Offline chip in the top bar: switch offline mode
-    EActAvMode         // the player's Song / Video switch: arg 0 song, 1 video
+    EActAvMode,        // the player's Song / Video switch: arg 0 song, 1 video
+    EActFindLocal      // search the music on this phone
     };
 
 class TUiAction

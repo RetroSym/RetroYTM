@@ -63,7 +63,7 @@ void CYtmAppUi::ConstructL()
     UiLogOpen();
     TBuf<16> ver;
     ver.Copy(_L8(RYTMN_VERSION));
-    UiLog(_L("RetroYTM native %S start"), &ver);
+    UiLog(_L("RetroYTM %S start"), &ver);
     TPtrC how(land ? _L("auto rotation") : _L("portrait"));
     UiLog(_L("display %dx%d: %S by default"), dw, dh, &how);
     UiLog(_L("boot: appui base constructed"));
@@ -110,6 +110,7 @@ void CYtmAppUi::ConstructPartsL()
         }
     UiLog(_L("boot: add view to stack"));
     AddToStackL(iView);
+    if (!fake) iView->StartGpu();
     if (fake) iView->ShowBenchL();
     iFg = ETrue;
     iHb = CPeriodic::NewL(CActive::EPriorityStandard);
@@ -205,7 +206,7 @@ void CYtmAppUi::HandleForegroundEventL(TBool aForeground)
     iFg = aForeground;
     // music keeps playing in the background / with the screen off: only drawing pauses
     if (iReal) iReal->SetForeground(aForeground);
-    if (aForeground && iView) iView->DrawNow();
+    if (iView) iView->SetForeground(aForeground);
     }
 
 LOCAL_C CApaApplication* NewApplication() { return new CYtmApplication; }
