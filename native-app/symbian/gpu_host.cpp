@@ -393,7 +393,6 @@ void CGpuHost::GpuDo(TInt aWhat, TInt aArg, const CUiItem* aItem)
         if (iUi) iUi->AlbumsChanged();
         return;
         }
-    if (aWhat == EGpuLibrary && GpuHiresOn()) aWhat = EGpuHires;       // the library's own hi-res page
     iView.GpuDo(aWhat, aArg, aItem);
     }
 

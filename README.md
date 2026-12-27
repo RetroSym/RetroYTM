@@ -2,7 +2,7 @@
 
 A native C++ music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch). No Python, no relay: it talks HTTPS straight to the music service with [RetroTLS](https://github.com/RetroSym/retrotls-s60) (BearSSL). Inspired by the desktop client ytm-rs.
 
-Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.4.41**.
+Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.4.42**.
 
 <img src="docs/screens/flow.jpg" width="180" alt="Cover flow"> <img src="docs/screens/hires.jpg" width="180" alt="Cover flow with Hi-Res on"> <img src="docs/screens/library.jpg" width="180" alt="Library tiles"> <img src="docs/screens/player.jpg" width="180" alt="Player"> <img src="docs/screens/video.jpg" width="180" alt="Music video">
 
@@ -11,7 +11,7 @@ Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/R
 ### What it does
 - **New look (0.4)**, drawn by the graphics chip on phones with a 360x640 screen: a cover flow you swipe through, album pages in the colours of the cover, and a player that slides up. Inspired by the Symbian player Overflow.
 - **Library and Cover flow button** at the top: one tap goes to a page of tiles (Songs, Videos, Albums, Artists, Playlists, Hi-Res, Downloads, Folders, Languages) and back.
-- **Hi-Res button** in the offline cover flow: it turns gold and the covers change to your hi-res music. An album has one cover, a mix by many artists has one cover per song. While it is on, Library opens the Hi-Res page. Tap it again for all music.
+- **Hi-Res button** in the offline cover flow: it turns gold and the covers change to your hi-res music. An album has one cover, a mix by many artists has one cover per song. Tap it again for all music.
 - **Video downloads**: download the song, its music video, or both. You choose the resolution first and see the progress. Videos are saved under their own title in `F:\YT` and play offline from Library > Videos.
 - **Video quality and full screen**: change the resolution while watching, and double tap the picture to jump 10 seconds. The song and its video each remember where you left them.
 - **Hold next or previous** to seek inside the song.
@@ -76,6 +76,7 @@ Tested by hand on a real Nokia 808:
 
 - 2026-12-26 (0.4.38): the new look in portrait and landscape, all library tiles offline and online, song and video playback, video downloads, saved videos offline, and pausing while a video loads.
 - 2026-12-27 (0.4.41): the Hi-Res button in the cover flow (portrait), and a saved 1280x536 video after a restart of the phone.
+- 2026-12-27 (0.4.42): the Library button from the Hi-Res cover flow and from the online page.
 
 Not tested: streams going on in a lower quality when graphics memory is short, the Hi-Res button in landscape, flight mode end to end, sleep timer, the older interface since 0.4, the headset pause key while a video loads, and holding the phone sideways the other way round.
 

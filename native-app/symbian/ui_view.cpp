@@ -2026,7 +2026,6 @@ void CUiView::GpuDo(TInt aWhat, TInt aArg, const CUiItem* aItem)
         {
     case EGpuLibrary: OpenTiles(ETrue); break;
     case EGpuTile: OpenTile(aArg); break;
-    case EGpuHires: if (!iGpuLib) iPivot = EPvHires; OpenLibrary(); break;
     case EGpuSearch:
         a.iType = EActSearch;
         DoAction(a);
