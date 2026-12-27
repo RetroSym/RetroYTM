@@ -63,7 +63,9 @@ public:
     ~CCovers();
     // the entry for this cover; aWant: load it (the first one wanted in a frame goes first)
     CCover* Get(const TDesC8& aId, TBool aWant);
-    void Pump(TInt64 aNow);                 // end of a frame: start one load, forget old covers
+    // end of a frame: start one load, forget old covers. aVideo: a video is up, keep few: the
+    // phone's video decoder needs the graphics memory (it prepares with -12017 without it)
+    void Pump(TInt64 aNow, TBool aVideo);
     void Arrived(const TDesC8& aId);        // its file is on the phone now
     TBool Step(TReal32 aDt);                // fades; ETrue while one runs
     TBool Busy() const { return iWorker->IsActive(); }
@@ -73,12 +75,12 @@ private:
     void Done(TInt aErr);
     void DecodeL(RFs& aFs);
     CCover* Find(const TDesC8& aId);
-    enum { KKeep = 48 };
+    enum { KKeep = 48, KKeepVideo = 8 };
     MGpuHost& iHost;
     MGpuKick& iKick;
     CGpuWorker* iWorker;
     RPointerArray<CCover> iAll;
-    TUint32 iClock;
+    TUint32 iClock, iFrame;                 // iFrame: iClock at the end of the last frame
     CCover* iWant;
     CCover* iLoading;
     // the job

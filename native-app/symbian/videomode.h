@@ -88,6 +88,7 @@ private:
     void EndLeave() { if (iLeaving) DoLeave(); }
     static TInt LeaveCb(TAny* aSelf) { static_cast<CVideoMode*>(aSelf)->DoLeave(); return 0; }
     void StartFetch(TInt aVideoMs);
+    TInt AskHeight() { return iLower ? iLower : iHost.VmHeight(); }
     void MenuL();
     void AvFound(TBool aOk, const yt::AvPair& aPair);
     void Resolved(TBool aOk);
@@ -150,6 +151,7 @@ private:
     TInt iKeptMs;               // where the video of iKeptFor was left: it goes on from there
     TBuf8<16> iKeptFor;
     TBool iPanelDown;
+    TInt iLower;                // the phone had no room for the chosen quality: this one, for this video (0 no)
     TRect iMiniRect;            // where the video bar is
 };
 #endif

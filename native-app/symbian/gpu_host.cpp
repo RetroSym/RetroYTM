@@ -77,8 +77,9 @@ CGpuHost::~CGpuHost()
     delete iLock;
     delete iLostCb;
     if (iLoaded) iLib.Close();
-    iSongs.ResetAndDestroy();
+    ResetSongs();
     iAlbums.Close();
+    iHrAlbums.Close();
     iHome.Close();
     }
 
@@ -132,10 +133,17 @@ TInt CGpuHost::FlowOrder(const TAlbum& a, const TAlbum& b)
 
 static HBufC* CopyL(const HBufC* aText) { return aText ? aText->AllocL() : HBufC::NewL(0); }
 
-void CGpuHost::GroupL(CLocalScan& aScan)
+void CGpuHost::ResetSongs()
     {
     iAlbums.Reset();
+    iHrAlbums.Reset();
+    iHrSongs.Reset();
     iSongs.ResetAndDestroy();
+    }
+
+void CGpuHost::GroupL(CLocalScan& aScan)
+    {
+    ResetSongs();
     for (TInt i = 0; i < aScan.Count(); i++)
         {
         const CLocalSong& l = aScan.At(i);
@@ -151,28 +159,50 @@ void CGpuHost::GroupL(CLocalScan& aScan)
         CleanupStack::Pop(s);
         }
     iSongs.Sort(TLinearOrder<CSong>(Order));
-    for (TInt i = 0; i < iSongs.Count(); i++)
+    for (TInt i = 0; i < iSongs.Count(); i++) if (iSongs[i]->iHires) iHrSongs.AppendL(iSongs[i]);
+    AlbumsL(iSongs, iAlbums, EFalse);
+    AlbumsL(iHrSongs, iHrAlbums, ETrue);
+    }
+
+// aSongs: in Order. aSplit: a mix (one album name, many artists) makes one entry per song
+void CGpuHost::AlbumsL(const RPointerArray<CSong>& aSongs, RArray<TAlbum>& aOut, TBool aSplit)
+    {
+    for (TInt i = 0; i < aSongs.Count(); i++)
         {
-        if (i && AlbumOrder(*iSongs[i - 1], *iSongs[i]) == 0) { iAlbums[iAlbums.Count() - 1].iCount++; continue; }
+        if (i && AlbumOrder(*aSongs[i - 1], *aSongs[i]) == 0) { aOut[aOut.Count() - 1].iCount++; continue; }
         TAlbum a;
         a.iFirst = i; a.iCount = 1;
-        a.iTitle.Set(*iSongs[i]->iAlbum);
-        iAlbums.AppendL(a);
+        a.iTitle.Set(*aSongs[i]->iAlbum);
+        aOut.AppendL(a);
         }
     // whose album: the artist of at least half of its songs
-    for (TInt k = 0; k < iAlbums.Count(); k++)
+    for (TInt k = 0; k < aOut.Count(); k++)
         {
-        TAlbum& a = iAlbums[k];
+        TAlbum& a = aOut[k];
         TInt best = 0, at = a.iFirst;
         for (TInt i = a.iFirst; i < a.iFirst + a.iCount && best * 2 < a.iCount; i++)
             {
             TInt n = 0;
-            for (TInt j = i; j < a.iFirst + a.iCount; j++) if (iSongs[i]->iArtist->CompareF(*iSongs[j]->iArtist) == 0) n++;
+            for (TInt j = i; j < a.iFirst + a.iCount; j++) if (aSongs[i]->iArtist->CompareF(*aSongs[j]->iArtist) == 0) n++;
             if (n > best) { best = n; at = i; }
             }
-        a.iArtist.Set(best * 2 >= a.iCount ? TPtrC(*iSongs[at]->iArtist) : TPtrC(KVarious));
+        a.iArtist.Set(best * 2 >= a.iCount ? TPtrC(*aSongs[at]->iArtist) : TPtrC(KVarious));
         }
-    iAlbums.Sort(TLinearOrder<TAlbum>(FlowOrder));
+    for (TInt k = aSplit ? aOut.Count() - 1 : -1; k >= 0; k--)
+        {
+        TAlbum a = aOut[k];
+        if (a.iCount < 2 || a.iArtist != KVarious) continue;
+        aOut.Remove(k);
+        for (TInt i = a.iFirst; i < a.iFirst + a.iCount; i++)
+            {
+            TAlbum s;
+            s.iFirst = i; s.iCount = 1;
+            s.iTitle.Set(*aSongs[i]->iTitle);
+            s.iArtist.Set(*aSongs[i]->iArtist);
+            aOut.AppendL(s);
+            }
+        }
+    aOut.Sort(TLinearOrder<TAlbum>(FlowOrder));
     }
 
 TBool CGpuHost::LibraryChanged()
@@ -182,8 +212,10 @@ TBool CGpuHost::LibraryChanged()
     TUiPerf perf("album groups", ls->Count());
     iGen = ls->Gen();
     TRAPD(e, GroupL(*ls));
-    if (e != KErrNone) { iAlbums.Reset(); iSongs.ResetAndDestroy(); }
-    UiLog(_L("gpu: %d albums of %d songs (%d)"), iAlbums.Count(), iSongs.Count(), e);
+    if (e != KErrNone) ResetSongs();
+    if (!iHrSongs.Count()) iHiresOn = EFalse;
+    UiLog(_L("gpu: %d albums of %d songs, hi-res %d of %d (%d)"), iAlbums.Count(), iSongs.Count(),
+          iHrAlbums.Count(), iHrSongs.Count(), e);
     if (iUi) iUi->AlbumsChanged();
     return ETrue;
     }
@@ -233,7 +265,7 @@ void CGpuHost::GpuAlbum(TInt aAlbum, TGpuAlbum& aOut)
         aOut.iArtist.Set(it->iSub->Length() ? *it->iSub : *it->iArtist);
         return;
         }
-    const TAlbum& a = iAlbums[aAlbum];
+    const TAlbum& a = Albums()[aAlbum];
     aOut.iTitle.Set(a.iTitle.Length() ? a.iTitle : TPtrC(KNoAlbum));
     aOut.iArtist.Set(a.iArtist.Length() ? a.iArtist : TPtrC(KNoArtist));
     aOut.iSongs = a.iCount;
@@ -248,8 +280,8 @@ TBool CGpuHost::GpuAlbumCover(TInt aAlbum, TInt aTry, TPtrC8& aId)
         aId.Set(*iHome[iSource - 1]->iItems[aAlbum]->iThumb);
         return aTry == 0 && aId.Length();
         }
-    if (aTry >= Min(3, iAlbums[aAlbum].iCount)) return EFalse;
-    aId.Set(iSongs[iAlbums[aAlbum].iFirst + aTry]->iId);
+    if (aTry >= Min(3, Albums()[aAlbum].iCount)) return EFalse;
+    aId.Set(Songs()[Albums()[aAlbum].iFirst + aTry]->iId);
     return ETrue;
     }
 
@@ -258,8 +290,8 @@ void CGpuHost::GpuSong(TInt aAlbum, TInt aSong, TPtrC& aTitle, TDes8& aId, TInt&
     aId.Zero();
     aHires = EFalse;
     aSecs = 0;
-    if (iSource || aAlbum < 0 || aAlbum >= iAlbums.Count() || aSong < 0 || aSong >= iAlbums[aAlbum].iCount) return;
-    const CSong& s = *iSongs[iAlbums[aAlbum].iFirst + aSong];
+    if (iSource || aAlbum < 0 || aAlbum >= Albums().Count() || aSong < 0 || aSong >= Albums()[aAlbum].iCount) return;
+    const CSong& s = *Songs()[Albums()[aAlbum].iFirst + aSong];
     aTitle.Set(*s.iTitle);
     aId.Copy(s.iId);
     aSecs = s.iSecs;
@@ -268,9 +300,9 @@ void CGpuHost::GpuSong(TInt aAlbum, TInt aSong, TPtrC& aTitle, TDes8& aId, TInt&
 
 void CGpuHost::AlbumItemsL(TInt aAlbum, RPointerArray<CUiItem>& aOut)
     {
-    for (TInt i = 0; aAlbum >= 0 && aAlbum < iAlbums.Count() && i < iAlbums[aAlbum].iCount; i++)
+    for (TInt i = 0; aAlbum >= 0 && aAlbum < Albums().Count() && i < Albums()[aAlbum].iCount; i++)
         {
-        CUiItem* it = iModel.LocalSongL(iSongs[iAlbums[aAlbum].iFirst + i]->iId);
+        CUiItem* it = iModel.LocalSongL(Songs()[Albums()[aAlbum].iFirst + i]->iId);
         if (!it) continue;                  // the file went away since
         CleanupStack::PushL(it);
         aOut.AppendL(it);
@@ -289,9 +321,9 @@ void CGpuHost::GpuPlayAlbum(TInt aAlbum, TInt aSong, TBool aShuffle)
 
 void CGpuHost::GpuSongMenu(TInt aAlbum, TInt aSong)
     {
-    if (iSource || aAlbum < 0 || aAlbum >= iAlbums.Count() || aSong >= iAlbums[aAlbum].iCount) return;
+    if (iSource || aAlbum < 0 || aAlbum >= Albums().Count() || aSong >= Albums()[aAlbum].iCount) return;
     CUiItem* it = NULL;
-    TRAPD(e, it = iModel.LocalSongL(iSongs[iAlbums[aAlbum].iFirst + aSong]->iId));
+    TRAPD(e, it = iModel.LocalSongL(Songs()[Albums()[aAlbum].iFirst + aSong]->iId));
     if (e == KErrNone && it) iModel.Command(ECmdItemMenu, it, 0);
     delete it;
     }
@@ -355,6 +387,13 @@ void CGpuHost::GpuDo(TInt aWhat, TInt aArg, const CUiItem* aItem)
         if (a.iItem) iView.GpuDo(EGpuOpen, 0, a.iItem);
         return;
         }
+    if (aWhat == EGpuHires)
+        {
+        iHiresOn = !iHiresOn;
+        if (iUi) iUi->AlbumsChanged();
+        return;
+        }
+    if (aWhat == EGpuLibrary && GpuHiresOn()) aWhat = EGpuHires;       // the library's own hi-res page
     iView.GpuDo(aWhat, aArg, aItem);
     }
 

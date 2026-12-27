@@ -64,4 +64,5 @@ private:
     TReal32 iDx;
     GLfloat iPosBuf[KMaxVtx * 4];
     };
+void GpuMemLog(MGpuHost& aHost);     // to the log: how much graphics memory is used, and by whom
 #endif

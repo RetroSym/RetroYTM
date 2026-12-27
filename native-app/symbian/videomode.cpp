@@ -2,6 +2,7 @@
 #include <badesca.h>
 #include <coemain.h>
 #include <w32std.h>
+#include <mmf/common/mmferrors.h>
 #include "videomode.h"
 #include "player.h"
 #include "ui_gfx.h"
@@ -106,6 +107,7 @@ void CVideoMode::Resolved(TBool aOk)
         return;
     }
     iVideoId.Copy(tc::Ptr8(iPair.videoId));
+    iLower = 0;
     TRAPD(err, Enter());
     if (err != KErrNone) {
         LogF("video mode: enter %d", err);
@@ -175,11 +177,11 @@ void CVideoMode::Enter()
 void CVideoMode::StartFetch(TInt aVideoMs)
 {
     TBuf<16> q;
-    q.Format(_L("%dp"), iHost.VmHeight());
+    q.Format(_L("%dp"), AskHeight());
     iScreen->SetQualityLabel(q);
     iScreen->SetProgress(_L("Getting the video"), 0);
     if (iFetch->Busy()) iFetch->Cancel();
-    TInt err = iFetch->Start(iVideoId, iHost.VmHeight(), EFalse, aVideoMs);
+    TInt err = iFetch->Start(iVideoId, AskHeight(), EFalse, aVideoMs);
     LogF("video mode: fetch start %d", err);
     if (err != KErrNone) {
         TBuf<64> m;
@@ -336,7 +338,21 @@ void CVideoMode::SongPlays()
 void CVideoMode::VideoEnded() { Leave(ETrue); }
 void CVideoMode::VideoNext() { Leave(ETrue); }
 void CVideoMode::VideoMenu() { TRAP_IGNORE(MenuL()); }
-void CVideoMode::VideoError(TInt aErr) { LogF("video mode: video error %d", aErr); }
+void CVideoMode::VideoError(TInt aErr)
+{
+    LogF("video mode: video error %d", aErr);
+    // too little graphics memory for this size: the next smaller one from the same place
+    // (a file on the phone has no other sizes: Qualities is empty)
+    if (aErr != KErrMMPartialPlayback || !Shown()) return;
+    const RArray<TInt>& qs = iFetch->Qualities();
+    TInt h = 0;
+    for (TInt i = 0; i < qs.Count(); i++) if (qs[i] < iFetch->Height()) h = Max(h, qs[i]);
+    if (!h) return;
+    LogF("video mode: again at %dp", h);
+    iLower = h;
+    iStartVideoMs = iLastVideoMs;
+    StartFetch(iLastVideoMs);
+}
 
 void CVideoMode::VideoStarted()
 {
@@ -405,6 +421,7 @@ void CVideoMode::QualityMenuL()
     CleanupStack::PopAndDestroy(o);
     if (k >= 0 && k < hs.Count() && Shown()) {
         iHost.VmSetHeight(hs[k]);
+        iLower = 0;
         iFetch->SetExact(ETrue);
         TInt pos = iScreen->HasVideo() ? iScreen->PositionMs() : iLastVideoMs;
         iScreen->CloseVideo();

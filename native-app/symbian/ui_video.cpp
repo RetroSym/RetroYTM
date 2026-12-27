@@ -4,6 +4,7 @@
 #include <aknappui.h>
 #include <gdi.h>
 #include <akndef.h>
+#include <mmf/common/mmferrors.h>
 #include "ui_video.h"
 #include "ui_gfx.h"
 #include "log.h"
@@ -19,6 +20,8 @@ const TInt KSwipeDown = 90;           // px
 const TInt KMiniLine = 3;             // the bar's progress line
 const TInt KTickUs = 500000;
 const TInt KFirstPictureUs = 400000; // a part has drawn something by then
+const TInt KRetryUs = 1000000;      // between tries while the phone's video decoder is busy
+const TInt KRetries = 3;
 const TInt KBarsTicks = 8;          // 4 s
 const TInt64 KDoubleTapUs = 400000;
 const TInt KJumpMs = 10000;
@@ -77,6 +80,7 @@ void CVideoScreen::ConstructL()
     Window().SetBackgroundColor(KBg);
     iTick = CPeriodic::NewL(CActive::EPriorityStandard);
     iFirst = CPeriodic::NewL(CActive::EPriorityStandard);
+    iRetry = CPeriodic::NewL(CActive::EPriorityStandard);
     SetExtentToWholeScreen();
     MakeVisible(EFalse);
     ActivateL();
@@ -90,6 +94,7 @@ CVideoScreen::~CVideoScreen()
     CloseVideo();
     delete iTick;
     delete iFirst;
+    delete iRetry;
     delete iCtl;
 }
 
@@ -258,9 +263,15 @@ void CVideoScreen::ShowLoading()
 
 void CVideoScreen::OpenL(const TDesC& aPath, TInt aStartMs)
 {
-    CloseVideo();
     iPath = aPath;
     iStartMs = aStartMs;
+    iRetries = iStream ? 1 : KRetries;      // a stream has smaller sizes to go on with (VideoError)
+    OpenFileL();
+}
+
+void CVideoScreen::OpenFileL()
+{
+    CloseVideo();
     iFrame = TSize(0, 0);
     iMsg.Zero();
     iPermille = -1;
@@ -271,13 +282,14 @@ void CVideoScreen::OpenL(const TDesC& aPath, TInt aStartMs)
                                     iVideoArea);
     iState = EOpening;
     LogLine("video: open");
-    iVp->OpenFileL(aPath);
+    iVp->OpenFileL(iPath);
     DrawDeferred();
 }
 
 void CVideoScreen::CloseVideo()
 {
     if (iFirst) iFirst->Cancel();
+    if (iRetry) iRetry->Cancel();
     if (!iVp) return;
     iVp->Stop();
     iVp->Close();
@@ -353,13 +365,39 @@ void CVideoScreen::MvpuoEvent(const TMMFEvent& aEvent)
 void CVideoScreen::Fail(TInt aErr, const TDesC& aText)
 {
     LogF("video: failed %d", aErr);
+    // the phone could start only the sound or only the picture (its decoder is taken): the same
+    // file plays a moment later
+    TBool busy = aErr == KErrMMPartialPlayback || aErr == KErrMMVideoDevice;
+    if (busy && iVp) {
+        TBool sound = EFalse;
+        TRAPD(err, sound = iVp->AudioEnabledL());
+        LogF("video: busy, sound %d (%d), %d tries left", sound, err, iRetries);
+        if (iRetries > 0) {
+            iRetries--;
+            if (iState >= EReady) iStartMs = iPosMs;
+            CloseVideo();
+            ShowLoading();
+            iRetry->Start(KRetryUs, KRetryUs, TCallBack(RetryCb, this));
+            return;
+        }
+    }
     CloseVideo();
     iState = EFailed;
-    iMsg.Copy(aText.Left(iMsg.MaxLength() - 12));
+    iMsg.Copy((busy ? (const TDesC&)_L("Too little graphics memory free") : aText)
+              .Left(iMsg.MaxLength() - 12));
     iMsg.AppendFormat(_L(" (%d)"), aErr);
     ShowBars(ETrue);
     Changed();
     iObs.VideoError(aErr);
+}
+
+TInt CVideoScreen::RetryCb(TAny* aSelf)
+{
+    CVideoScreen* s = (CVideoScreen*)aSelf;
+    s->iRetry->Cancel();
+    TRAPD(err, s->OpenFileL());
+    if (err != KErrNone) s->Fail(err, _L("The phone cannot open this video"));
+    return 0;
 }
 
 void CVideoScreen::Pause()

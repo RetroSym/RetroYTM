@@ -260,3 +260,47 @@ GLuint CGl2d::Texture565(const TUint16* aBits, TInt aW, TInt aH)
     {
     return Texture(GL_RGB, GL_UNSIGNED_SHORT_5_6_5, aBits, aW, aH);
     }
+
+// Who holds the graphics chip's own memory (the 808 has 128 MB of it, apart from the RAM). The video
+// decoder needs some: without it CVideoPlayerUtility prepares with -12017 (sound only).
+void GpuMemLog(MGpuHost& aHost)
+    {
+    typedef EGLBoolean (*TQuery)(EGLDisplay, EGLint, EGLint*, EGLint, EGLint*);
+    TQuery q = (TQuery)eglGetProcAddress("eglQueryProfilingDataNOK");
+    EGLDisplay dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (!q || dpy == EGL_NO_DISPLAY) { GpuLogF(aHost, _L("gpu mem: not known")); return; }
+    const TInt KMaxInts = 1024;
+    EGLint* d = new EGLint[KMaxInts];
+    if (!d) return;
+    EGLint n = 0;
+    if (!q(dpy, 3, d, KMaxInts, &n)) { GpuLogF(aHost, _L("gpu mem: 0x%x"), eglGetError()); n = 0; }
+    TUint64 pid = 0;
+    TInt own = 0;
+    for (TInt i = 0; i + 1 < Min((TInt)n, KMaxInts); i += 2)
+        {
+        TInt v = d[i + 1];
+        switch (d[i])
+            {
+        case 0x3070: GpuLogF(aHost, _L("gpu mem: total %d KB"), v / 1024); break;
+        case 0x3071: GpuLogF(aHost, _L("gpu mem: used %d KB"), v / 1024); break;
+        case 0x3072:                        // a 64-bit id: one more number
+            pid = (TUint32)v;
+            if (i + 2 < n) pid |= (TUint64)(TUint32)d[i + 2] << 32;
+            i++;
+            break;
+        case 0x3073: own = v; break;
+        case 0x3074:
+            if (own + v >= 512 * 1024)
+                {
+                RProcess p;
+                TFullName name(_L("?"));
+                if (p.Open(TProcessId(pid)) == KErrNone) { name = p.FullName(); p.Close(); }
+                TPtrC nm(name.Left(60));
+                GpuLogF(aHost, _L("gpu mem: %S own %d KB shared %d KB"), &nm, own / 1024, v / 1024);
+                }
+            break;
+        default: GpuLogF(aHost, _L("gpu mem: 0x%x %d"), d[i], v);
+            }
+        }
+    delete[] d;
+    }

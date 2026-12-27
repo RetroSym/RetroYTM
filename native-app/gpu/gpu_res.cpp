@@ -136,17 +136,21 @@ void CCovers::Arrived(const TDesC8& aId)
     if (c && c->iState == CCover::EWaiting) { c->iState = CCover::EIdle; c->iAsked = 0; }
     }
 
-void CCovers::Pump(TInt64 aNow)
+void CCovers::Pump(TInt64 aNow, TBool aVideo)
     {
     CCover* w = iWant;
     iWant = NULL;
+    TUint32 shown = iFrame;
+    iFrame = iClock;
     if (iWorker->IsActive()) return;
-    if (iAll.Count() > KKeep)
+    while (iAll.Count() > (aVideo ? KKeepVideo : KKeep))
         {
-        // the one not used for longest; never one that was wanted in this frame
+        // the one not used for longest; never one that was drawn or wanted in this frame
         TInt old = 0;
         for (TInt i = 1; i < iAll.Count(); i++) if (iAll[i]->iUse < iAll[old]->iUse) old = i;
-        if (iAll[old] != w) { delete iAll[old]; iAll.Remove(old); }
+        if (iAll[old]->iUse > shown) break;
+        delete iAll[old];
+        iAll.Remove(old);
         }
     if (!w || (w->iState == CCover::EWaiting && aNow - w->iAsked < 3000000)) return;
     TInt e = iHost.GpuCoverSrc(*w->iId, iFile, iSong);

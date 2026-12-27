@@ -260,6 +260,7 @@ private:
     TBuf<64> iKbPrompt;
     // video
     TRect iVideo;
+    TBool iVidMem;                          // a video was up in the last frame
     TReal32 iCtl;                           // full screen: the controls over the picture
     TBool iCtlOn;
     TInt64 iCtlT;                           // last touched

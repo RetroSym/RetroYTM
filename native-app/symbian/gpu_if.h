@@ -14,7 +14,7 @@ class RFs;
 enum TGpuDo
     {
     EGpuLibrary = 0,     // open the library over the flow
-    EGpuHires,           // the same, at its hi-res header
+    EGpuHires,           // the flow: only the hi-res songs, or everything again
     EGpuSearch,          // search: this phone's music, or YouTube Music when online
     EGpuAv,              // Song / Video switch, arg 0 song, 1 video, 2 the video's quality, 3 download the video
     EGpuOpen,            // aItem: a song or page from Related
@@ -98,6 +98,7 @@ public:
     virtual void GpuAlbum(TInt aAlbum, TGpuAlbum& aOut) = 0;
     virtual void GpuSong(TInt aAlbum, TInt aSong, TPtrC& aTitle, TDes8& aId, TInt& aSecs, TBool& aHires) = 0;   // aSecs 0: not known
     virtual TInt GpuHires() = 0;                     // hi-res songs on the phone
+    virtual TBool GpuHiresOn() = 0;                  // the flow shows only those
     virtual void GpuPlayAlbum(TInt aAlbum, TInt aSong, TBool aShuffle) = 0;
     virtual void GpuSongMenu(TInt aAlbum, TInt aSong) = 0;
     // a cover's file for a "loc:" id or picture address. KErrNone: aFile (and, for a song on the phone,

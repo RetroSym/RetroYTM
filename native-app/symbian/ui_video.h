@@ -173,6 +173,10 @@ private:
     TBool iHold;                                // pause was pressed before a part shows: it stops at its first picture
     CPeriodic* iFirst;                          // one shot after a part starts: its first picture is there
     static TInt FirstCb(TAny* aSelf);
+    CPeriodic* iRetry;                          // one shot: opens the file again, the phone's decoder was busy
+    TInt iRetries;                              // tries left for this file
+    void OpenFileL();
+    static TInt RetryCb(TAny* aSelf);
     TBool iShown;
     TBool iMini;                                // the video bar
     TBool iBare;

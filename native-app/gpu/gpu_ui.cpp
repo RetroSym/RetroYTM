@@ -277,9 +277,9 @@ void CGpuUi::Toast(const TDesC& aText)
 void CGpuUi::AlbumsChanged()
     {
     // the same album stays in the middle, or the same place
-    TInt n = iHost.GpuAlbums(), at = -1, src = iHost.GpuSource();
+    TInt n = iHost.GpuAlbums(), at = -1, src = iHost.GpuHiresOn() ? -1 : iHost.GpuSource();
     TBool same = src == iSrcAt && iAlbN > 0;
-    if (iOpenTo > 0 && iKeep && !src)
+    if (iOpenTo > 0 && iKeep && src <= 0)
         {
         TBuf8<32> id;
         TPtrC t;
@@ -541,9 +541,11 @@ void CGpuUi::DrawFlow(TReal32 /*aDt*/, TReal32 aOpen)
         TopRow(by, show, EFalse);
         if (!on && iHost.GpuHires())
             {
-            // its own door to the hi-res songs: files of this phone, so not on the online home
-            iGl->Rect(iGl->White(), 14, cy, 76, 32, 0xE9C46A, 0xE9C46A, show * (Pressed(AHires, 0) ? 1 - 0.3f * iPress : 1), 16, 1.4f);
-            iText->Draw(EFSub, _L("Hi-Res"), 52, cy + 16, 0x221A00, show, 0, CGpuText::ECentre);
+            // only the hi-res songs: files of this phone, so not on the online home
+            TBool hi = iHost.GpuHiresOn();
+            TUint32 bg = hi ? 0xE9C46A : 0x2E2E32;
+            iGl->Rect(iGl->White(), 14, cy, 76, 32, bg, bg, show * (Pressed(AHires, 0) ? 1 - 0.3f * iPress : 1), 16, 1.4f);
+            iText->Draw(EFSub, _L("Hi-Res"), 52, cy + 16, hi ? 0x221A00 : 0xEDEDED, show, 0, CGpuText::ECentre);
             if (show > 0.8f) Hot(AHires, 0, 9, cy - 5, 90, 40);
             }
         }
@@ -1269,7 +1271,9 @@ TBool CGpuUi::Frame()
         iHost.GpuLost();
         return EFalse;
         }
-    iCovers->Pump(now);
+    TBool vid = M().VideoBar();
+    iCovers->Pump(now, vid);
+    if (vid != iVidMem) { iVidMem = vid; GpuMemLog(iHost); }
     iText->Pump();
     if (iBarShows != bar) moving = ETrue;
     if (moving) iHost.GpuMoving();

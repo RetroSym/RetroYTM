@@ -27,11 +27,12 @@ public:
     const TDesC& GpuSourceName(TInt aSource);
     TInt GpuSource() { return iSource; }
     void GpuSetSource(TInt aSource);
-    TInt GpuAlbums() { return iSource ? iHome[iSource - 1]->iItems.Count() : (iOnline ? 0 : iAlbums.Count()); }
+    TInt GpuAlbums() { return iSource ? iHome[iSource - 1]->iItems.Count() : (iOnline ? 0 : Albums().Count()); }
     TBool GpuAlbumCover(TInt aAlbum, TInt aTry, TPtrC8& aId);
     void GpuAlbum(TInt aAlbum, TGpuAlbum& aOut);
     void GpuSong(TInt aAlbum, TInt aSong, TPtrC& aTitle, TDes8& aId, TInt& aSecs, TBool& aHires);
-    TInt GpuHires() { return iView.HiresCount(); }
+    TInt GpuHires() { return iHrSongs.Count(); }
+    TBool GpuHiresOn() { return iHiresOn && !iSource && !iOnline; }
     void GpuPlayAlbum(TInt aAlbum, TInt aSong, TBool aShuffle);
     void GpuSongMenu(TInt aAlbum, TInt aSong);
     TInt GpuCoverSrc(const TDesC8& aId, TDes& aFile, TDes& aSong);
@@ -72,6 +73,11 @@ private:
     struct TAlbum { TInt iFirst, iCount; TPtrC iTitle, iArtist; };
     CGpuHost(CUiView& aView, MUiModel& aModel, RFs& aFs) : iView(aView), iModel(aModel), iFs(aFs) {}
     void GroupL(CLocalScan& aScan);
+    static void AlbumsL(const RPointerArray<CSong>& aSongs, RArray<TAlbum>& aOut, TBool aSplit);
+    void ResetSongs();
+    // what the flow shows of this phone: everything, or the hi-res songs alone
+    const RPointerArray<CSong>& Songs() const { return iHiresOn ? iHrSongs : iSongs; }
+    const RArray<TAlbum>& Albums() const { return iHiresOn ? iHrAlbums : iAlbums; }
     static TInt AlbumOrder(const CSong& a, const CSong& b);
     static TInt Order(const CSong& a, const CSong& b);
     static TInt FlowOrder(const TAlbum& a, const TAlbum& b);
@@ -88,6 +94,9 @@ private:
     TInt iGen;
     RPointerArray<CSong> iSongs;            // by album, then title
     RArray<TAlbum> iAlbums;                 // by artist, then title
+    RPointerArray<CSong> iHrSongs;          // the hi-res ones of iSongs (not owned)
+    RArray<TAlbum> iHrAlbums;
+    TBool iHiresOn;
     RPointerArray<CUiShelf> iHome;          // the rows of Home the flow can show (the model's)
     TInt iSource;
     TBool iOnline;                          // the flow shows YouTube Music, never the phone's albums
