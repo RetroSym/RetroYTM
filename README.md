@@ -79,7 +79,7 @@ Tested by hand on a real Nokia 808:
 - 2026-12-27 (0.4.41): the Hi-Res button in the cover flow (portrait), and a saved 1280x536 video after a restart of the phone.
 - 2026-12-27 (0.4.42): the Library button from the Hi-Res cover flow and from the online page.
 - 2026-12-27 (0.4.45): starting with Screen rotation set to Landscape and to Auto, and Settings > About.
-- 2026-12-27 (0.4.46, tried as a pre-release): the screen stays bright while a video plays.
+- 2026-12-27 (0.4.46): the screen stays bright while a video plays.
 
 Not tested: streams going on in a lower quality when graphics memory is short, the Hi-Res button in landscape, flight mode end to end, sleep timer, the older interface since 0.4, the headset pause key while a video loads, and holding the phone sideways the other way round.
 
