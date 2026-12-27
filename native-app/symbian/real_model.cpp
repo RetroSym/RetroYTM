@@ -4072,9 +4072,16 @@ void CRealModel::SettingL(TInt aArg)
         }
     case ESkAbout:
         {
-        TBuf<80> t;
-        t.Copy(_L8("RetroYTM " RYTMN_VERSION ": unofficial, sign-in optional"));
-        Toast(t);
+        // a sheet, not a toast: it stays until a tap or a key
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(3);
+        CleanupStack::PushL(o);
+        o->AppendL(_L("Made by Manoj Anasuri"));
+        o->AppendL(_L("github.com/RetroSym/RetroYTM"));
+        o->AppendL(_L("Unofficial, sign-in optional"));
+        TBuf<32> t;
+        t.Copy(_L8("RetroYTM " RYTMN_VERSION));
+        Choose(t, *o);
+        CleanupStack::PopAndDestroy(o);
         break;
         }
     case KSetMinimize: if (iHost) iHost->HostMinimize(); return;

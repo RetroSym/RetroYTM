@@ -1792,7 +1792,8 @@ void CGpuUi::DataReceived(CSensrvChannel& aChannel, TInt aCount, TInt)
         TSensrvOrientationData d;
         TPckg<TSensrvOrientationData> p(d);
         if (aChannel.GetData(p) != KErrNone) break;
-        if (d.iDeviceOrientation == TSensrvOrientationData::EOrientationDisplayUpwards) turn = 0;
+        // lying flat says nothing about how it is held: the screen stays as it is
+        if (d.iDeviceOrientation == TSensrvOrientationData::EOrientationDisplayUp) turn = 0;
         else if (d.iDeviceOrientation == TSensrvOrientationData::EOrientationDisplayRightUp) turn = 1;
         else if (d.iDeviceOrientation == TSensrvOrientationData::EOrientationDisplayLeftUp) turn = 2;
         }

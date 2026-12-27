@@ -2,7 +2,7 @@
 
 A native C++ music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch). No Python, no relay: it talks HTTPS straight to the music service with [RetroTLS](https://github.com/RetroSym/retrotls-s60) (BearSSL). Inspired by the desktop client ytm-rs.
 
-Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.4.42**.
+Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.4.45**.
 
 <img src="docs/screens/flow.jpg" width="180" alt="Cover flow"> <img src="docs/screens/hires.jpg" width="180" alt="Cover flow with Hi-Res on"> <img src="docs/screens/library.jpg" width="180" alt="Library tiles"> <img src="docs/screens/player.jpg" width="180" alt="Player"> <img src="docs/screens/video.jpg" width="180" alt="Music video">
 
@@ -27,7 +27,7 @@ Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/R
 - **Sort** song lists (Recently liked, Oldest, Title, Artist, Album, Time) and **select several songs** (long press) to download, queue or add to a playlist in one go.
 - **Equaliser**: the phone's own sound effects on the music player, an 8 band equaliser with presets and a Custom preset, bass boost, stereo widening and loudness. Open it from the EQ button on Now Playing (quick sheet) or full screen.
 - **Smooth, polished look**: rounded cards, pills, sliders, icons and artwork corners are drawn with smooth edges, artists show as circles, and menus open as a dark sheet from the bottom. One amber accent colour throughout.
-- **Landscape**: on 360x640 phones the app turns when the phone's own auto-rotate is on. Phones such as the Nokia E6 keep the older interface with its Screen rotation setting.
+- **Landscape**: on 360x640 phones the app turns when the phone's own auto-rotate is on: hold it upright for portrait, on its side for landscape. Lying flat keeps the screen as it is. Phones such as the Nokia E6 keep the older interface with its Screen rotation setting.
 - Queue, shuffle, repeat, seek, likes, mini and full player, sleep timer, keeps playing in the background and with the screen locked.
 - **Offline downloads** to a folder you choose (for example `F:\YTM`), as `Artist - Title.aac` with tags. Downloads of songs you already played are copied at once.
 - **Ogg Vorbis (.ogg, .oga) and Opus (.opus) files** play from the phone's memory card, with tags, through the app's own decoders.
@@ -55,7 +55,8 @@ Only the **Nokia 808 PureView** is tested. The rest is reasoning, not testing:
 | Nokia E6 (640x480 landscape) | A tester reports streaming and local files work on 0.2.14 with some scaling issues. 0.2.16 adds a proper landscape layout: feedback welcome |
 | Symbian Belle / Anna touch phones with a 360x640 screen (700, 701, X7, C7, C6-01, N8) | Probably fine. Slower processors, so scrolling may be less smooth; you may need `pips.sis` (Open C) |
 | S60 5th Edition touch phones (5800, N97, X6) | Maybe. Installs, but little RAM and an older OS: expect slowness or out-of-memory |
-| Other touch sizes (603 and E7 landscape, 500, 600) | Unlikely to look right: the layout is made for 360x640 portrait |
+| Nokia E7 (360x640) | A tester runs 0.4.42 on it. It got stuck when Screen rotation was set to Landscape: 0.4.45 fixes that, checked on the 808 only so far |
+| Other touch sizes (603 landscape, 500, 600) | Unlikely to look right: the layout is made for 360x640 portrait |
 | Non-touch S60 3rd Edition (N79, N82, E-series) | No. The package installs but the interface needs a touch screen |
 
 If you try it on another phone, please open an issue and say what happened.
@@ -77,6 +78,7 @@ Tested by hand on a real Nokia 808:
 - 2026-12-26 (0.4.38): the new look in portrait and landscape, all library tiles offline and online, song and video playback, video downloads, saved videos offline, and pausing while a video loads.
 - 2026-12-27 (0.4.41): the Hi-Res button in the cover flow (portrait), and a saved 1280x536 video after a restart of the phone.
 - 2026-12-27 (0.4.42): the Library button from the Hi-Res cover flow and from the online page.
+- 2026-12-27 (0.4.45): starting with Screen rotation set to Landscape and to Auto, and Settings > About.
 
 Not tested: streams going on in a lower quality when graphics memory is short, the Hi-Res button in landscape, flight mode end to end, sleep timer, the older interface since 0.4, the headset pause key while a video loads, and holding the phone sideways the other way round.
 

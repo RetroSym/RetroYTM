@@ -110,6 +110,8 @@ void CYtmAppUi::ConstructPartsL()
         }
     UiLog(_L("boot: add view to stack"));
     AddToStackL(iView);
+    // a saved rotation turned the screen before the view was on the stack: it was not told of it
+    iView->SetRect(ClientRect());
     if (!fake) iView->StartGpu();
     if (fake) iView->ShowBenchL();
     iFg = ETrue;
