@@ -2,7 +2,7 @@
 
 A native C++ music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch). No Python, no relay: it talks HTTPS straight to the music service with [RetroTLS](https://github.com/RetroSym/retrotls-s60) (BearSSL). Inspired by the desktop client ytm-rs.
 
-Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.4.45**.
+Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.4.45**. Pre-release for testing: **0.4.46** (the screen stays bright while a video plays).
 
 <img src="docs/screens/flow.jpg" width="180" alt="Cover flow"> <img src="docs/screens/hires.jpg" width="180" alt="Cover flow with Hi-Res on"> <img src="docs/screens/library.jpg" width="180" alt="Library tiles"> <img src="docs/screens/player.jpg" width="180" alt="Player"> <img src="docs/screens/video.jpg" width="180" alt="Music video">
 
@@ -80,7 +80,7 @@ Tested by hand on a real Nokia 808:
 - 2026-12-27 (0.4.42): the Library button from the Hi-Res cover flow and from the online page.
 - 2026-12-27 (0.4.45): starting with Screen rotation set to Landscape and to Auto, and Settings > About.
 
-Not tested: streams going on in a lower quality when graphics memory is short, the Hi-Res button in landscape, flight mode end to end, sleep timer, the older interface since 0.4, the headset pause key while a video loads, and holding the phone sideways the other way round.
+Not tested: the screen staying bright during a video (0.4.46, pre-release), streams going on in a lower quality when graphics memory is short, the Hi-Res button in landscape, flight mode end to end, sleep timer, the older interface since 0.4, the headset pause key while a video loads, and holding the phone sideways the other way round.
 
 The portable code passes its 18 host test suites.
 

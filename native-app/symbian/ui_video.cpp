@@ -650,6 +650,11 @@ TInt CVideoScreen::TickCb(TAny* aSelf)
 
 void CVideoScreen::Tick()
 {
+    // no touches while watching: without this the phone dims the light. Paused, hidden or in the
+    // background the phone's own light timeout counts again
+    if (iState != EIdle && WillPlay() && IsVisible()
+        && static_cast<CAknAppUi*>(iEikonEnv->EikAppUi())->IsForeground())
+        User::ResetInactivityTime();
     if (iVp && iState == EPlaying && !iSeeking) {
         TRAP_IGNORE(iPosMs = (TInt)(iVp->PositionL().Int64() / 1000));
         if (iStream) iObs.VideoPosition(iBaseMs + iPosMs);
