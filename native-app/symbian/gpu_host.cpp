@@ -118,9 +118,36 @@ TInt CGpuHost::AlbumOrder(const CSong& a, const CSong& b)
     return c;
     }
 
+// AlbumOrder's keys with the plain compare: the same names end up side by side
+TInt CGpuHost::RawOrder(const CSong& a, const CSong& b)
+    {
+    TInt c = (a.iAlbum->Length() == 0) - (b.iAlbum->Length() == 0);
+    if (!c) c = a.iAlbum->Compare(*b.iAlbum);
+    if (!c && !a.iAlbum->Length()) c = a.iArtist->Compare(*b.iArtist);
+    return c;
+    }
+
+// CompareC is slow (sorting 584 songs with it took 0.9 s): it orders one song of each album, the
+// others take that place
+void CGpuHost::RankL()
+    {
+    iSongs.Sort(TLinearOrder<CSong>(RawOrder));
+    RPointerArray<CSong> heads;             // not owned
+    CleanupClosePushL(heads);
+    for (TInt i = 0; i < iSongs.Count(); i++)
+        if (!i || RawOrder(*iSongs[i - 1], *iSongs[i])) heads.AppendL(iSongs[i]);
+    heads.Sort(TLinearOrder<CSong>(AlbumOrder));
+    for (TInt i = 0; i < heads.Count(); i++)
+        heads[i]->iRank = i && AlbumOrder(*heads[i - 1], *heads[i]) == 0 ? heads[i - 1]->iRank : i;
+    CleanupStack::PopAndDestroy(&heads);
+    // iSongs is still in RawOrder: an album's head comes before its other songs
+    for (TInt i = 1; i < iSongs.Count(); i++)
+        if (RawOrder(*iSongs[i - 1], *iSongs[i]) == 0) iSongs[i]->iRank = iSongs[i - 1]->iRank;
+    }
+
 TInt CGpuHost::Order(const CSong& a, const CSong& b)
     {
-    TInt c = AlbumOrder(a, b);
+    TInt c = a.iRank - b.iRank;
     return c ? c : a.iTitle->CompareF(*b.iTitle);
     }
 
@@ -158,6 +185,7 @@ void CGpuHost::GroupL(CLocalScan& aScan)
         iSongs.AppendL(s);
         CleanupStack::Pop(s);
         }
+    RankL();
     iSongs.Sort(TLinearOrder<CSong>(Order));
     for (TInt i = 0; i < iSongs.Count(); i++) if (iSongs[i]->iHires) iHrSongs.AppendL(iSongs[i]);
     AlbumsL(iSongs, iAlbums, EFalse);
@@ -169,7 +197,7 @@ void CGpuHost::AlbumsL(const RPointerArray<CSong>& aSongs, RArray<TAlbum>& aOut,
     {
     for (TInt i = 0; i < aSongs.Count(); i++)
         {
-        if (i && AlbumOrder(*aSongs[i - 1], *aSongs[i]) == 0) { aOut[aOut.Count() - 1].iCount++; continue; }
+        if (i && aSongs[i - 1]->iRank == aSongs[i]->iRank) { aOut[aOut.Count() - 1].iCount++; continue; }
         TAlbum a;
         a.iFirst = i; a.iCount = 1;
         a.iTitle.Set(*aSongs[i]->iAlbum);

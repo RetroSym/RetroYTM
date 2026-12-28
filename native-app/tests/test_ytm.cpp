@@ -167,6 +167,15 @@ int main() {
     Str v, ver;
     ParseSession("<script>ytcfg.set({\"INNERTUBE_CLIENT_VERSION\":\"1.2\",\"VISITOR_DATA\":\"Cgt%3D\"})", v, ver);
     CHECK_EQ(v, "Cgt="); CHECK_EQ(ver, "1.2");
+    ParseSession("{\"responseContext\":{\"visitorData\":\"Cgs%3D%3D\",\"x\":1}}", v, ver);     // VisitorRequest's answer
+    CHECK_EQ(v, "Cgs=="); CHECK_EQ(ver, "");
+    {
+        Session g = s; g.gl = "GB"; g.hl = "en-GB"; g.cookie = "SAPISID=a"; g.visitor = "old";
+        Request q = VisitorRequest(g);
+        CHECK_EQ(q.url, "https://music.youtube.com/youtubei/v1/visitor_id?prettyPrint=false");
+        CHECK_EQ(J(q.body).path("context.client.gl").str(), "GB");
+        CHECK(!Has(q.headers, "Cookie")); CHECK(!Has(q.body, "old"));
+    }
     ParseSession("<html>", v, ver);
     CHECK_EQ(v, ""); CHECK_EQ(ver, "");
     Vec<Client> cs;

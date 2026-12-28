@@ -2747,6 +2747,8 @@ void CRealModel::DirsSub(TDes& aOut)
 // (TLocGroup is in real_model.h: a name that points into the song objects, so a group costs no heap cell.)
 static TInt CmpLocGroup(const TLocGroup& a, const TLocGroup& b) { return a.iName.CompareC(b.iName); }
 
+static TInt RawLocGroup(const TLocGroup& a, const TLocGroup& b) { return a.iName.Compare(b.iName); }
+
 // kind 0 artist, 1 album, 2 folder, 3 language, 4 artist of a song without an album. EFalse = the song has no such tag. aKey points into the song.
 static TBool LocKeyP(const CLocalSong& s, TInt aKind, TPtrC& aKey)
     {
@@ -2780,6 +2782,11 @@ const RArray<TLocGroup>& CRealModel::LocGroupsL(TInt aKind, TBool aHiRes)
     TUiPerf perf("local groups", slot);
     iLocGGen[slot] = 0;
     iLocG[slot].Reset();
+    // CompareC is slow (this took 0.8 s for 584 songs): join the same names with the plain compare,
+    // then order only the distinct ones
+    RArray<TLocGroup> raw;
+    CleanupClosePushL(raw);
+    TLinearOrder<TLocGroup> rawOrd(RawLocGroup);
     TLinearOrder<TLocGroup> ord(CmpLocGroup);
     TPtrC key;
     for (TInt i = 0; i < ls.Count(); i++)
@@ -2791,14 +2798,25 @@ const RArray<TLocGroup>& CRealModel::LocGroupsL(TInt aKind, TBool aHiRes)
         g.iName.Set(key);
         g.iCount = 1;
         g.iFirst = i;
+        TInt at = raw.FindInOrder(g, rawOrd);
+        if (at >= 0) raw[at].iCount++;
+        else raw.InsertInOrderL(g, rawOrd);
+        }
+    for (TInt i = 0; i < raw.Count(); i++)
+        {
+        const TLocGroup& g = raw[i];
         TInt e = iLocG[slot].InsertInOrder(g, ord);
         if (e == KErrAlreadyExists)
             {
             TInt at = iLocG[slot].FindInOrder(g, ord);
-            if (at >= 0) iLocG[slot][at].iCount++;
+            if (at < 0) continue;
+            TLocGroup& have = iLocG[slot][at];
+            have.iCount += g.iCount;
+            if (g.iFirst < have.iFirst) { have.iFirst = g.iFirst; have.iName.Set(g.iName); }     // named as its first song
             }
         else if (e != KErrNone) { iLocG[slot].Reset(); User::Leave(e); }
         }
+    CleanupStack::PopAndDestroy(&raw);
     if (keep) iLocGGen[slot] = ls.Gen();
     return iLocG[slot];
     }

@@ -68,6 +68,7 @@ private:
         HBufC* iTitle; HBufC* iArtist; HBufC* iAlbum;
         TBuf8<16> iId;
         TInt iSecs;
+        TInt iRank;                         // its album's place in AlbumOrder
         TBool iHires;
         };
     struct TAlbum { TInt iFirst, iCount; TPtrC iTitle, iArtist; };
@@ -79,6 +80,8 @@ private:
     const RPointerArray<CSong>& Songs() const { return iHiresOn ? iHrSongs : iSongs; }
     const RArray<TAlbum>& Albums() const { return iHiresOn ? iHrAlbums : iAlbums; }
     static TInt AlbumOrder(const CSong& a, const CSong& b);
+    static TInt RawOrder(const CSong& a, const CSong& b);
+    void RankL();
     static TInt Order(const CSong& a, const CSong& b);
     static TInt FlowOrder(const TAlbum& a, const TAlbum& b);
     void AlbumItemsL(TInt aAlbum, RPointerArray<CUiItem>& aOut);

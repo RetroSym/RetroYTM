@@ -72,8 +72,9 @@ public:
     void SetCookie(const yt::Str& aCookie) { iSession.cookie = aCookie; }
     static TInt UnixNow();
 private:
-    CYtSession(CNetHub& aHub, CSettings& aSet) : iHub(aHub), iSet(aSet), iAt(0), iBusy(EFalse) {}
+    CYtSession(CNetHub& aHub, CSettings& aSet) : iHub(aHub), iSet(aSet), iAt(0), iBusy(EFalse), iPage(EFalse) {}
     virtual void NetReply(TInt aTag, TInt aErr, TInt aHttp, const TDesC8& aBody);
+    void Fetch();
     void Finish(TInt aErr);
     CNetHub& iHub;
     CSettings& iSet;
@@ -81,6 +82,7 @@ private:
     yt::Vec<yt::Client> iClients;
     TInt iAt;
     TBool iBusy;
+    TBool iPage;                               // get the id from the big page: the small one was refused
     RPointerArray<MSessionWaiter> iWaiters;
 };
 

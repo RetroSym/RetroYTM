@@ -129,9 +129,9 @@ CYtSession* CYtSession::NewL(CNetHub& aHub, CSettings& aSettings)
             fs.Close();
         }
     }
+    s->iSession.version = aSettings.iClientVersion;
     if (!aSettings.iVisitor.empty() && UnixNow() - aSettings.iSessionAt < KSessionAgeSecs) {
         s->iSession.visitor = aSettings.iVisitor;
-        s->iSession.version = aSettings.iClientVersion;
         s->iAt = aSettings.iSessionAt;
     }
     s->ApplyRegion(EFalse);
@@ -156,6 +156,7 @@ void CYtSession::ApplyRegion(TBool aDrop)
     iSession.hl = r.hl;
     if (aDrop) {
         Reset();
+        iPage = EFalse;                        // nothing was refused
         iSet.iVisitor.clear(); iSet.iClientVersion.clear(); iSet.iSessionAt = 0;
         iSession.version.clear();
         iSet.Save();
@@ -180,6 +181,7 @@ void CYtSession::Reset()
 {
     iSession.visitor.clear();
     iAt = 0;
+    iPage = ETrue;
 }
 
 void CYtSession::Forget(MSessionWaiter& aWaiter)
@@ -193,7 +195,14 @@ void CYtSession::Ensure(MSessionWaiter& aWaiter)
     iWaiters.Append(&aWaiter);
     if (iBusy) return;
     iBusy = ETrue;
-    yt::Request r = yt::SessionRequest(iSession.gl);
+    Fetch();
+}
+
+// Home waits for this: the small request first (the page took 3.5 to 6.3 s on the 808), the page
+// only when YouTube refused the small one's id or gave none.
+void CYtSession::Fetch()
+{
+    yt::Request r = iPage ? yt::SessionRequest(iSession.gl) : yt::VisitorRequest(iSession);
     TInt id = iHub.Send(*this, 1, r, KNetPrioUser);
     if (id <= 0) Finish(id < 0 ? id : KErrGeneral);
 }
@@ -202,17 +211,25 @@ void CYtSession::NetReply(TInt, TInt aErr, TInt aHttp, const TDesC8& aBody)
 {
     if (aErr != KErrNone) {
         LogF("session fetch failed err %d http %d", aErr, aHttp);
+        if (!iPage && (aErr == -5 || aErr == -6 || aErr == -7)) { iPage = ETrue; Fetch(); return; }   // the server, not the network
         Finish(aErr);
         return;
     }
     yt::Str html((const char*)aBody.Ptr(), (size_t)aBody.Length());
     yt::Str visitor, version;
     yt::ParseSession(html, visitor, version);
-    if (visitor.empty()) { LogLine("session: no visitorData in page"); Finish(KErrNotFound); return; }
+    if (visitor.empty()) {
+        LogF("session: no visitorData (page %d)", iPage);
+        if (!iPage) { iPage = ETrue; Fetch(); return; }
+        Finish(KErrNotFound);
+        return;
+    }
+    LogF("session: new id, %d bytes (page %d)", aBody.Length(), iPage);
+    iPage = EFalse;
     iSession.visitor = visitor;
-    iSession.version = version;
+    if (!version.empty()) iSession.version = version;      // the small answer has none: keep the last one
     iAt = UnixNow();
-    iSet.iVisitor = visitor; iSet.iClientVersion = version; iSet.iSessionAt = iAt;
+    iSet.iVisitor = visitor; iSet.iClientVersion = iSession.version; iSet.iSessionAt = iAt;
     iSet.Save();
     Finish(KErrNone);
 }

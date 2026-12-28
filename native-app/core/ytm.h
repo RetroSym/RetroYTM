@@ -100,7 +100,8 @@ Str ThumbUrl(const Json& thumbs, int size);          // best square URL of ~size
 Str UrlEncode(const Str& utf8);              // RFC3986 unreserved kept
 
 // ---- requests
-Request SessionRequest(const Str& gl = Str());                  // GET music.youtube.com (visitor id page)
+Request SessionRequest(const Str& gl = Str());                  // GET music.youtube.com (visitor id page, about 690 KB)
+Request VisitorRequest(const Session& s);                       // the visitor id alone (about 500 bytes); not signed in
 
 // Settings > Region: the countries the app offers, and the phone's dialling code -> index.
 struct Region { const char* name; const char* gl; const char* hl; int dial; };

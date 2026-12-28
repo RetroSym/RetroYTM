@@ -252,6 +252,12 @@ Request SessionRequest(const Str& gl) {
     return r;
 }
 
+Request VisitorRequest(const Session& s) {
+    Session n;
+    n.gl = s.gl; n.hl = s.hl; n.version = s.version;
+    return MusicRequest(n, "visitor_id", "", "");
+}
+
 static Str Between(const Str& t, const char* a, const char* b) {
     size_t i = t.find(a);
     if (i == Str::npos) return "";
@@ -263,6 +269,7 @@ static Str Between(const Str& t, const char* a, const char* b) {
 
 void ParseSession(const Str& html, Str& visitor, Str& version) {
     visitor = Replace(Between(html, "\"VISITOR_DATA\":\"", "\""), "%3D", "=");
+    if (visitor.empty()) visitor = Replace(Between(html, "\"visitorData\":\"", "\""), "%3D", "=");   // VisitorRequest
     version = Between(html, "\"INNERTUBE_CLIENT_VERSION\":\"", "\"");
     if (visitor.size() > 2000 || visitor.find('\\') != Str::npos) visitor = "";
     if (version.size() > 40) version = "";
