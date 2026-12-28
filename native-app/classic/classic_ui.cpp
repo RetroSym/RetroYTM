@@ -20,6 +20,8 @@
 #include <akntoolbarobserver.h>
 #include <aknbutton.h>
 #include <aknstyluspopupmenu.h>
+#include <centralrepository.h>
+#include <akninfopopupnotecontroller.h>
 #include <eikmenup.h>
 #include <apgtask.h>
 #include <gulicon.h>
@@ -50,7 +52,7 @@ static void StyleText(TInt aStyle, TDes& aOut)
     { if (aStyle == yt::StyleModern) aOut.Copy(_L("Modern")); else aOut.Copy(_L("Symbian Classic")); }
 
 // sent to the app when the keyboard over the lower half closes; not named in the SDK's headers
-const TInt KClSplitInputDisabled = 0x2001E2C1;
+const TInt KClSplitInputEnabled = 0x2001E2C0, KClSplitInputDisabled = 0x2001E2C1;
 
 const TInt KPageEq = 100;           // CClPage::iType: the equaliser, after the model's own TUiPageType
 
@@ -376,6 +378,8 @@ private:
     void ThumbReady(const TDesC8& aUrl);
     // MUiHost
     void HostToast(const TDesC& aText);
+    void VolumeL();
+    void KeyboardUprightL();
     void HostListL(const TDesC& aTitle, const TDesC& aEmpty, RPointerArray<CUiItem>& aItems, TInt aKey, TBool aReplace);
     void HostOpenL(TInt aPageType, const CUiItem* aItem);
     void HostRefresh() { TRAP_IGNORE(FillL()); }
@@ -386,7 +390,12 @@ private:
     void HostExit();
     void HostEq() { TRAP_IGNORE(OpenEqL()); }
     TBool HostOwnVideo() { return ETrue; }
-    void HostPointer(const TPointerEvent& aEvent) { if (aEvent.iType == TPointerEvent::EButton1Up) Soon(ESoonFull); }
+    void HostPointer(const TPointerEvent& aEvent)
+        {
+        if (iFull && iFullBar) iFullBar->PicturePointer(aEvent);
+        else if (!iFull && aEvent.iType == TPointerEvent::EButton1Up) Soon(ESoonFull);
+        }
+    void NowSmall() { Soon(ESoonFull); }
     TInt HostPageType() { return Top().iType; }
     TInt HostPageKey() { return Top().iKey; }
     TInt HostChoose(const TDesC& aTitle, const MDesCArray& aOptions);
@@ -421,6 +430,7 @@ private:
     CCoeControl* iOnStack;              // the page that shows
     TBool iVideo;                       // the picture is in Now playing
     TBool iFull;                        // ... and over the whole screen
+    CFullBar* iFullBar;                 // its controls, only then
     TBool iWantFull;                    // the phone is sideways: full screen once it plays
     TBool iTurned;                      // full screen turned the app sideways
     TBool iFromList;                    // it was picked in the list of videos: Back goes there
@@ -439,6 +449,8 @@ private:
     TBool iHeld;                        // the next menu belongs at iHeldAt
     CHeldMenu* iMenu;
     TInt iVolume;
+    CAknInfoPopupNoteController* iVolPop;
+    TBool iKeysOpen;                    // the touch keyboard is on the screen
     };
 
 void CClassicAppUi::ConstructL()
@@ -513,6 +525,8 @@ CClassicAppUi::~CClassicAppUi()
     {
     if (iMenu && iMenu->Open()) iMenu->Close();
     iReady = EFalse;
+    delete iVolPop;
+    delete iFullBar;
     delete iSoonCb;
     if (iList) iList->Drop();
     if (iOnStack) RemoveFromStack(iOnStack);
@@ -640,6 +654,7 @@ void CClassicAppUi::ShowL()
     if (iLyrics) iLyrics->MakeVisible(words);
     if (words) iLyrics->FillL(*iModel);
     PlaceVideo();
+    if (!iNowOpen && Top().iType == EPageSearch) { TRAP_IGNORE(KeyboardUprightL()); }
     if (!IsSettings(Listed())) FillL();
     else iList->Drop();                         // its feed may change while it is not looked at
     iList->MakeVisible(!song && !words && !settings);
@@ -1303,8 +1318,15 @@ void CClassicAppUi::FullL(TBool aOn, TBool aTurn)
         TInt r = iModel->Setting(ESetRotation);
         SetOrientationL(r == 1 ? EAppUiOrientationPortrait : (r == 2 ? EAppUiOrientationLandscape : EAppUiOrientationAutomatic));
         }
+    delete iFullBar;
+    iFullBar = NULL;
     if (!aOn) { iBarHas = 0; FrameL(); }
     ResizeL();
+    if (!aOn) return;
+    iFullBar = new (ELeave) CFullBar(*iModel, *this);
+    TRAPD(err, iFullBar->ConstructL(this));
+    if (err != KErrNone) { delete iFullBar; iFullBar = NULL; User::Leave(err); }
+    PlaceVideo();                           // under the bar's window
     }
 
 // ------------------------------------------------------------------ the model
@@ -1343,15 +1365,59 @@ void CClassicAppUi::ModelChanged(TInt aWhat, TInt aFeed)
         else if (aWhat & EChgPosition) { TRAP_IGNORE(iNow->PositionL(*iModel)); }
         if (aWhat & (EChgPlayer | EChgQueue)) Soon(ESoonFrame);
         }
+    if (iFullBar && aWhat & (EChgPosition | EChgPlayer)) { TRAP_IGNORE(iFullBar->PositionL()); }
     if (aWhat & EChgVolume && iReady)
         {
-        TInt v = iModel->VolumePermille() / 10;
-        if (v == iVolume) return;
-        iVolume = v;
-        TBuf<24> t;
-        t.Format(_L("Volume %d%%"), v);
-        HostToast(t);
+        iVolume = iModel->VolumePermille() / 10;
+        TRAPD(err, VolumeL());
+        if (err != KErrNone)
+            {
+            TBuf<40> t;
+            t.Format(_L("classic: volume failed %d"), err);
+            iHost.ClassicLog(t);
+            }
         }
+    }
+
+// one popup whose text follows the keys: small messages would queue, one for every press
+void CClassicAppUi::VolumeL()
+    {
+    if (!iVolPop)
+        {
+        iVolPop = CAknInfoPopupNoteController::NewL();
+        iVolPop->SetTimeDelayBeforeShow(0);
+        iVolPop->SetTimePopupInView(1500);
+        }
+    TBuf<24> t;
+    t.Format(_L("Volume %d%%"), iVolume);
+    iVolPop->SetTextL(t);
+    iVolPop->SetPositionAndAlignment(TPoint(iCoeEnv->ScreenDevice()->SizeInPixels().iWidth / 2, ClientRect().iTl.iY), EHCenterVTop);
+    iVolPop->ShowInfoPopupNote();
+    }
+
+// The phone keeps the last touch keyboard for all apps, and its sideways one turns an upright screen. This
+// is the setting behind the keyboard's own "Edit in portrait mode".
+void CClassicAppUi::KeyboardUprightL()
+    {
+    const TUid KFep = { 0x101F876D };
+    const TUint32 KLast = 0x13, KLastUpright = 0x26;    // read off a Nokia 808
+    const TInt KSideways = 4, KKeypad = 1, KUprightQwerty = 0x80;
+    TSize s = iCoeEnv->ScreenDevice()->SizeInPixels();
+    if (s.iWidth >= s.iHeight || iKeysOpen) return;
+    CRepository* r = CRepository::NewLC(KFep);
+    TInt last = 0, upright = 0;
+    if (r->Get(KLast, last) == KErrNone && last == KSideways)
+        {
+        if (r->Get(KLastUpright, upright) != KErrNone || (upright != KKeypad && upright != KUprightQwerty)) upright = KUprightQwerty;
+        TInt err = r->Set(KLast, upright);
+        TBuf<60> t;
+        t.Format(_L("classic: keyboard %d -> %d (%d)"), last, upright, err);
+        iHost.ClassicLog(t);
+        // the input module of this app has its own copy: it reads the setting when it is loaded
+        TUid fep = iCoeEnv->FepUid();
+        if (err == KErrNone && fep != KNullUid) { iCoeEnv->InstallFepL(KNullUid); iCoeEnv->InstallFepL(fep); }
+        }
+    CleanupStack::PopAndDestroy(r);
     }
 
 void CClassicAppUi::ThumbReady(const TDesC8& aUrl)
@@ -1498,6 +1564,7 @@ void CClassicAppUi::ResizeL()
         c[i]->SetRect(PageRect());
         if (c[i]->IsVisible()) c[i]->DrawDeferred();        // the panes that came or went leave their traces
         }
+    if (iFullBar) iFullBar->Place();
     PlaceVideo();
     }
 
@@ -1516,14 +1583,17 @@ void CClassicAppUi::HandleResourceChangeL(TInt aType)
     CAknViewAppUi::HandleResourceChangeL(aType);
     CCoeControl* c[4] = { iList, iNow, iSettings, iLyrics };
     for (TInt i = 0; i < 4; i++) if (c[i]) c[i]->HandleResourceChange(aType);
+    if (iFullBar) iFullBar->HandleResourceChange(aType);
     if (aType == KEikDynamicLayoutVariantSwitch)
         {
         ResizeL();
+        if (!iNowOpen && iReady && Top().iType == EPageSearch) { TRAP_IGNORE(KeyboardUprightL()); }
         // the phone was turned: sideways the video takes the whole screen, as in the phone's own player
         TSize s = iCoeEnv->ScreenDevice()->SizeInPixels();
         if (iVideo && !iTurned && iFull != (s.iWidth > s.iHeight)) FullL(!iFull, EFalse);
         }
     if (aType == KAknsMessageSkinChange && iReady) { iBarHas = 0; FrameL(); }
+    if (aType == KClSplitInputEnabled || aType == KClSplitInputDisabled) iKeysOpen = aType == KClSplitInputEnabled;
     if (aType == KClSplitInputDisabled && iReady) Soon(ESoonSearch);       // the keyboard closed: now YouTube Music
     }
 

@@ -2,14 +2,18 @@
 
 A native C++ music client for the **Nokia 808 PureView** (Symbian Belle, 360x640 touch). No Python, no relay: it talks HTTPS straight to the music service with [RetroTLS](https://github.com/RetroSym/retrotls-s60) (BearSSL). Inspired by the desktop client ytm-rs.
 
-Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.4.46**.
+Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/RetroSym/RetroYTM/releases) (tags `native-v...`). Current release **0.4.59**.
 
 <img src="docs/screens/flow.jpg" width="180" alt="Cover flow"> <img src="docs/screens/hires.jpg" width="180" alt="Cover flow with Hi-Res on"> <img src="docs/screens/library.jpg" width="180" alt="Library tiles"> <img src="docs/screens/player.jpg" width="180" alt="Player"> <img src="docs/screens/video.jpg" width="180" alt="Music video">
 
 <img src="docs/screens/landscape.jpg" width="380" alt="Player in landscape">
 
+The same app with the Symbian Classic interface:
+
+<img src="docs/screens/classic.jpg" width="180" alt="Symbian Classic: the music on the phone"> <img src="docs/screens/classic-video.jpg" width="380" alt="Symbian Classic: full-screen video with its controls">
+
 ### What it does
-- **Two interfaces** (0.4.57, pre-release): on first start the app asks for **Modern** (the look below) or **Symbian Classic**, made of the phone's own lists, menus and settings pages in the phone's theme. Both use the same music, downloads, likes and settings. Change it in Settings > Display > Interface; it applies at the next start.
+- **Two interfaces** (0.4.57): on first start, also after an update from an older version, the app asks for **Modern** (the look below) or **Symbian Classic**, made of the phone's own lists, menus and settings pages in the phone's theme. Both use the same music, downloads, likes and settings. Change it in Settings > Display > Interface; it applies at the next start. In Classic, tap a full-screen video for its controls: pause, a seek bar and the small picture. Double tap the left or right side to jump 10 seconds.
 - **New look (0.4)**, drawn by the graphics chip on phones with a 360x640 screen: a cover flow you swipe through, album pages in the colours of the cover, and a player that slides up. Inspired by the Symbian player Overflow.
 - **Library and Cover flow button** at the top: one tap goes to a page of tiles (Songs, Videos, Albums, Artists, Playlists, Hi-Res, Downloads, Folders, Languages) and back.
 - **Hi-Res button** in the offline cover flow: it turns gold and the covers change to your hi-res music. An album has one cover, a mix by many artists has one cover per song. Tap it again for all music.
@@ -81,12 +85,13 @@ Tested by hand on a real Nokia 808:
 - 2026-12-27 (0.4.42): the Library button from the Hi-Res cover flow and from the online page.
 - 2026-12-27 (0.4.45): starting with Screen rotation set to Landscape and to Auto, and Settings > About.
 - 2026-12-27 (0.4.46): the screen stays bright while a video plays.
-- 2026-12-28 (0.4.47, pre-release): starts faster. The first screen no longer waits for a large web page, and the songs on the phone are grouped faster.
-- 2026-12-28 (0.4.57, pre-release): the interface question after an update, and Symbian Classic on a dark theme, upright and in landscape: lists, search, queue, downloads, lyrics, equaliser, video and settings. In both interfaces a video goes on after another app was in front.
+- 2026-12-28 (0.4.47): starts faster. The first screen no longer waits for a large web page, and the songs on the phone are grouped faster.
+- 2026-12-28 (0.4.57): the interface question after an update, and Symbian Classic on a dark theme, upright and in landscape: lists, search, queue, downloads, lyrics, equaliser, video and settings. In both interfaces a video goes on after another app was in front.
+- 2026-12-28 (0.4.59), Symbian Classic: the search keyboard stays upright, one volume message that follows the keys, and the full-screen video controls (tap, seek bar, pause, double tap to jump 10 seconds, small picture), with downloaded and streamed videos.
 
-Not tested: streams going on in a lower quality when graphics memory is short, the Hi-Res button in landscape, flight mode end to end, sleep timer, the older interface since 0.4, the headset pause key while a video loads, and holding the phone sideways the other way round.
+Not tested: Symbian Classic with a light theme, during a phone call and with headset keys, signing in with a new cookie since 0.4.57, streams going on in a lower quality when graphics memory is short, the Hi-Res button in landscape, flight mode end to end, sleep timer, the older interface since 0.4, the headset pause key while a video loads, and holding the phone sideways the other way round.
 
-The portable code passes its 18 host test suites.
+The portable code passes its 19 host test suites.
 
 ### Known limits
 - With Wi-Fi on, Bluetooth earbuds can have short audio gaps. This is the phone's Wi-Fi and Bluetooth radios clashing, not the app; turn Wi-Fi off while listening to music on the phone.

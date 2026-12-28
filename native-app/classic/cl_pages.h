@@ -13,6 +13,7 @@
 
 class CGulIcon;
 class CEikLabel;
+class CAknInfoPopupNoteController;
 class CAknSlider;
 class CAknButton;
 class CAknSearchField;
@@ -176,6 +177,7 @@ class MClNowHost
     {
 public:
     virtual void NowCommand(TInt aCmd, TInt aArg) = 0;      // TUiCommand
+    virtual void NowSmall() = 0;                            // leave full screen
     };
 
 class CNowPage : public CCoeControl, public MCoeControlObserver
@@ -214,6 +216,47 @@ private:
     TBool iPlays;
     TBool iDrag;
     TBool iVideo;
+    };
+
+// The controls of the full-screen video: one bar at the bottom, a window of its own over the picture.
+// It is there as long as the full screen; one tap on the picture shows or hides it, a double tap jumps.
+class CFullBar : public CCoeControl, public MCoeControlObserver
+    {
+public:
+    CFullBar(MUiModel& aModel, MClNowHost& aObs) : iModel(aModel), iObs(aObs) {}
+    ~CFullBar();
+    void ConstructL(MObjectProvider* aParent);
+    void Place();                           // the screen has another size
+    void PositionL();
+    void PicturePointer(const TPointerEvent& aEvent);       // on the whole screen
+    void HandleResourceChange(TInt aType);
+private:
+    void ButtonsL();
+    void Show(TBool aOn);
+    void JumpL(TInt aSide);
+    static TInt TapCb(TAny* aSelf);
+    static TInt HideCb(TAny* aSelf);
+    void HideLater();
+    void SizeChanged();
+    TInt CountComponentControls() const;
+    CCoeControl* ComponentControl(TInt aI) const;
+    void Draw(const TRect& aRect) const;
+    TTypeUid::Ptr MopSupplyObject(TTypeUid aId);
+    void HandlePointerEventL(const TPointerEvent& aEvent);
+    void HandleControlEventL(CCoeControl* aControl, TCoeEvent aEvent);
+    MUiModel& iModel;
+    MClNowHost& iObs;
+    CAknsBasicBackgroundControlContext* iBg;
+    CAknSlider* iSlider;
+    CAknButton* iButton[2];                 // play or pause, small picture
+    CEikLabel* iText[2];                    // time played, length
+    CAknInfoPopupNoteController* iPop;      // "+10 s  1:34"
+    CPeriodic* iTap;                        // runs while a second tap may follow
+    CPeriodic* iHide;
+    TInt iSide;                             // of the last tap: -1 left, 1 right
+    TBool iDown, iJumped;
+    TInt iMax, iShown;                      // seconds
+    TBool iPlays, iDrag;
     };
 
 // The lyrics: Avkon has no control for lines that follow the song, so this one draws them itself, with

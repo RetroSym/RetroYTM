@@ -24,4 +24,4 @@ SYSTEMINCLUDE   \epoc32\include \epoc32\include\mw \epoc32\include\platform \epo
 SYSTEMINCLUDE   \epoc32\include\stdapis
 
 LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib eikctl.lib eikdlg.lib avkon.lib
-LIBRARY         ws32.lib fbscli.lib bitgdi.lib gdi.lib egul.lib efsrv.lib bafl.lib aknskins.lib aknicon.lib apgrfx.lib estlib.lib
+LIBRARY         ws32.lib fbscli.lib bitgdi.lib gdi.lib egul.lib efsrv.lib bafl.lib aknskins.lib aknicon.lib apgrfx.lib estlib.lib centralrepository.lib
