@@ -69,7 +69,7 @@ public:
     TBool VmSameMoment();
     void VmClosePlayer() { if (iHost) iHost->HostPlayerClose(); }
     void VmPosition() { Notify(EChgPosition); }
-    TBool VmBare() { return iHost && iHost->HostGpu(); }
+    TBool VmBare() { return iHost && iHost->HostOwnVideo(); }
     void VmPointer(const TPointerEvent& aEvent) { if (iHost) iHost->HostPointer(aEvent); }
     TInt VmHeight() { return iVideoHeight; }
     void VmSetHeight(TInt aHeight) { iVideoHeight = aHeight; }

@@ -175,6 +175,7 @@ private:
     static TInt FirstCb(TAny* aSelf);
     CPeriodic* iRetry;                          // one shot: opens the file again, the phone's decoder was busy
     TInt iRetries;                              // tries left for this file
+    TInt iLost;                                 // the picture was taken away: ticks since, -1 the app was in the back
     void OpenFileL();
     static TInt RetryCb(TAny* aSelf);
     TBool iShown;

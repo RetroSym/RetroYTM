@@ -9,6 +9,7 @@ Install `RetroYTM-Native-<version>.sis` from the [releases](https://github.com/R
 <img src="docs/screens/landscape.jpg" width="380" alt="Player in landscape">
 
 ### What it does
+- **Two interfaces** (0.4.57, pre-release): on first start the app asks for **Modern** (the look below) or **Symbian Classic**, made of the phone's own lists, menus and settings pages in the phone's theme. Both use the same music, downloads, likes and settings. Change it in Settings > Display > Interface; it applies at the next start.
 - **New look (0.4)**, drawn by the graphics chip on phones with a 360x640 screen: a cover flow you swipe through, album pages in the colours of the cover, and a player that slides up. Inspired by the Symbian player Overflow.
 - **Library and Cover flow button** at the top: one tap goes to a page of tiles (Songs, Videos, Albums, Artists, Playlists, Hi-Res, Downloads, Folders, Languages) and back.
 - **Hi-Res button** in the offline cover flow: it turns gold and the covers change to your hi-res music. An album has one cover, a mix by many artists has one cover per song. Tap it again for all music.
@@ -81,6 +82,7 @@ Tested by hand on a real Nokia 808:
 - 2026-12-27 (0.4.45): starting with Screen rotation set to Landscape and to Auto, and Settings > About.
 - 2026-12-27 (0.4.46): the screen stays bright while a video plays.
 - 2026-12-28 (0.4.47, pre-release): starts faster. The first screen no longer waits for a large web page, and the songs on the phone are grouped faster.
+- 2026-12-28 (0.4.57, pre-release): the interface question after an update, and Symbian Classic on a dark theme, upright and in landscape: lists, search, queue, downloads, lyrics, equaliser, video and settings. In both interfaces a video goes on after another app was in front.
 
 Not tested: streams going on in a lower quality when graphics memory is short, the Hi-Res button in landscape, flight mode end to end, sleep timer, the older interface since 0.4, the headset pause key while a video loads, and holding the phone sideways the other way round.
 
@@ -95,6 +97,8 @@ The portable code passes its 18 host test suites.
 
 ### Build
 `native-app/build.sh` builds `dist/RetroYTM.sis` with the owner's toolchain ([symbian-s60v3-toolchain](https://github.com/RetroSym/symbian-s60v3-toolchain)), S60 3.2 SDK, gcce. The portable parsers are published on their own as [ytm-core-cpp](https://github.com/RetroSym/ytm-core-cpp) (630 host checks) and the audio decoders (FLAC, MP3, Ogg Vorbis, Opus, resampler, file quality probe) as [audio-decoders-cpp](https://github.com/RetroSym/audio-decoders-cpp). UID `0xE7A3D505`. See `native-app/ARCH.md`.
+
+Symbian Classic lives in `retroytmcl.dll` (`native-app/classic/`, Avkon, built with the Belle SDK, UID `0xE7A3D526`) and is loaded only when it is chosen.
 
 The new look lives in `retroytmgl.dll` (`native-app/gpu/`, OpenGL ES 2.0, UID `0xE7A3D51A`) and is loaded only where the phone supports it. Its first version is published with a demo as [belle-gles2-ui](https://github.com/RetroSym/belle-gles2-ui). The build also needs the GLES 2 files of the Belle SDK.
 

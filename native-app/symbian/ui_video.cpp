@@ -290,6 +290,7 @@ void CVideoScreen::CloseVideo()
 {
     if (iFirst) iFirst->Cancel();
     if (iRetry) iRetry->Cancel();
+    iLost = 0;
     if (!iVp) return;
     iVp->Stop();
     iVp->Close();
@@ -360,6 +361,8 @@ void CVideoScreen::MvpuoPlayComplete(TInt aError)
 void CVideoScreen::MvpuoEvent(const TMMFEvent& aEvent)
 {
     LogF("video: event %x %d", aEvent.iEventType.iUid, aEvent.iErrorCode);
+    // the phone took the picture away (another app came in front): Tick opens it again
+    if (aEvent.iErrorCode == KErrMMVideoDevice && (iState == EPlaying || iState == EPaused)) iLost = 1;
 }
 
 void CVideoScreen::Fail(TInt aErr, const TDesC& aText)
@@ -375,6 +378,7 @@ void CVideoScreen::Fail(TInt aErr, const TDesC& aText)
         if (iRetries > 0) {
             iRetries--;
             if (iState >= EReady) iStartMs = iPosMs;
+            if (iState == EPaused) iHold = ETrue;
             CloseVideo();
             ShowLoading();
             iRetry->Start(KRetryUs, KRetryUs, TCallBack(RetryCb, this));
@@ -655,6 +659,13 @@ void CVideoScreen::Tick()
     if (iState != EIdle && WillPlay() && IsVisible()
         && static_cast<CAknAppUi*>(iEikonEnv->EikAppUi())->IsForeground())
         User::ResetInactivityTime();
+    if (iLost) {
+        if (!static_cast<CAknAppUi*>(iEikonEnv->EikAppUi())->IsForeground()) { iLost = -1; return; }
+        if (iLost > 0 && iLost++ < 3) return;               // the event can come before the app goes to the back
+        if (iLost < 0) iRetries = Max(iRetries, 1);
+        Fail(KErrMMVideoDevice, _L("Playback stopped with an error"));
+        return;
+    }
     if (iVp && iState == EPlaying && !iSeeking) {
         TRAP_IGNORE(iPosMs = (TInt)(iVp->PositionL().Int64() / 1000));
         if (iStream) iObs.VideoPosition(iBaseMs + iPosMs);

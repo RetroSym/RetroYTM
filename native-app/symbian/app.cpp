@@ -12,6 +12,14 @@
 #include "ui_thumbs.h"
 #include "ui_log.h"
 #include "real_model.h"
+#include "settings.h"
+#include "uistyle.h"
+#include "log.h"
+#include <basched.h>
+#include <apgcli.h>
+#include <apacmdln.h>
+#include <akntitle.h>
+#include <retroytmn.rsg>
 
 // CAknAppUiBase::EAknTouchCompatibleFlag of S60 5.0+ (not in the 3.2 SDK):
 // without it Symbian^3/Belle may run the app in touch compatibility mode.
@@ -20,7 +28,81 @@ _LIT(KNoThumbsFlag, "E:\\Data\\RetroYTMN\\nothumbs.txt");   // debug: no thumbna
 
 CApaDocument* CYtmApplication::CreateDocumentL() { return new (ELeave) CYtmDocument(*this); }
 TUid CYtmApplication::AppDllUid() const { return KUidRetroYtmN; }
-CEikAppUi* CYtmDocument::CreateAppUiL() { return new (ELeave) CYtmAppUi; }
+
+static void YtmSetClassic();
+
+CEikAppUi* CYtmDocument::CreateAppUiL()
+    {
+    RFs& fs = CEikonEnv::Static()->FsSession();
+    TInt style = YtUiStyle(fs);
+    if (style == yt::StyleClassic)
+        {
+        UiLogOpen();
+        TInt err = iClassic.Load(_L("retroytmcl.dll"));
+        TClassicUiNewL make = err == KErrNone ? (TClassicUiNewL)iClassic.Lookup(1) : NULL;
+        if (make) { YtmSetClassic(); return make(*this); }
+        UiLog(_L("classic: cannot load %d, Modern instead"), err);     // a phone without Belle's controls
+        }
+    return new (ELeave) CYtmAppUi(style);
+    }
+
+TInt CYtmDocument::ClassicStyle() { return YtUiStyle(CEikonEnv::Static()->FsSession()); }
+TInt CYtmDocument::ClassicSetStyle(TInt aStyle) { return YtSetUiStyle(CEikonEnv::Static()->FsSession(), aStyle); }
+void CYtmDocument::ClassicLog(const TDesC& aText) { UiLog(_L("%S"), &aText); }
+
+// ------------------------------------------------------------------ the shared model, for Symbian Classic
+MUiModel& CYtmDocument::ClassicModelL(MUiModelObserver& aObs, MUiHost& aHost, MUiThumbsObserver& aCovers)
+    {
+    RFs& fs = CEikonEnv::Static()->FsSession();
+    iReal = CRealModel::NewL(fs);
+    iThumbs = CUiThumbs::NewL(fs, aCovers, EColor16MU);
+    iThumbs->SetSource(iReal);
+    iReal->SetThumbs(iThumbs);
+    iReal->SetObserver(&aObs);
+    iReal->SetHost(&aHost);
+    return *iReal;
+    }
+
+void CYtmDocument::ClassicStartL()
+    {
+    iReal->StartL();
+    iBeat = CPeriodic::NewL(CActive::EPriorityStandard);
+    iBeat->Start(1000000, 1000000, TCallBack(BeatCb, this));
+    UiWatchdogStart();
+    HB_STAGE("started");
+    }
+
+TInt CYtmDocument::BeatCb(TAny* aSelf)
+    {
+    gHbBeat++;
+    static_cast<CYtmDocument*>(aSelf)->iReal->NetIdleTick();
+    return 0;
+    }
+
+// from the destructor of its app UI: nothing of it may be called any more
+void CYtmDocument::ClassicStop()
+    {
+    if (!iReal && !iThumbs) return;
+    delete iBeat;
+    iBeat = NULL;
+    UiWatchdogStop();
+    if (iReal)
+        {
+        iReal->SetObserver(NULL);
+        iReal->SetHost(NULL);
+        iReal->SetThumbs(NULL);
+        }
+    delete iThumbs;
+    iThumbs = NULL;
+    delete iReal;
+    iReal = NULL;
+    }
+
+static void StartExitKiller();
+void CYtmDocument::ClassicExiting() { StartExitKiller(); }
+void CYtmDocument::ClassicForeground(TBool aOn) { if (iReal) iReal->SetForeground(aOn); }
+CFbsBitmap* CYtmDocument::ClassicCover(const TDesC8& aUrl, TInt aSize) { return iThumbs ? iThumbs->Get(aUrl, aSize) : NULL; }
+CUiItem* CYtmDocument::ClassicCloneL(const CUiItem& aItem) { return aItem.CloneL(); }
 
 // the display's own shape (HAL: not turned by the window server), screen size if HAL has none
 static TBool NaturalLandscape(TInt& aW, TInt& aH)
@@ -35,8 +117,12 @@ static TBool NaturalLandscape(TInt& aW, TInt& aH)
     return aW > aH;
     }
 
+static TBool gClassic = EFalse;
+static void YtmSetClassic() { gClassic = ETrue; }
+
 TInt YtmRotationDefault()
     {
+    if (gClassic) return 0;             // turns with the phone, as its own apps do
     TInt w, h;
     return NaturalLandscape(w, h) ? 0 : 1;
     }
@@ -79,11 +165,12 @@ void CYtmAppUi::ConstructL()
 
 void CYtmAppUi::ConstructPartsL()
     {
-    // status pane stays visible (Belle drag-down status bar); the view fills ClientRect()
-    if (Cba()) Cba()->MakeVisible(EFalse);
     RFs& fs = iEikonEnv->FsSession();
     TEntry e;
     TBool fake = fs.Entry(KFakeUiFlag, e) == KErrNone;
+    if (iStyle == yt::StyleAsk && !fake) { ChooserL(); return; }        // PickedL comes back here
+    // status pane stays visible (Belle drag-down status bar); the view fills ClientRect()
+    if (Cba()) Cba()->MakeVisible(EFalse);
     if (fake)
         {
         UiLog(_L("UI test mode (fake model), once: the next start is the real app"));
@@ -121,6 +208,83 @@ void CYtmAppUi::ConstructPartsL()
     HB_STAGE("started");
     }
 
+// ------------------------------------------------------------------ first start: which interface
+static TBool gStartAgain = EFalse;
+
+void CYtmAppUi::ChooserL()
+    {
+    UiLog(_L("chooser: no interface picked yet"));
+    iPickedCb = new (ELeave) CAsyncCallBack(TCallBack(PickedCb, this), CActive::EPriorityStandard);
+    CAknTitlePane* t = static_cast<CAknTitlePane*>(StatusPane()->ControlL(TUid::Uid(EEikStatusPaneUidTitle)));
+    t->SetTextL(_L("Choose the interface"));
+    iChooserCba = CEikButtonGroupContainer::NewL(CEikButtonGroupContainer::ECba, CEikButtonGroupContainer::EHorizontal,
+                                                 this, R_RYTMN_CBA_SELECT_EXIT);
+    iChooserCba->SetBoundingRect(ApplicationRect());
+    iChooserCba->ActivateL();
+    iChooserCba->MakeVisible(ETrue);
+    iChooserCba->DrawNow();
+    UiLog(_L("chooser: softkeys at %d,%d %dx%d"), iChooserCba->Position().iX, iChooserCba->Position().iY,
+          iChooserCba->Size().iWidth, iChooserCba->Size().iHeight);
+    iChooser = CStyleChooser::NewL(ChooserRect(), this, *this);
+    AddToStackL(iChooser);
+    }
+
+// what the softkeys at the bottom leave
+TRect CYtmAppUi::ChooserRect()
+    {
+    TRect r = ClientRect();
+    TInt top = iChooserCba->Position().iY;
+    if (top > r.iTl.iY && top < r.iBr.iY) r.iBr.iY = top;
+    return r;
+    }
+
+void CYtmAppUi::StylePicked(TInt aStyle)
+    {
+    iStyle = aStyle;
+    iPickedCb->CallBack();              // not from inside the list's own event
+    }
+
+TInt CYtmAppUi::PickedCb(TAny* aSelf)
+    {
+    CYtmAppUi* self = static_cast<CYtmAppUi*>(aSelf);
+    TRAPD(err, self->PickedL());
+    if (err != KErrNone)
+        {
+        if (err != KLeaveExit) UiLog(_L("chooser: FAILED %d"), err);
+        self->Exit();
+        }
+    return 0;
+    }
+
+void CYtmAppUi::PickedL()
+    {
+    TInt err = YtSetUiStyle(iEikonEnv->FsSession(), iStyle);
+    UiLog(_L("chooser: interface %d, saved %d"), iStyle, err);
+    if (iStyle == yt::StyleClassic)
+        {
+        // its toolbar needs an app UI made for views: close, and E32Main starts the app again with that one
+        User::LeaveIfError(err);
+        gStartAgain = ETrue;
+        Exit();
+        return;
+        }
+    RemoveFromStack(iChooser);
+    delete iChooser;
+    iChooser = NULL;
+    delete iChooserCba;
+    iChooserCba = NULL;
+    static_cast<CAknTitlePane*>(StatusPane()->ControlL(TUid::Uid(EEikStatusPaneUidTitle)))->SetTextToDefaultL();
+    ConstructPartsL();
+    }
+
+void CYtmAppUi::HandleResourceChangeL(TInt aType)
+    {
+    CAknAppUi::HandleResourceChangeL(aType);
+    if (!iChooser) return;
+    iChooser->HandleResourceChange(aType);
+    if (aType == KEikDynamicLayoutVariantSwitch) iChooser->SetRect(ChooserRect());
+    }
+
 TInt CYtmAppUi::HeartbeatCb(TAny* aSelf)
     {
     static_cast<CYtmAppUi*>(aSelf)->Heartbeat();
@@ -150,6 +314,10 @@ void CYtmAppUi::Heartbeat()
 CYtmAppUi::~CYtmAppUi()
     {
     delete iHb;
+    delete iPickedCb;
+    if (iChooser) RemoveFromStack(iChooser);
+    delete iChooser;
+    delete iChooserCba;
     UiWatchdogStop();
     if (iView) RemoveFromStack(iView);
     if (iReal) iReal->SetThumbs(NULL);   // the view owns the thumbs: do not call into them after it is gone
@@ -189,6 +357,9 @@ void CYtmAppUi::HandleCommandL(TInt aCommand)
     {
     switch (aCommand)
         {
+    case EAknSoftkeySelect:
+        if (iChooser) iChooser->Pick();
+        break;
     case EEikCmdExit:
     case EAknSoftkeyExit:
     case EAknCmdExit:
@@ -212,4 +383,29 @@ void CYtmAppUi::HandleForegroundEventL(TBool aForeground)
     }
 
 LOCAL_C CApaApplication* NewApplication() { return new CYtmApplication; }
-GLDEF_C TInt E32Main() { return EikStart::RunApplication(NewApplication); }
+
+static void StartAgainL()
+    {
+    CApaCommandLine* cmd = CApaCommandLine::NewLC();
+    cmd->SetExecutableNameL(RProcess().FileName());
+    cmd->SetCommandL(EApaCommandRun);
+    RApaLsSession ls;
+    CleanupClosePushL(ls);
+    User::LeaveIfError(ls.Connect());
+    User::LeaveIfError(ls.StartApp(*cmd));
+    CleanupStack::PopAndDestroy(2, cmd);
+    }
+
+GLDEF_C TInt E32Main()
+    {
+    TInt err = EikStart::RunApplication(NewApplication);
+    if (gStartAgain)
+        {
+        // only now: a second copy started while this one still had its windows never came up
+        CTrapCleanup* c = CTrapCleanup::New();
+        TRAPD(e, StartAgainL());
+        LogF("start again with the other interface: %d", e);
+        delete c;
+        }
+    return err;
+    }

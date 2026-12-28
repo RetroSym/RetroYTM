@@ -1,0 +1,8 @@
+#ifndef CLASSIC_HRH
+#define CLASSIC_HRH
+enum
+    {
+    ECmdAbout = 0x6000, ECmdOffline, ECmdSleep, ECmdSettings, ECmdSong, ECmdSort, ECmdSelect, ECmdMood, ECmdEq, ECmdVideo,
+    ECmdBarNow, ECmdBarShuffleAll, ECmdBarDownload, ECmdBarShuffle, ECmdBarLike, ECmdBarRepeat, ECmdBarSearch, ECmdBarFull, ECmdBarSong     // the bottom bar
+    };
+#endif

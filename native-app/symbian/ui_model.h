@@ -282,6 +282,8 @@ public:
     // select mode with aItem chosen on the page on top; aDo EFalse: could it?
     virtual TBool HostSelect(const CUiItem* /*aItem*/, TBool /*aDo*/) { return EFalse; }
     virtual void HostPointer(const TPointerEvent& /*aEvent*/) {}     // a touch on the embedded video
+    // the video's picture is placed inside the host's own player (PlaceVideoBar), not on a screen of its own
+    virtual TBool HostOwnVideo() { return HostGpu(); }
     };
 
 // Where thumbnails come from: the UI asks for a URL, the source later calls

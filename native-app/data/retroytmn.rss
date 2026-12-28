@@ -5,6 +5,7 @@ NAME RYTN
 #include <avkon.rh>
 #include <avkon.rsg>
 #include <appinfo.rh>
+#include <avkon.hrh>
 
 RESOURCE RSS_SIGNATURE { }
 RESOURCE TBUF r_default_document_name { buf = ""; }
@@ -36,6 +37,16 @@ RESOURCE DIALOG r_rytmn_query
                 control = EDWIN { flags = EEikEdwinNoHorizScrolling | EEikEdwinResizable; maxlength = 128; width = 16; lines = 1; };
                 };
             }
+        };
+    }
+
+// the interface chooser
+RESOURCE CBA r_rytmn_cba_select_exit
+    {
+    buttons =
+        {
+        CBA_BUTTON { id = EAknSoftkeySelect; txt = "Select"; },
+        CBA_BUTTON { id = EAknSoftkeyExit; txt = "Exit"; }
         };
     }
 

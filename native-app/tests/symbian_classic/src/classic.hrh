@@ -1,0 +1,9 @@
+#ifndef CLASSIC_HRH
+#define CLASSIC_HRH
+enum
+    {
+    ECtTabHome = 1, ECtTabExplore, ECtTabLibrary,
+    ECtSearch = 0x6000, ECtNow, ECtShuffle, ECtLike, ECtRepeat,
+    ECtPrev, ECtPause, ECtNext, ECtItemNext, ECtItemQueue, ECtItemLike, ECtAbout
+    };
+#endif

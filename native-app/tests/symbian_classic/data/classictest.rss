@@ -1,0 +1,66 @@
+NAME CLTS
+#include <eikon.rh>
+#include <eikon.rsg>
+#include <avkon.rh>
+#include <avkon.rsg>
+#include <appinfo.rh>
+#include "classic.hrh"
+
+RESOURCE RSS_SIGNATURE { }
+RESOURCE TBUF r_default_document_name { buf = ""; }
+
+// no toolbar here: like RetroYTM, whose Modern interface must not get one
+RESOURCE EIK_APP_INFO
+    {
+    menubar = r_ct_menubar;
+    cba = R_AVKON_SOFTKEYS_OPTIONS_BACK;
+    }
+
+RESOURCE MENU_BAR r_ct_menubar { titles = { MENU_TITLE { menu_pane = r_ct_menu; } }; }
+RESOURCE MENU_PANE r_ct_menu
+    {
+    items =
+        {
+        MENU_ITEM { command = ECtNow; txt = "Now playing"; },
+        MENU_ITEM { command = ECtAbout; txt = "About"; },
+        MENU_ITEM { command = EAknCmdExit; txt = "Exit"; }
+        };
+    }
+
+// buttons are added in code, with the theme's own icons
+RESOURCE AVKON_TOOLBAR r_ct_toolbar
+    {
+    flags = KAknToolbarFixed;
+    items = { };
+    }
+
+RESOURCE AVKON_VIEW r_ct_view
+    {
+    menubar = r_ct_menubar;
+    cba = R_AVKON_SOFTKEYS_OPTIONS_BACK;
+    toolbar = r_ct_toolbar;
+    }
+
+RESOURCE STYLUS_POPUP_MENU r_ct_popup
+    {
+    items =
+        {
+        STYLUS_POPUP_MENU_ITEM { txt = "Play next"; command = ECtItemNext; },
+        STYLUS_POPUP_MENU_ITEM { txt = "Add to queue"; command = ECtItemQueue; },
+        STYLUS_POPUP_MENU_ITEM { txt = "Like"; command = ECtItemLike; }
+        };
+    }
+
+RESOURCE LOCALISABLE_APP_INFO r_ct_info
+    {
+    short_caption = "Classic test";
+    caption_and_icon = CAPTION_AND_ICON_INFO { caption = "Classic test"; };
+    }
+
+RESOURCE SLIDER r_ct_slider
+    {
+    layout = EAknSliderLayoutHorizontal;
+    minvalue = 0; maxvalue = 238; step = 1;     // the range has to be a multiple of the step
+    valuetype = EAknSliderValueNone;
+    minlabel = "0:00"; maxlabel = "3:58";
+    }

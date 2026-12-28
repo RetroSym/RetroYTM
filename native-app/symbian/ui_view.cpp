@@ -358,7 +358,11 @@ void CUiView::CloseEqQuiet()
 
 void CUiView::Exit()
     {
-    TRAP_IGNORE(CEikonEnv::Static()->EikAppUi()->HandleCommandL(EEikCmdExit));
+    // by a message to itself, as the task list does it: the exit is a leave, and the callers trap those
+    CCoeEnv* env = CCoeEnv::Static();
+    TApaTask t(env->WsSession());
+    t.SetWgId(env->RootWin().Identifier());
+    t.EndTask();
     }
 
 void CUiView::ShowBenchL()

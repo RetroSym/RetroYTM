@@ -1,6 +1,7 @@
 #include "settings.h"
 #include "textconv.h"
 #include "log.h"
+#include "uistyle.h"
 
 _LIT(KSettingsFile, "settings.txt");
 _LIT(KLikesFile, "likes.txt");
@@ -57,7 +58,7 @@ CSettings* CSettings::NewL(RFs& aFs, const TDesC& aDir)
     s->iVolumeStep = 5; s->iRepeat = 0; s->iShuffle = EFalse; s->iAutoplay = ETrue;
     s->iRomanize = EFalse; s->iHighQuality = ETrue; s->iOmtpFix = EFalse; s->iOfflineMode = EFalse; s->iSleepMin = 0; s->iIap = 0; s->iSessionAt = 0;
     s->iStartOn = 0; s->iLastOffline = EFalse; s->iResumeMs = 0;
-    s->iSortLiked = 0; s->iSortOther = 0; s->iSortSongs = 2 /* ESortTitle */; s->iRotation = -1; s->iUiScale = 0; s->iVolBar = 1; s->iVideoStart = 0; s->iStatusBar = 1; s->iRegion = 0;
+    s->iSortLiked = 0; s->iSortOther = 0; s->iSortSongs = 2 /* ESortTitle */; s->iRotation = -1; s->iUiScale = 0; s->iVolBar = 1; s->iVideoStart = 0; s->iStatusBar = 1; s->iRegion = 0; s->iUiStyle = yt::StyleAsk;
     s->LoadL();
     if (s->iMusicDirs.Count() == 0) s->SetMusicDirsDefault();
     CleanupStack::Pop();
@@ -85,6 +86,30 @@ TBool YtPickDataDir(RFs& aFs, TDes& aDir)
     }
     aDir.Copy(KDataDirDefault);   // nothing writable: later steps log their own errors
     return EFalse;
+}
+
+TInt YtUiStyle(RFs& aFs)
+{
+    TFileName dir;
+    YtPickDataDir(aFs, dir);
+    CSettings* s = NULL;
+    TRAPD(e, s = CSettings::NewL(aFs, dir));
+    TInt style = e == KErrNone ? s->iUiStyle : yt::StyleAsk;
+    delete s;
+    return style;
+}
+
+TInt YtSetUiStyle(RFs& aFs, TInt aStyle)
+{
+    TFileName dir;
+    YtPickDataDir(aFs, dir);
+    CSettings* s = NULL;
+    TRAPD(e, s = CSettings::NewL(aFs, dir));
+    if (e != KErrNone) return e;
+    s->iUiStyle = aStyle;
+    e = s->Save();
+    delete s;
+    return e;
 }
 
 CSettings::~CSettings() { iMusicDirs.ResetAndDestroy(); }
@@ -124,6 +149,7 @@ void CSettings::LoadL()
     RBuf8 b;
     if (ReadFile(iFs, iFile, b) != KErrNone) return;
     CleanupClosePushL(b);
+    iUiStyle = yt::UiStyleOf((const char*)b.Ptr(), b.Length());
     iMusicDirs.ResetAndDestroy();
     TInt pos = 0;
     while (pos < b.Length()) {
@@ -177,10 +203,11 @@ void CSettings::LoadL()
     CleanupStack::PopAndDestroy(&b);
 }
 
-void CSettings::Save()
+TInt CSettings::Save()
 {
     TRAPD(e, SaveL());
     if (e != KErrNone) LogF("settings save failed %d", e);
+    return e;
 }
 
 void CSettings::SaveL()
@@ -197,6 +224,10 @@ void CSettings::SaveL()
     PUTN("start_on", iStartOn); PUTN("last_offline", iLastOffline ? 1 : 0); PUTN("resume_ms", iResumeMs);
     PUTN("sort_liked", iSortLiked); PUTN("sort_other", iSortOther); PUTN("sort_songs", iSortSongs); PUTN("rotation", iRotation); PUTN("ui_scale", iUiScale); PUTN("vol_mode", iVolBar); PUTN("video_start", iVideoStart); PUTN("status_bar", iStatusBar); PUTN("region", iRegion);
     #undef PUTN
+    if (yt::UiStyleName(iUiStyle)) {
+        out.ReAllocL(out.Length() + 32);
+        AddLine(out, "ui_style", TPtrC8((const TUint8*)yt::UiStyleName(iUiStyle)));
+    }
     yt::Str u = tc::ToUtf8(iDownloadDir);
     // room for every line up to the resume id (ReAllocL can also shrink the buffer, so one call)
     out.ReAllocL(out.Length() + u.size() + iLbToken.size() + iVisitor.size() + iClientVersion.size()

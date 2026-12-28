@@ -8,6 +8,8 @@
 #include <aknapp.h>
 #include <akndoc.h>
 #include <aknappui.h>
+#include "chooser.h"
+#include "classic_if.h"
 
 const TUid KUidRetroYtmN = { 0xE7A3D505 };
 
@@ -16,6 +18,7 @@ const TUid KUidRetroYtmN = { 0xE7A3D505 };
 TInt YtmRotationDefault();
 void YtmApplyRotation(TInt aSetting);
 class CUiView;
+class CStyleChooser;
 class CUiFakeModel;
 class CUiStubThumbSource;
 class CRealModel;
@@ -27,21 +30,49 @@ private:
     TUid AppDllUid() const;
     };
 
-class CYtmDocument : public CAknDocument
+class CUiThumbs;
+class CYtmDocument : public CAknDocument, public MClassicHost
     {
 public:
     CYtmDocument(CEikApplication& aApp) : CAknDocument(aApp) {}
+    ~CYtmDocument() { ClassicStop(); }
 private:
-    CEikAppUi* CreateAppUiL();
+    CEikAppUi* CreateAppUiL();      // Symbian Classic: the app UI of retroytmcl.dll, else CYtmAppUi
+    TInt ClassicStyle();
+    TInt ClassicSetStyle(TInt aStyle);
+    void ClassicLog(const TDesC& aText);
+    MUiModel& ClassicModelL(MUiModelObserver& aObs, MUiHost& aHost, MUiThumbsObserver& aCovers);
+    void ClassicStartL();
+    void ClassicStop();
+    void ClassicExiting();
+    void ClassicForeground(TBool aOn);
+    CFbsBitmap* ClassicCover(const TDesC8& aUrl, TInt aSize);
+    CUiItem* ClassicCloneL(const CUiItem& aItem);
+    static TInt BeatCb(TAny* aSelf);
+    CRealModel* iReal;              // Symbian Classic only: CYtmAppUi has its own
+    CUiThumbs* iThumbs;
+    CPeriodic* iBeat;
+    RLibrary iClassic;              // never closed: the app UI's code is in it until the process ends
     };
 
-class CYtmAppUi : public CAknAppUi
+class CYtmAppUi : public CAknAppUi, public MChooserObserver
     {
 public:
+    CYtmAppUi(TInt aStyle) : iStyle(aStyle) {}
     void ConstructL();
     void ConstructPartsL();
     ~CYtmAppUi();
 private:
+    void ChooserL();
+    void StylePicked(TInt aStyle);
+    static TInt PickedCb(TAny* aSelf);
+    void PickedL();
+    TRect ChooserRect();
+    void HandleResourceChangeL(TInt aType);
+    TInt iStyle;                    // yt::UiStyle; StyleAsk: the chooser first
+    CStyleChooser* iChooser;
+    CEikButtonGroupContainer* iChooserCba;      // the app has no softkeys of its own
+    CAsyncCallBack* iPickedCb;
     void HandleCommandL(TInt aCommand);
     void HandleForegroundEventL(TBool aForeground);
     static TInt HeartbeatCb(TAny* aSelf);

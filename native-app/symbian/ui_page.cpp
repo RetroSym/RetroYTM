@@ -1,6 +1,7 @@
 // ui_page: see ui_page.h. Geometry follows pys60/ui.py (360 px wide units).
 #include <e32keys.h>
 #include "ui_page.h"
+#include "ui_sort.h"
 #include "ui_view.h"
 #include "ui_log.h"
 
@@ -715,75 +716,12 @@ TBool CUiPage::SortBlocksL(const RPointerArray<CUiItem>& aSrc)
     return ETrue;
     }
 
-static const TDesC& ArtistOf(const CUiItem* aIt)
-    {
-    return aIt->iArtist->Length() ? *aIt->iArtist : *aIt->iSub;
-    }
-
-static TInt SortCmp(TInt aSort, const CUiItem* a, const CUiItem* b)
-    {
-    switch (aSort)
-        {
-        case ESortTitle: return a->iTitle->CompareF(*b->iTitle);
-        case ESortArtist: return ArtistOf(a).CompareF(ArtistOf(b));
-        case ESortAlbum:
-            {
-            // songs without an album go last
-            TBool ea = a->iAlbum->Length() == 0, eb = b->iAlbum->Length() == 0;
-            if (ea != eb) return ea ? 1 : -1;
-            return a->iAlbum->CompareF(*b->iAlbum);
-            }
-        default: return a->iDurSecs - b->iDurSecs;
-        }
-    }
-
-// iOrder for iSort: a stable merge sort (insertion sort on runs of 8, then merges)
 void CUiPage::SortL(const RPointerArray<CUiItem>& aSrc)
     {
-    TInt n = aSrc.Count();
-    iOrder.Reset();
-    iOrder.ReserveL(n);
-    TBool reverse = (iSort == ESortRecent && iYtLiked) || (iSort == ESortOldest && !iYtLiked);
-    for (TInt k = 0; k < n; k++) iOrder.AppendL(reverse ? n - 1 - k : k);
-    if (iSort == ESortRecent || iSort == ESortOldest || n < 2) return;
     TInt64 t0 = UiNowUs();
-    TInt* a = &iOrder[0];
-    TInt* tmp = (TInt*)User::AllocL(n * sizeof(TInt));
-    const TInt KRun = 8;
-    for (TInt r = 0; r < n; r += KRun)
-        {
-        TInt e = Min(n, r + KRun);
-        for (TInt i = r + 1; i < e; i++)
-            {
-            TInt v = a[i], j = i;
-            while (j > r && SortCmp(iSort, aSrc[a[j - 1]], aSrc[v]) > 0) { a[j] = a[j - 1]; j--; }
-            a[j] = v;
-            }
-        }
-    TInt* src = a;
-    TInt* dst = tmp;
-    for (TInt w = KRun; w < n; w *= 2)
-        {
-        for (TInt lo = 0; lo < n; lo += 2 * w)
-            {
-            TInt mid = Min(n, lo + w), hi = Min(n, lo + 2 * w);
-            TInt i = lo, j = mid, k = lo;
-            // already in order: copy (early exit for sorted input)
-            if (mid < hi && SortCmp(iSort, aSrc[src[mid - 1]], aSrc[src[mid]]) <= 0)
-                {
-                Mem::Copy(dst + lo, src + lo, (hi - lo) * sizeof(TInt));
-                continue;
-                }
-            while (i < mid && j < hi)
-                dst[k++] = SortCmp(iSort, aSrc[src[j]], aSrc[src[i]]) < 0 ? src[j++] : src[i++];
-            while (i < mid) dst[k++] = src[i++];
-            while (j < hi) dst[k++] = src[j++];
-            }
-        TInt* t = src; src = dst; dst = t;
-        }
-    if (src != a) Mem::Copy(a, src, n * sizeof(TInt));
-    User::Free(tmp);
-    UiLog(_L("sort %d: %d songs in %d ms"), iSort, n, (TInt)((UiNowUs() - t0) / 1000));
+    UiSortOrderL(aSrc, iSort, iYtLiked, iOrder);
+    if (iSort != ESortRecent && iSort != ESortOldest)
+        UiLog(_L("sort %d: %d songs in %d ms"), iSort, aSrc.Count(), (TInt)((UiNowUs() - t0) / 1000));
     }
 
 // iSorted (view order) from aSrc; the order is made again only when something changed

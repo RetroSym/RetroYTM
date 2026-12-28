@@ -15,12 +15,16 @@ _LIT(KDataDirDefault, "E:\\Data\\RetroYTMN\\");
 // returns ETrue when it is on C: (callers then keep their caches small).
 TBool YtPickDataDir(RFs& aFs, TDes& aDir);
 
+// the interface (yt::UiStyle) before and without the service: read, or set and save
+TInt YtUiStyle(RFs& aFs);
+TInt YtSetUiStyle(RFs& aFs, TInt aStyle);
+
 class CSettings : public CBase
 {
 public:
     static CSettings* NewL(RFs& aFs, const TDesC& aDir);   // loads (missing file = defaults)
     ~CSettings();
-    void Save();                                            // writes now; errors ignored (logged)
+    TInt Save();                                            // writes now; an error is logged and returned
 
     // public state: change then call Save()
     TInt iVolumeStep;      // 0..10 (player volume)
@@ -52,6 +56,7 @@ public:
     TInt iVolBar;                      // Now Playing volume bar: 0 always, 1 only when changing volume
     TInt iRegion;                      // 0 = auto (phone locale), else an index into the region list (ytm.cpp)
     TInt iRotation;                    // screen rotation: -1 device default, 0 auto, 1 portrait, 2 landscape
+    TInt iUiStyle;                     // yt::UiStyle: 0 not picked (asked at start, not written), 1 Modern, 2 Classic
     const TDesC& Dir() const { return iDir; }
     void SetMusicDirsDefault();
     void AddMusicDirL(const TDesC& aDir);

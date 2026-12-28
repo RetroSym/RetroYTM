@@ -12,6 +12,7 @@
 #include <e32base.h>
 #include "ui_gfx.h"
 #include "ui_model.h"
+#include "ui_keys.h"
 
 class CUiView;
 
@@ -125,24 +126,6 @@ public:
     };
 
 // ------------------------------------------------------------------ actions
-enum TUiActType
-    {
-    EActNone = 0, EActBack, EActTab, EActSearch, EActQuery, EActAppMenu, EActOpen, EActItemMenu,
-    EActToggle, EActNext, EActPrev, EActNowOpen, EActNowClose, EActNowTab, EActSeek, EActVolBar, EActLike,
-    EActDislike, EActShuffle, EActRepeat, EActVol, EActJump, EActQMenu, EActLib, EActChip,
-    EActFilter, EActShelfMore, EActPlayAll, EActRetry, EActRecent, EActSetting, EActPlayerMenu,
-    EActMore, EActNop,
-    EActSort,          // track list sort chip (arg = TUiSort)
-    EActSelect,        // arg 0: select mode on/off, 1: select all / none
-    EActSelRow,        // select mode: toggle a row (arg = index in the page's own list)
-    EActBulk,          // arg = TUiBulk on the selected songs, KBulkAll: download every song
-    EActEq,            // the equaliser: arg 0 close, 1 the quick sheet, 2 the full screen
-    EActLyric,         // a tap on a synced lyric line: play from it (arg = the line's time in ms)
-    EActOffline,       // the Online / Offline chip in the top bar: switch offline mode
-    EActAvMode,        // the player's Song / Video switch: arg 0 song, 1 video
-    EActFindLocal      // search the music on this phone
-    };
-
 class TUiAction
     {
 public:

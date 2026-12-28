@@ -20,6 +20,7 @@
 #include "ui_log.h"
 #include "auth.h"
 #include "app.h"
+#include "uistyle.h"
 #include "eq.h"
 #include "aprobe.h"
 
@@ -31,14 +32,7 @@ enum TListKey
     EKeyLocalHub, EKeyLocalSel, EKeyHires, EKeyHiresHub, EKeyLocalFind
     };
 // extra library rows (beside TUiLibKey)
-enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn };
-// settings rows (KSetBench / KSetExit come from ui_page.h)
-enum TSetKey
-    {
-    ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion, ESkStatusBar, ESkVideoStart
-    };
-
+enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn = KLibSignIn };
 _LIT(KCookieHint, "Put cookie.txt in E:\\Data\\RetroYTM, then tap");
 _LIT(KTechSep, " \x2022 ");
 
@@ -2957,6 +2951,7 @@ void CRealModel::LibraryItemsL(TInt aPivot, TBool aHiRes, RPointerArray<CUiItem>
     case EPvArtists: GroupRowsL(0, aHiRes, aItems); break;
     case EPvFolders: GroupRowsL(2, aHiRes, aItems); break;
     case EPvLangs: GroupRowsL(3, aHiRes, aItems); break;
+    case EPvCount: LocalHubL(aItems); break;        // Symbian Classic: the kinds themselves, as rows
     default: break;
         }
     }
@@ -3591,6 +3586,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     RegionSub(sub);
     ROW(ESkRegion, _L("Region"), sub, EIcExploreO);
     TITLE(_L("Display"));
+    ROW(ESkInterface, _L("Interface"), st.iUiStyle == yt::StyleClassic ? _L("Symbian Classic from the next start") : _L("Modern"), EIcGear);
     {
     TInt rot = st.iRotation >= 0 && st.iRotation <= 2 ? st.iRotation : YtmRotationDefault();
     sub.Copy(rot == 1 ? _L("Portrait") : (rot == 2 ? _L("Landscape") : _L("Auto: follows the phone")));
@@ -3673,7 +3669,7 @@ void CRealModel::VmRestoreRotation()
     }
 
 // aArg 1: the song's video (from where the "Video starts" setting says); 0: back to the song;
-// 2: choose the quality; 3: download the video that plays
+// 2: choose the quality; 3: download the video that plays; 4: close the video, the song stays paused
 void CRealModel::AvModeL(TInt aArg)
     {
     TBool offline = iSvc->Settings().iOfflineMode;
@@ -3683,6 +3679,7 @@ void CRealModel::AvModeL(TInt aArg)
         else if (VideoOn()) iVideoMode->QualityMenuL();
         return;
         }
+    if (aArg == 4) { if (iVideoMode) iVideoMode->Close(); return; }
     if (!iCurrent || !iCurrent->iId) return;
     TInt v = VideoOf(*iCurrent), vs = v >= 0 ? (TInt)iVidDl->State(v) : (TInt)CVideoDl::ENone;
     if (aArg == 3)
@@ -3959,7 +3956,7 @@ void CRealModel::SettingL(TInt aArg)
         break;
         }
     case ESkAutoplay: SetSetting(ESetAutoplay, !st.iAutoplay); break;
-    case ESkSleep: SleepMenuL(); break;
+    case ESkSleep: case KSetSleep: SleepMenuL(); break;
     case ESkOmtp: SetSetting(ESetOmtpFix, !st.iOmtpFix); break;
     case ESkOffline:
         SetSetting(ESetOfflineMode, !st.iOfflineMode);
@@ -4022,6 +4019,29 @@ void CRealModel::SettingL(TInt aArg)
         gUiScalePct = k == 1 ? 115 : (k == 2 ? 130 : 100);
         st.Save();
         if (iHost) iHost->HostScaleChanged();
+        break;
+        }
+    case ESkInterface:
+        {
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(2);
+        CleanupStack::PushL(o);
+        o->AppendL(_L("Modern"));
+        o->AppendL(_L("Symbian Classic"));
+        TInt k = Choose(_L("Interface"), *o);
+        TInt style = k == 1 ? yt::StyleClassic : yt::StyleModern;
+        if (k >= 0 && style != st.iUiStyle)
+            {
+            o->Reset();
+            o->AppendL(_L("Change at the next start"));
+            o->AppendL(_L("Cancel"));
+            if (Choose(style == yt::StyleClassic ? _L("Change to Symbian Classic?") : _L("Keep Modern?"), *o) == 0)
+                {
+                st.iUiStyle = style;
+                if (st.Save() != KErrNone) Toast(_L("Could not save the setting"));
+                else if (style == yt::StyleClassic) Toast(_L("Changes the next time you start"));
+                }
+            }
+        CleanupStack::PopAndDestroy(o);
         break;
         }
     case ESkStatusBar:

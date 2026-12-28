@@ -7,39 +7,9 @@
 #define UI_PAGE_H
 #include "ui_engine.h"
 #include "gpu_if.h"
+#include "ui_keys.h"
 
 class CUiView;
-
-enum TUiPageType
-    {
-    EPageHome = 0, EPageExplore, EPageLibrary, EPageSearch, EPageSettings, EPageDetail, EPageList
-    };
-
-// library / settings row keys (EActLib / EActSetting arg)
-enum TUiLibKey
-    {
-    ELibLiked = 1, ELibHistory, ELibLocal, ELibDownloads, ELibCached, ELibMyPlaylists, ELibNewPlaylist,
-    ELibSettings, ELibBench, ELibHires, ELibExplore, ELibVideos
-    };
-const TInt KSetBench = 100;
-const TInt KSetExit = 101;
-const TInt KSetMinimize = 102;
-const TInt KListKeyLiked = 1;      // list page key of the phone's Liked songs (real_model EKeyLiked)
-const TInt KListKeyHistory = 2;
-const TInt KListKeyLocal = 3;      // real_model EKeyLocal / EKeyDownloads / EKeyCached / local sublists
-const TInt KListKeyDownloads = 4;
-const TInt KListKeyCached = 5;
-const TInt KListKeyLocalHub = 10;
-const TInt KListKeyLocalSel = 11;
-const TInt KListKeyHires = 12;
-const TInt KListKeyHiresHub = 13;
-const TInt KListKeyLocalFind = 14;   // search results on the phone (real_model EKeyLocalFind)
-const TInt KListKeyVideos = 20;      // the downloaded videos
-const TInt KListKeyPivot = 100;      // + TUiPivot: a list under one of the library's big headers
-const TInt KBulkAll = 100;         // EActBulk arg: download the whole list
-
-// track list sort chips
-enum TUiSort { ESortRecent = 0, ESortOldest, ESortTitle, ESortArtist, ESortAlbum, ESortTime, ESortCount };
 
 enum TUiBlockKind
     {

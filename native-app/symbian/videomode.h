@@ -54,6 +54,7 @@ public:
     // the Video half of the switch: the song's video, if it has one (aIsVideo: the track is a video)
     void VideoL(const TDesC8& aId, const TDesC& aTitle, const TDesC& aArtist, TBool aIsVideo);
     void Song();                                        // the Song half: back to the song
+    void Close() { if (iResolving) Song(); else if (Shown()) Leave(EFalse, EFalse); }    // the song stays paused
     TInt State() const;                                 // 0 song, 1 video, 2 looking for the video
     TBool Shown() const { return iScreen && iScreen->Shown() && !iLeaving; }
     TBool Mini() const { return Shown() && iScreen->Mini(); }

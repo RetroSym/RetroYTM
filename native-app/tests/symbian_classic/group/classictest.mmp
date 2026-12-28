@@ -1,0 +1,31 @@
+// Avkon control test for Symbian Classic (not part of RetroYTM). UID 0xE7A3D524, registered in UIDS.md.
+// Built with the Belle SDK: tabs, double-line list, fixed toolbar, long-press popup, slider.
+TARGET          classictest.exe
+TARGETTYPE      exe
+UID             0x100039CE 0xE7A3D524
+SECUREID        0xE7A3D524
+VENDORID        0
+CAPABILITY      ReadUserData WriteUserData
+EPOCSTACKSIZE   0x10000
+EPOCHEAPSIZE    0x40000 0x1000000
+
+SOURCEPATH      ..\src
+SOURCE          classic.cpp
+
+SOURCEPATH      ..\data
+START RESOURCE  classictest.rss
+HEADER
+TARGETPATH      \resource\apps
+END
+START RESOURCE  classictest_reg.rss
+TARGETPATH      \private\10003a3f\import\apps
+END
+
+USERINCLUDE     ..\src
+SYSTEMINCLUDE   ..\inc
+SYSTEMINCLUDE   \epoc32\include \epoc32\include\mw \epoc32\include\platform \epoc32\include\platform\mw
+SYSTEMINCLUDE   \epoc32\include\stdapis
+
+LIBRARY         euser.lib apparc.lib cone.lib eikcore.lib eikcoctl.lib eikctl.lib avkon.lib
+LIBRARY         ws32.lib fbscli.lib bitgdi.lib gdi.lib egul.lib efsrv.lib bafl.lib
+LIBRARY         aknskins.lib aknicon.lib
