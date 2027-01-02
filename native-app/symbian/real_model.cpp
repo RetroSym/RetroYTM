@@ -1938,6 +1938,7 @@ void CRealModel::Command(TInt aCmd, const CUiItem* aItem, TInt aArg)
         case ECmdNext: iVideoMode->Next(); return;
         case ECmdPrev: iVideoMode->Seek(0); return;
         case ECmdSeekMs: iVideoMode->Seek(aArg); return;
+        case ECmdScrubMs: iVideoMode->Scrub(aArg); return;
         case ECmdVolumeFine: iVideoMode->SetVolume(aArg & 0xFFFF); break;       // and the player's own, below
         default: break;
             }
@@ -1947,6 +1948,7 @@ void CRealModel::Command(TInt aCmd, const CUiItem* aItem, TInt aArg)
     case ECmdNext: iPlayer->Next(); break;
     case ECmdPrev: iPlayer->Prev(); break;
     case ECmdSeekMs: iPlayer->Seek(aArg); break;
+    case ECmdScrubMs: return;               // songs have no pictures to show
     case ECmdJump: iPlayer->Jump(aArg); break;
     case ECmdLike: if (aItem) ToggleLike(*aItem); break;
     case ECmdDislike: if (aItem) Dislike(*aItem); break;
@@ -4193,6 +4195,7 @@ void CRealModel::AvModeL(TInt aArg)
         {
         if (iVideoHeight <= 0) iVideoHeight = 360;
         iVideoMode = CVideoMode::NewL(iSvc->Hub(), iSvc->Session(), iFs, *iPlayer, *this);
+        if (iSvc->HasThumbs()) iVideoMode->SetThumbs(&iSvc->Thumbs());
         iVideoMode->SetSaved(iVidDl);
         }
     if (vs == CVideoDl::ESaved)
@@ -4818,6 +4821,7 @@ TInt CRealModel::CoverSrc(const TDesC8& aId, TDes& aFile, TDes& aSong)
 
 void CRealModel::ThumbReady(const TDesC8& aUrl)
     {
+    if (iVideoMode) iVideoMode->ThumbReady(aUrl);   // a seek preview sheet
     TFileName path;
     if (iHost) iHost->HostCoverReady(aUrl);
     if (!iUiThumbs) return;

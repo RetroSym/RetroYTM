@@ -93,6 +93,7 @@ struct VFormat {
 
 struct VPlayer {
     Str status, reason, videoId, title, author, hls;
+    Str storyboard;           // storyboards.playerStoryboardSpecRenderer.spec ("" = none): seek previews
     long lengthSecs, expires;
     bool live;
     Vec<VFormat> formats;     // formats[] then adaptiveFormats[]
@@ -112,6 +113,19 @@ Request VChannelVideosRequest(const Session& s, const Str& channelId);
 Request VPlaylistRequest(const Session& s, const Str& playlistId);
 Request VNextRequest(const Session& s, const Str& videoId, const Str& playlistId = "");
 Request VPlayerRequest(const Session& s, const Client& c, const Str& videoId);
+
+// ---- storyboards: the small pictures YouTube gives for seek previews (grids of frames in a jpg)
+struct Storyboard {
+    Str base, name, sigh;     // URL template with $L and $N, the sheet name ("M$M"), its signature
+    int level, width, height, count, cols, rows, intervalMs;   // intervalMs 0: spread over the video
+    Storyboard() : level(0), width(0), height(0), count(0), cols(0), rows(0), intervalMs(0) {}
+};
+struct StoryboardCell { int sheet, col, row, sheetCols, sheetRows; };
+// the level nearest to wantWidth pixels a frame (at least that wide when there is one)
+bool StoryboardPick(const Str& spec, int wantWidth, Storyboard& out);
+Str StoryboardUrl(const Storyboard& sb, int sheet);
+// the frame at ms of a video of durationMs: which sheet, where in it, and that sheet's grid
+bool StoryboardFrame(const Storyboard& sb, long ms, long durationMs, StoryboardCell& out);
 // signed in
 Request VHomeRequest(const Session& s);           // FEwhat_to_watch
 Request VSubscriptionsRequest(const Session& s);  // FEsubscriptions

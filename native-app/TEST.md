@@ -3,6 +3,17 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Seek previews on videos
+- [ ] Play a song's video (streamed). Log "video: seek previews yes". Drag the seek bar of the full-screen video
+      (Modern / Classic): a 160x90 frame of that moment shows above the finger, in a white frame, and follows it;
+      the picture stops above the box while dragging and is whole again on letting go; the seek lands there.
+- [ ] The new look (graphics-chip player): dragging the slider under the video shows the frame of that moment in
+      the picture itself; letting go plays from there.
+- [ ] The first drag over a part may show a black box for a moment (the sheet loads, about 50 KB), then the frame.
+- [ ] A saved video, online or offline after it was watched once: previews too (spec kept in F:\YT\sb\).
+- [ ] A video without previews (log "none"): dragging works as before, no box.
+- [ ] Memory: drag back and forth over a long video many times: no out-of-memory (sheets are freed after each seek).
+
 ## 0.4.60 Search history
 - [ ] Search page with an empty field shows "Recent searches" (last 10, newest first) online, and now also with
       the Offline switch on in the new look (it showed only "Type a song...").

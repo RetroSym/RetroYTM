@@ -37,6 +37,7 @@ public:
     void SetPaused(TBool aPaused);                          // hold decodes back while scrolling
     void SetMaxBitmaps(TInt aN) { iMaxBmp = aN; }           // default 64
     void Cancel2();                                         // drop pending fetches/decodes
+    void Forget(const TDesC8& aPart);                       // free the decoded bitmaps whose URL holds aPart
     TInt Pending() const { return iPending.Count() + iWait.Count(); }
     enum { KMaxInFlight = 6, KMaxWait = 40 };
     static TUint32 Hash(const TDesC8& aUrl);

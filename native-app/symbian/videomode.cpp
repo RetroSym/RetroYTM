@@ -8,6 +8,7 @@
 #include "ui_gfx.h"
 #include "textconv.h"
 #include "log.h"
+#include "thumbs.h"
 
 static const TInt KQualityCap = 720;
 
@@ -152,6 +153,7 @@ void CVideoMode::Enter()
     if (!iScreen) {
         iScreen = CVideoScreen::NewL(*this);
         iScreen->SetPanel(this);
+        iScreen->SetPreview(this);
     }
     iPlayer.SetKeyTarget(iScreen);
     iScreen->SetVolumeStep(iPlayer.Volume());
@@ -374,6 +376,7 @@ void CVideoMode::VideoWindowEnded()
 
 void CVideoMode::VideoSeek(TInt aMs)
 {
+    if (iThumbs) iThumbs->Forget(_L8("/sb/"));   // the preview sheets are big (about 1 MB each)
     iLastVideoMs = aMs;
     if (iFetch->Streaming()) { iFetch->SeekStream(aMs); return; }
     iStartVideoMs = aMs;                // the stream stopped (an error): start it again from there
@@ -497,4 +500,47 @@ void CVideoMode::PanelPointer(TInt aType, const TPoint& aPt)
         if (iPanelHost) iPanelHost->PanelRedraw();
         if (hit) Leave(EFalse);
     }
+}
+
+// ------------------------------------------------------------------ seek previews
+// YouTube's storyboard: grids of small frames (160x90 at the level picked) in a jpg per sheet. The
+// spec comes with the player answer (kept on the card for saved videos); the sheets go through the
+// thumbnail cache, so a sheet seen once shows again at once, offline too.
+TBool CVideoMode::HasPreview()
+{
+    if (!iThumbs || !iVideoId.Length()) return EFalse;
+    if (iSbFor != iVideoId) {
+        iSbFor = iVideoId;
+        iSbOk = EFalse;
+        yt::Str spec;
+        if (CVideoFetch::StoryboardOf(iFs, iVideoId, spec)) iSbOk = yt::StoryboardPick(spec, 160, iSb);
+        LogF("video: seek previews %s", iSbOk ? "yes" : "none");
+    }
+    return iSbOk;
+}
+
+CFbsBitmap* CVideoMode::PreviewFrame(TInt aMs, TRect& aSrc)
+{
+    if (!HasPreview()) return NULL;
+    yt::StoryboardCell c;
+    if (!yt::StoryboardFrame(iSb, aMs, DurationMs(), c)) return NULL;
+    yt::Str url = yt::StoryboardUrl(iSb, c.sheet);
+    if (url.size() > 1000) return NULL;
+    TPtrC8 u((const TUint8*)url.data(), (TInt)url.size());
+    CFbsBitmap* b = iThumbs->Bitmap(u, TSize(c.sheetCols * iSb.width, c.sheetRows * iSb.height));
+    if (!b) return NULL;                 // coming: ThumbReady redraws
+    aSrc = TRect(TPoint(c.col * iSb.width, c.row * iSb.height), TSize(iSb.width, iSb.height));
+    return b;
+}
+
+void CVideoMode::Scrub(TInt aMs)
+{
+    if (!iScreen) return;
+    iScreen->Scrub(aMs);
+    if (aMs < 0 && iThumbs) iThumbs->Forget(_L8("/sb/"));
+}
+
+void CVideoMode::ThumbReady(const TDesC8& aUrl)
+{
+    if (iScreen && iSbOk && aUrl.Find(_L8("/sb/")) >= 0) iScreen->PreviewReady();
 }

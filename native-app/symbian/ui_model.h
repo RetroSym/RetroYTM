@@ -100,7 +100,8 @@ enum TUiCommand
     {
     ECmdToggle = 1, ECmdNext, ECmdPrev, ECmdSeekMs, ECmdJump, ECmdLike, ECmdDislike,
     ECmdShuffle, ECmdRepeat, ECmdVolume, ECmdVolumeSet, ECmdItemMenu, ECmdQueueMenu, ECmdPlayerMenu,
-    ECmdVolumeFine          // a finger on the slider: 0..1000, | 0x10000 when it lets go (saved then)
+    ECmdVolumeFine,         // a finger on the slider: 0..1000, | 0x10000 when it lets go (saved then)
+    ECmdScrubMs             // the seek slider is being dragged at this time (a video shows its frame); -1 let go
     };
 
 enum TUiSetting { ESetRomanize = 0, ESetAutoplay, ESetHighQuality, ESetSortLiked, ESetSortOther, ESetOmtpFix, ESetOfflineMode, ESetVolBar,

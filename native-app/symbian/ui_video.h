@@ -68,6 +68,16 @@ public:
     virtual void VideoPointer(const TPointerEvent& /*aEvent*/) {}   // iPosition: on the whole screen
 };
 
+// seek previews: the frame of the video at a time (a cell of a storyboard sheet). NULL = none (yet);
+// the provider fetches it and calls PreviewReady when it came.
+class CFbsBitmap;
+class MVideoPreview
+{
+public:
+    virtual CFbsBitmap* PreviewFrame(TInt aMs, TRect& aSrc) = 0;
+    virtual TBool HasPreview() = 0;
+};
+
 class CVideoScreen : public CCoeControl, public MVideoPlayerUtilityObserver, public MVolKeyObserver,
                      public MVideoPanelHost
 {
@@ -75,6 +85,11 @@ public:
     static CVideoScreen* NewL(MVideoScreenObserver& aObs);
     ~CVideoScreen();
     void SetPanel(MVideoPanel* aPanel);         // the list under the video (not owned)
+    void SetPreview(MVideoPreview* aPreview) { iPreview = aPreview; }   // seek previews (not owned)
+    void PreviewReady() { if (iPrevOn || iScrubMs >= 0) DrawDeferred(); }
+    // the graphics-chip player's slider is being dragged: show the frame at aMs over the picture
+    // (aMs < 0: the picture again)
+    void Scrub(TInt aMs);
     // MVideoPanelHost
     void PanelRedraw();
     void PanelRedrawAll() { if (iShown) DrawDeferred(); }
@@ -165,6 +180,11 @@ private:
     TBool InVideo(const TPoint& aPt) const;
     void Tap(const TPoint& aPt);
     TInt TotalMs() const { return iTotalMs > 0 ? iTotalMs : iBaseMs + iDurMs; }
+    void DrawPreview(CWindowGc& aGc) const;
+    TRect PreviewRect(TInt aMs) const;          // the box above the finger (own seek bar)
+    MVideoPreview* iPreview;
+    TBool iPrevOn;                              // dragging our seek bar with previews: the picture ends above the box
+    TInt iScrubMs;                              // the other player's slider: the frame at this time (-1 none)
 
     MVideoScreenObserver& iObs;
     CVideoPlayerUtility* iVp;

@@ -47,6 +47,9 @@ CVideoScreen::CVideoScreen(MVideoScreenObserver& aObs)
       iSeekY(0), iSeekX0(0), iSeekX1(0), iPanelTouch(EFalse), iLastTapT(0), iLastTapSide(0), iPanel(NULL),
       iMsgTicks(0), iCtl(NULL)
 {
+    iPreview = NULL;
+    iPrevOn = EFalse;
+    iScrubMs = -1;
 }
 
 void CVideoScreen::SetPanel(MVideoPanel* aPanel)
@@ -141,6 +144,8 @@ void CVideoScreen::ShowBareL(const TDesC& aTitle, const TDesC& aSub)
     iHold = EFalse;
     iDown = EBtnNone;
     iSeeking = EFalse;
+    iPrevOn = EFalse;
+    iScrubMs = -1;
     iBars = EFalse;
     iShown = iMini = iBare = ETrue;         // like the bar: the keys stay with the app
     MakeVisible(EFalse);                    // until SetMini gives it a place
@@ -169,6 +174,7 @@ void CVideoScreen::SetMini(const TRect& aRect)
         iMini = ETrue;
         iDown = EBtnNone;
         iSeeking = EFalse;
+        iPrevOn = EFalse;
         iEikonEnv->EikAppUi()->RemoveFromStack(this);      // the keys go to the app under it
         if (iPanel) iPanel->PanelAttach(NULL);
         LogLine("video: bar");
@@ -610,6 +616,13 @@ void CVideoScreen::PlaceVideo()
         band.Move(off);
         clip.Intersection(band);
     }
+    if (iPrevOn && !iBare) {
+        // dragging with a preview: the picture stops above the box, which the window draws
+        TInt top = PreviewRect(0).iTl.iY + off.iY - 2;
+        if (clip.iBr.iY > top) clip.iBr.iY = top;
+        if (clip.Height() < 1) clip = TRect(win.iTl, TSize(1, 1));
+    }
+    if (iBare && iScrubMs >= 0) clip = TRect(win.iTl, TSize(1, 1));   // the frame shows instead
     if (iTurn) {
         // the 808 turns the place too, not only the picture: a point x,y goes to H-y,x (the other way
         // round: y,W-x), so this is where the box has to be for a picture in the middle of the screen
@@ -783,7 +796,9 @@ void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
         if (iDown == EBtnNone && HitSeek(pt) && (iVp || iStream)) {
             iSeeking = ETrue;
             iSeekMs = SeekMsAt(pt.iX);
-            if (!iBars) { iBars = ETrue; PlaceVideo(); }
+            iPrevOn = iPreview && iPreview->HasPreview();
+            if (!iBars) iBars = ETrue;
+            PlaceVideo();                       // the picture ends above the preview box
         } else if (iDown == EBtnNone && !iPanelRect.IsEmpty() && iPanelRect.Contains(pt) && iPanel) {
             iPanelTouch = ETrue;
             iPanel->PanelPointer(0, pt - iPanelRect.iTl);
@@ -818,6 +833,7 @@ void CVideoScreen::HandlePointerEventL(const TPointerEvent& aEvent)
             iSeeking = EFalse;
             iSeekMs = SeekMsAt(pt.iX);
             iBarsTicks = KBarsTicks;
+            if (iPrevOn) { iPrevOn = EFalse; PlaceVideo(); }
             SeekTo(iSeekMs);
             DrawDeferred();
         } else if (iDown != EBtnNone) {
@@ -1182,6 +1198,57 @@ void CVideoScreen::Draw(const TRect& aRect) const
     }
     // the progress line (full screen: with the bars; portrait: painted with the controls)
     if (TotalMs() > 0 && iLandscape && bars) DrawSeek(gc);
+    if (iPreview && ((iSeeking && iPrevOn) || (iBare && iScrubMs >= 0))) DrawPreview(gc);
+}
+
+// ------------------------------------------------------------------ seek previews
+enum { KPrevW = 160, KPrevH = 90 };
+
+TRect CVideoScreen::PreviewRect(TInt aMs) const
+{
+    TInt total = Max(1, TotalMs());
+    TInt x = iSeekX0 + (TInt)((TInt64)(iSeekX1 - iSeekX0) * Max(0, Min(aMs, total)) / total);
+    TInt l = Max(4, Min(Size().iWidth - KPrevW - 4, x - KPrevW / 2));
+    TInt top = iSeekY - 22 - KPrevH;
+    if (top < 4) top = 4;
+    return TRect(TPoint(l, top), TSize(KPrevW, KPrevH));
+}
+
+void CVideoScreen::DrawPreview(CWindowGc& aGc) const
+{
+    TInt ms = iBare ? iScrubMs : iSeekMs;
+    TRect box;
+    if (iBare) {
+        // the whole picture, 16:9 inside it
+        box = iVideoRect;
+        TInt h = box.Width() * 9 / 16;
+        if (h < box.Height()) { box.iTl.iY += (box.Height() - h) / 2; box.SetHeight(h); }
+        else { TInt w = box.Height() * 16 / 9; box.iTl.iX += (box.Width() - w) / 2; box.SetWidth(w); }
+    } else box = PreviewRect(ms);
+    aGc.SetPenStyle(CGraphicsContext::ENullPen);
+    aGc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+    if (iBare) { aGc.SetBrushColor(KRgbBlack); aGc.DrawRect(iVideoRect); }
+    else {
+        aGc.SetBrushColor(KRgbWhite);           // a thin frame around it
+        TRect f(box);
+        f.Grow(2, 2);
+        aGc.DrawRect(f);
+    }
+    aGc.SetBrushColor(KRgbBlack);
+    aGc.DrawRect(box);
+    TRect src;
+    CFbsBitmap* b = iPreview->PreviewFrame(ms, src);
+    if (b) aGc.DrawBitmap(box, b, src);
+    aGc.SetBrushStyle(CGraphicsContext::ENullBrush);
+}
+
+void CVideoScreen::Scrub(TInt aMs)
+{
+    if (!iBare) return;
+    TBool was = iScrubMs >= 0;
+    iScrubMs = aMs >= 0 && iPreview && iPreview->HasPreview() ? aMs : -1;
+    if (was != (iScrubMs >= 0)) PlaceVideo();
+    DrawDeferred();
 }
 
 // ------------------------------------------------------------------ portrait controls

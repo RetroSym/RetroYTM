@@ -1520,7 +1520,7 @@ void CGpuUi::DragTo(const TPoint& p, TInt64 aNow)
         break;
         }
     case GEqBand: case GEqWide: EqDrag(p); break;
-    case GSeek: SeekTo(p.iX); break;
+    case GSeek: SeekTo(p.iX); M().Command(ECmdScrubMs, NULL, iSeekMs); break;   // a video: its frame there
     case GVol: case GGlass: VolTo(p, EFalse); break;
     default: break;
         }
@@ -1585,6 +1585,7 @@ void CGpuUi::Drop(const TPoint& p, TInt64 aNow)
     case GSeek:
         SeekTo(p.iX);
         iSeekT = aNow + 2500000;
+        M().Command(ECmdScrubMs, NULL, -1);
         M().Command(ECmdSeekMs, NULL, iSeekMs);
         return;
     case GVol: VolTo(p, ETrue); return;

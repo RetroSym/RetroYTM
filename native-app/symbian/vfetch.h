@@ -74,6 +74,9 @@ public:
     void Cancel();                      // stops and deletes the pieces (no FetchDone)
     TBool Busy() const { return iState != EIdle; }
     const TDesC8& VideoId() const { return iVid; }
+    // the seek preview spec of a video (core StoryboardPick), kept in <YT dir>sb\<id>.txt when the
+    // player answered, so saved videos have it offline. EFalse: none known.
+    static TBool StoryboardOf(RFs& aFs, const TDesC8& aVideoId, yt::Str& aSpec);
     TInt Height() const { return iHeight; }        // of the stream being fetched (0 = not chosen yet)
     // heights the last /player answer offered (ascending), for the quality picker
     const RArray<TInt>& Qualities() const { return iQualities; }

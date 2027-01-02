@@ -45,8 +45,9 @@ public:
     virtual void VmPointer(const TPointerEvent& /*aEvent*/) {}
 };
 
+class CThumbs;
 class CVideoMode : public CBase, public MAvLookupObserver, public MVideoFetchObserver,
-                   public MVideoScreenObserver, public MVideoPanel
+                   public MVideoScreenObserver, public MVideoPanel, public MVideoPreview
 {
 public:
     static CVideoMode* NewL(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost);
@@ -78,6 +79,13 @@ public:
     void PlaceMini(const TRect& aRect);                 // the video bar's place (empty: out of sight)
     void SongPlays();                                   // the song started: the video bar goes
     void TrackChanged();                                // the song changed: a pending look is dropped
+    // seek previews (the video's storyboard sheets through the thumbnail cache)
+    void SetThumbs(CThumbs* aThumbs) { iThumbs = aThumbs; }
+    void ThumbReady(const TDesC8& aUrl);                // a sheet came: redraw the preview
+    void Scrub(TInt aMs);               // the graphics-chip player's slider (-1: let go)
+    // MVideoPreview
+    CFbsBitmap* PreviewFrame(TInt aMs, TRect& aSrc);
+    TBool HasPreview();
 
 private:
     CVideoMode(CNetHub& aHub, CYtSession& aSess, RFs& aFs, CPlayer& aPlayer, MVideoModeHost& aHost);
@@ -131,6 +139,10 @@ private:
     MVideoModeHost& iHost;
     CVideoFetch* iFetch;
     CVideoScreen* iScreen;
+    CThumbs* iThumbs;                   // not owned
+    yt::Storyboard iSb;                 // the current video's preview sheets
+    TBool iSbOk;
+    TBuf8<16> iSbFor;                   // the video they are for
     CPeriodic* iLeaveTimer;
     TBool iLeaving;             // back to the song: the player draws its cover, then the video is closed (DoLeave)
     TBool iLeaveNext, iLeaveResume;

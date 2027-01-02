@@ -20,7 +20,8 @@ static const char* kDot = " \xC2\xB7 ";                 // " · "
     "audioTrack(id,audioIsDefault)"
 static const char* kPlayerMask =
     "playabilityStatus(status,reason),videoDetails(videoId,title,author,lengthSeconds,isLive),"
-    "streamingData(expiresInSeconds,hlsManifestUrl,formats(" YTV_FMT "),adaptiveFormats(" YTV_FMT "))";
+    "streamingData(expiresInSeconds,hlsManifestUrl,formats(" YTV_FMT "),adaptiveFormats(" YTV_FMT ")),"
+    "storyboards(playerStoryboardSpecRenderer(spec))";
 
 // ------------------------------------------------------------------ small helpers
 static Str Int(long v) {
@@ -706,6 +707,82 @@ bool ParseVPlayer(const Str& body, VPlayer& out) {
     out.hls = sd.get("hlsManifestUrl").str();
     AddFormats(sd.get("formats"), out.formats);
     AddFormats(sd.get("adaptiveFormats"), out.formats);
+    out.storyboard = j.path("storyboards.playerStoryboardSpecRenderer.spec").str();
+    return true;
+}
+
+// ------------------------------------------------------------------ storyboards (seek previews)
+static Vec<Str> SplitOn(const Str& s, char sep) {
+    Vec<Str> out;
+    size_t a = 0;
+    for (size_t i = 0; i <= s.size(); i++)
+        if (i == s.size() || s[i] == sep) { out.push_back(s.substr(a, i - a)); a = i + 1; }
+    return out;
+}
+
+// spec: "https://i.ytimg.com/sb/ID/storyboard3_L$L/$N.jpg?sqp=..|48#27#100#10#10#0#default#rs$A..|
+//        80#45#95#10#10#2000#M$M#rs$B..|160#90#95#5#5#2000#M$M#rs$C.."
+bool StoryboardPick(const Str& spec, int wantWidth, Storyboard& out) {
+    out = Storyboard();
+    Vec<Str> parts = SplitOn(spec, '|');
+    if (parts.size() < 2 || parts[0].find("http") != 0) return false;
+    int bestLevel = -1, bestW = 0;
+    Storyboard best;
+    for (size_t i = 1; i < parts.size(); i++) {
+        Vec<Str> f = SplitOn(parts[i], '#');
+        if (f.size() < 8) continue;
+        Storyboard s;
+        s.width = atoi(f[0].c_str()); s.height = atoi(f[1].c_str()); s.count = atoi(f[2].c_str());
+        s.cols = atoi(f[3].c_str()); s.rows = atoi(f[4].c_str()); s.intervalMs = atoi(f[5].c_str());
+        s.name = f[6]; s.sigh = f[7];
+        if (s.width <= 0 || s.height <= 0 || s.count <= 0 || s.cols <= 0 || s.rows <= 0) continue;
+        s.level = (int)i - 1;
+        // the smallest level at least as wide as asked, else the widest there is
+        bool take = bestLevel < 0 ||
+                    (bestW < wantWidth && s.width > bestW) ||
+                    (s.width >= wantWidth && s.width < bestW);
+        if (take) { best = s; bestLevel = s.level; bestW = s.width; }
+    }
+    if (bestLevel < 0) return false;
+    out = best;
+    out.base = parts[0];
+    return true;
+}
+
+Str StoryboardUrl(const Storyboard& sb, int sheet) {
+    Str u = sb.base;
+    char num[16];
+    sprintf(num, "%d", sb.level);
+    size_t at = u.find("$L");
+    if (at != Str::npos) u = u.substr(0, at) + num + u.substr(at + 2);
+    Str name = sb.name;
+    sprintf(num, "%d", sheet);
+    at = name.find("$M");
+    if (at != Str::npos) name = name.substr(0, at) + num + name.substr(at + 2);
+    at = u.find("$N");
+    if (at != Str::npos) u = u.substr(0, at) + name + u.substr(at + 2);
+    if (!sb.sigh.empty()) { u += u.find('?') == Str::npos ? "?" : "&"; u += "sigh=" + sb.sigh; }
+    return u;
+}
+
+bool StoryboardFrame(const Storyboard& sb, long ms, long durationMs, StoryboardCell& out) {
+    if (sb.count <= 0 || sb.cols <= 0 || sb.rows <= 0) return false;
+    if (ms < 0) ms = 0;
+    long idx;
+    if (sb.intervalMs > 0) idx = ms / sb.intervalMs;
+    else if (durationMs > 0) idx = (long)((double)ms * sb.count / durationMs);
+    else return false;
+    if (idx >= sb.count) idx = sb.count - 1;
+    int per = sb.cols * sb.rows;
+    out.sheet = (int)(idx / per);
+    int in = (int)(idx % per);
+    out.col = in % sb.cols;
+    out.row = in / sb.cols;
+    // the last sheet holds only the frames left: its picture has fewer rows
+    int left = sb.count - out.sheet * per;
+    int used = left < per ? left : per;
+    out.sheetRows = (used + sb.cols - 1) / sb.cols;
+    out.sheetCols = used < sb.cols ? used : sb.cols;
     return true;
 }
 

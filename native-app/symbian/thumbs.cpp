@@ -221,6 +221,16 @@ CFbsBitmap* CThumbs::Bitmap(const TDesC8& aUrl, const TSize& aSize)
     return NULL;
 }
 
+void CThumbs::Forget(const TDesC8& aPart)
+{
+    for (TInt i = iBmps.Count() - 1; i >= 0; i--)
+        if (iBmps[i].iUrl->Find(aPart) >= 0) {
+            delete iBmps[i].iUrl;
+            delete iBmps[i].iBmp;
+            iBmps.Remove(i);
+        }
+}
+
 void CThumbs::SetPaused(TBool aPaused)
 {
     iPaused = aPaused;

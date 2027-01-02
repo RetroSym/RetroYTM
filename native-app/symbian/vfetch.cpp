@@ -140,6 +140,32 @@ CVideoFetch::~CVideoFetch()
     iSizes.Close();
 }
 
+static void SbPath(RFs& aFs, const TDesC8& aId, TFileName& aPath)
+{
+    CVideoFetch::YtDir(aFs, aPath);
+    aPath.Append(_L("sb\\"));
+    TBuf<16> id;
+    id.Copy(aId.Left(16));
+    aPath.Append(id);
+    aPath.Append(_L(".txt"));
+}
+
+TBool CVideoFetch::StoryboardOf(RFs& aFs, const TDesC8& aVideoId, yt::Str& aSpec)
+{
+    aSpec.clear();
+    if (!aVideoId.Length()) return EFalse;
+    TFileName p;
+    SbPath(aFs, aVideoId, p);
+    RFile f;
+    if (f.Open(aFs, p, EFileRead | EFileShareAny) != KErrNone) return EFalse;
+    TBuf8<2048> b;
+    TInt e = f.Read(b);
+    f.Close();
+    if (e != KErrNone || !b.Length()) return EFalse;
+    aSpec = yt::Str((const char*)b.Ptr(), (size_t)b.Length());
+    return ETrue;
+}
+
 void CVideoFetch::YtDir(RFs& aFs, TDes& aDir)
 {
     TVolumeInfo v;
@@ -395,6 +421,16 @@ void CVideoFetch::PlayerReply(TInt aErr, TInt aHttp, const TDesC8& aBody)
         return;
     }
     if (p.live) { Finish(KErrNotSupported, _L("Live streams are not supported yet")); return; }
+    if (!p.storyboard.empty() && p.storyboard.size() < 2048) {   // seek previews, also for later offline
+        TFileName sp;
+        SbPath(iFs, iVid, sp);
+        iFs.MkDirAll(sp);
+        RFile f;
+        if (f.Replace(iFs, sp, EFileWrite) == KErrNone) {
+            f.Write(TPtrC8((const TUint8*)p.storyboard.data(), (TInt)p.storyboard.size()));
+            f.Close();
+        }
+    }
     yt::Vec<int> hs;
     yt::Qualities(p, hs);
     iQualities.Reset();
