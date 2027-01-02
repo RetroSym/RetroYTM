@@ -3,6 +3,16 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Fewer "Cannot play" errors
+- [ ] Stream songs on mobile data until one fails at first. Log: "retry 1 of 2", and if that fails too
+      "player: retry 2 in 6 s" then "retry 2 of 2"; only after both "Cannot play". Note how often retry 2 saves it.
+- [ ] While a song plays, the next one is fetched ahead. If that fails: "player next <id>: retry 1 of 2" about
+      15 s later and "retry 2 of 2" about 60 s after that, with no message on screen; when the song comes up it
+      plays at once ("perf: tap -> first audio ... prefetched").
+- [ ] A saved (cached) song playing: the next streamed song is now fetched ahead too (it used to start only
+      when the next song came up). With Offline on: nothing is fetched.
+- [ ] Skip past a song whose fetch-ahead is waiting to retry: no crash, the new song starts normally.
+
 ## 0.4.60 Seek previews on videos
 - [ ] Play a song's video (streamed). Log "video: seek previews yes". Drag the seek bar of the full-screen video
       (Modern / Classic): a 160x90 frame of that moment shows above the finger, in a white frame, and follows it;

@@ -11,6 +11,14 @@ static const TInt KMaxAttempt = 6;       // client chain retries via Resolve(aAt
 static const TInt KTickUs = 500000;
 static const TInt KTicksPerMin = 240;
 static const TInt KErrSkipTicks = 12;    // 3 s before a failed song is skipped
+// "Cannot play" is mostly YouTube's bot check, which often clears by itself a little later:
+// the song being started gets one retry at once and one after a short wait; the next song
+// (fetched ahead while this one plays) gets quiet retries after 15 s and 60 s, so it is ready.
+static const TInt KNowRetries = 2;
+static const TInt KNowWaitSecs = 6;
+static const TInt KNowWaitTicks = (TInt)(KNowWaitSecs * 1000000LL / KTickUs);
+static const TInt KPreRetries = 2;
+static const TInt KPreWaitTicks[KPreRetries] = { (TInt)(15 * 1000000LL / KTickUs), (TInt)(60 * 1000000LL / KTickUs) };
 
 enum TDlState { EDlResolving, EDlLoading, EDlDone, EDlError };
 
@@ -90,11 +98,12 @@ public:
     TInt iState;
     RPointerArray<HBufC8> iSegs;
     TInt iSi, iFrames, iRate, iTotalMs, iDurMs, iLoudCb, iRetries, iAttempt;
-    TBool iAutoRetried;      // this is the one automatic retry after a failed start
+    TInt iAutoTries;         // automatic retries after a failed start (the song itself, or the next one)
+    TInt iWaitTicks;         // ticks left before the next automatic retry (0 = not waiting)
     TBuf<64> iError;
 private:
     CDownload() : iState(EDlResolving), iSi(0), iFrames(0), iRate(0), iTotalMs(0), iDurMs(0),
-                  iLoudCb(KNoLoudness), iRetries(0), iAttempt(0), iAutoRetried(EFalse) {}
+                  iLoudCb(KNoLoudness), iRetries(0), iAttempt(0), iAutoTries(0), iWaitTicks(0) {}
 };
 
 // ------------------------------------------------------------------ setup
@@ -673,6 +682,7 @@ void CPlayer::StartL(TInt aIndex)
     if (iPre && iPre->iItem.iId == item.iId) {
         iDl = iPre; iPre = NULL; iDl->iPri = 0;
         iTapHow = iDl->iState == EDlDone ? "prefetched" : "prefetching";
+        if (iDl->iState == EDlError) { iDl->iAutoTries = 0; iDl->iWaitTicks = 0; }   // its own tries now
     } else if (iBg && iBg->iItem.iId == item.iId) {
         iDl = iBg; iBg = NULL; iDl->iPri = 0;
         iTapHow = "saving";
@@ -806,6 +816,7 @@ void CPlayer::MapcInitComplete(TInt aError, const TTimeIntervalMicroSeconds& aDu
     LogF("player playing dur %d ms, volume keys seen %d", iAudioDurMs, iVol ? iVol->Seen() : -1);
     LogFirstAudio();
     SetState(EPlayPlaying);
+    if (!iDl && !iOffline) Prefetch();    // a saved song plays: get the next one ready meanwhile
     Changed();
 }
 
@@ -834,6 +845,7 @@ void CPlayer::PcmOpened(TInt aError, TInt aDurMs)
     LogF("player pcm playing dur %d ms, volume keys seen %d", iAudioDurMs, iVol ? iVol->Seen() : -1);
     LogFirstAudio();
     SetState(EPlayPlaying);
+    if (!iDl && !iOffline) Prefetch();    // a saved song plays: get the next one ready meanwhile
     Changed();
 }
 
@@ -951,22 +963,44 @@ void CPlayer::Tick()
         Pause();
         iObs.PlayerSleepFired();
     }
+    if (iPre && iPre->iState == EDlError && iPre->iAutoTries < KPreRetries && !iOffline) {
+        if (iPre->iWaitTicks == 0) iPre->iWaitTicks = KPreWaitTicks[iPre->iAutoTries];
+        if (--iPre->iWaitTicks == 0) {
+            TQItem it = iPre->iItem;
+            TInt tries = iPre->iAutoTries + 1;
+            TBuf8<24> id8;
+            Id8(it.iId, id8);
+            LogF("player next %S: retry %d of %d", &id8, tries, KPreRetries);
+            DropPrefetch();
+            iPre = StartDownload(it, 1);
+            if (iPre) iPre->iAutoTries = tries;
+        }
+    }
     const TQItem* c = iQ->Current();
     if (c) {
         if (iDl && iDl->iState == EDlError && iDl->iItem.iId == c->iId) {
-            if (iState == EPlayLoading && !iDl->iAutoRetried && !iOpening && !iAudio && !iPcm) {
-                // nothing plays yet: one more full try (new session/client chain/connection) before "Cannot play"
-                TQItem item = iDl->iItem;
-                TBuf8<24> id8;
-                Id8(item.iId, id8);
-                TBuf8<64> why;
-                why.Copy(iDl->iError);
-                LogF("player %S: %S, retrying once", &id8, &why);
-                DeleteDl(iDl);
-                iDl = StartDownload(item, 0);
-                if (iDl) iDl->iAutoRetried = ETrue;
-                else SetError(KErrNoMemory, _L("out of memory"));
-                Changed();
+            if (iState == EPlayLoading && iDl->iAutoTries < KNowRetries && !iOpening && !iAudio && !iPcm) {
+                // nothing plays yet: another full try (new session/client chain/connection) before
+                // "Cannot play"; the second one after a short wait
+                TBool now = iDl->iAutoTries == 0;
+                if (!now && iDl->iWaitTicks == 0) {
+                    iDl->iWaitTicks = KNowWaitTicks;
+                    LogF("player: retry %d in %d s", iDl->iAutoTries + 1, KNowWaitSecs);
+                }
+                if (now || --iDl->iWaitTicks == 0) {
+                    TQItem item = iDl->iItem;
+                    TInt tries = iDl->iAutoTries + 1;
+                    TBuf8<24> id8;
+                    Id8(item.iId, id8);
+                    TBuf8<64> why;
+                    why.Copy(iDl->iError);
+                    LogF("player %S: %S, retry %d of %d", &id8, &why, tries, KNowRetries);
+                    DeleteDl(iDl);
+                    iDl = StartDownload(item, 0);
+                    if (iDl) iDl->iAutoTries = tries;
+                    else SetError(KErrNoMemory, _L("out of memory"));
+                    Changed();
+                }
             } else if (iState != EPlayError) {
                 if (iTapUs) LogF("perf: tap -> Cannot play %d ms (%s)", (TInt)((NowUs() - iTapUs) / 1000), iTapHow);
                 iTapUs = 0;
