@@ -116,6 +116,7 @@ public:
     void SetSleepMinutes(TInt aMin);                      // 0 = off
     void SetSleepAtEnd(TBool aOn) { iSleepAtEnd = aOn; SetFade(1000); }
     void SetXfade(TInt aSecs);                             // fade between songs, 0 = off
+    void SetRampPm(TInt aPm);                              // the wake-up alarm's slow start, 1/1000
     TBool SleepActive() const { return iSleepMin > 0 || iSleepAtEnd; }
 
     // ---- cache / offline songs / export
@@ -222,6 +223,7 @@ private:
     TInt iLevelPm;                  // this song's levelling factor, 1/1000 (1000 = as it is)
     TInt iFadePm;                   // the sleep timer's fade-out, 1/1000
     TInt iXfadeMs;                  // fade between songs (0 off)
+    TInt iRampPm;                   // the wake-up alarm's slow start
     TInt iXfadePm;                  // its factor now, 1/1000
     TBool iAutoNext;                // the song was started by the one before ending (fade it in)
     TBool iStartAuto;               // EndOfTrack -> StartL

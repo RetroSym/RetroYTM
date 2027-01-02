@@ -15,6 +15,7 @@
 #include "peq.h"
 #include "about_view.h"
 #include "hscard.h"
+#include "alarm.h"
 #include "videomode.h"
 
 class CUiThumbs;
@@ -27,7 +28,7 @@ _LIT(KFakeUiFlag, "E:\\Data\\RetroYTMN\\fakeui.txt");
 
 class CRealModel : public CBase, public MUiModel, public MServiceObserver, public MPlayerObserver,
                    public MLocalScanObserver, public MThumbObserver, public MUiThumbSource, public MAboutObserver,
-                   public IExportTagger, public MVideoModeHost, public MVideoDlObserver
+                   public IExportTagger, public MVideoModeHost, public MVideoDlObserver, public MWakeAlarmObserver
     {
 public:
     static CRealModel* NewL(RFs& aFs);
@@ -186,6 +187,13 @@ private:
     void ThumbPump();
     void DeleteLocalL(const CUiItem& aIt);  // "Delete from phone..."
     void BookmarksMenuL();                  // the player menu's "Bookmarks..."
+    // the wake-up alarm
+    void WakeAlarmFired();
+    void AlarmMenuL();
+    TBool AlarmTimeL(TInt& aMin);           // hour, then minutes; EFalse = cancelled
+    void AlarmRow(TDes& aSub);
+    static TInt AlarmRampCb(TAny* aSelf);
+    void AlarmRamp();
     void UpdateCard();                      // the home screen widget's card
     void CardCover(const TDesC8& aUrl);     // a cover came: the card's?
     void RegionSub(TDes& aOut);
@@ -288,6 +296,9 @@ private:
     CAboutView* iAbout;                 // the About screen while it shows
     CHsCard* iCard;                     // home screen widget (NULL: helper not installed)
     CBookmarks* iMarks;                 // loaded at the first use
+    CWakeAlarm* iAlarm;
+    CPeriodic* iAlarmRamp;              // 30 s from quiet to the set volume
+    TInt iAlarmStep;
     // albums looked up online for files whose album tag only names their folder (albums.txt)
     CDesCArrayFlat* iAlbumIds;          // "loc:xxxxxxxx"
     CDesCArrayFlat* iAlbumNames;        // the album, "" = looked up, none found

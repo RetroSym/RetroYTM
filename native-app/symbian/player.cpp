@@ -115,7 +115,7 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iOffline(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
-      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iFadePm(1000), iXfadeMs(0), iXfadePm(1000), iAutoNext(EFalse), iStartAuto(EFalse), iXfadeTimer(NULL), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
+      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iFadePm(1000), iXfadeMs(0), iRampPm(1000), iXfadePm(1000), iAutoNext(EFalse), iStartAuto(EFalse), iXfadeTimer(NULL), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
       iDl(NULL), iPre(NULL), iBg(NULL), iTapUs(0), iTapHow("")
 {
 }
@@ -582,6 +582,7 @@ void CPlayer::ApplyVolume()
     TInt pm = iVolPm * LevelPm() / 1000;   // the levelling factor on top of the user's volume
     pm = pm * iFadePm / 1000;              // the sleep timer's fade-out
     pm = pm * iXfadePm / 1000;             // fade between songs
+    pm = pm * iRampPm / 1000;              // the wake-up alarm
     if (iPcm) iPcm->SetVolumePm(pm);
     else if (iAudio && iAudioReady) iAudio->SetVolume(pm * iAudio->MaxVolume() / 1000);
 }
@@ -607,6 +608,14 @@ void CPlayer::SetXfade(TInt aSecs)
         return;
     }
     if (!iXfadeTimer) iXfadeTimer = CPeriodic::New(CActive::EPriorityStandard);
+}
+
+void CPlayer::SetRampPm(TInt aPm)
+{
+    aPm = Max(0, Min(1000, aPm));
+    if (aPm == iRampPm) return;
+    iRampPm = aPm;
+    ApplyVolume();
 }
 
 // from the 0.5 s tick: the 50 ms steps run only near a song's start or end

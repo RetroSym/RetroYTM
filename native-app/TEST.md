@@ -3,6 +3,18 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Wake-up alarm
+- [ ] Play the song to wake up to. Settings > Wake-up alarm > "Set it, with the song playing now": pick the hour,
+      then the minutes. Toast "Alarm at 7:30. Keep RetroYTM running" (a streamed song adds that a saved one rings
+      without a network). The row shows "7:30 every day • <title>".
+- [ ] Set it 5 minutes ahead, put RetroYTM in the background, lock the phone. At the time: the song starts quiet
+      and gets to the set volume in about 30 s; "Good morning"; log "alarm: fired". The next day: again.
+- [ ] Offline, with a streamed song chosen: after 20 s a random phone song plays instead (log "a phone song
+      instead").
+- [ ] Change the time, "Use the song playing now", "Turn it off". Restart the app: the alarm is set again.
+      Change the phone's clock: the alarm follows the new time (log "clock changed").
+- [ ] Known limit: closed app or a phone restart = no alarm until RetroYTM runs again.
+
 ## 0.4.60 Fade between songs
 - [ ] Settings > Fade between songs: Off (default), 2 to 10 seconds. Pick 6: a song that ends by itself fades
       out over its last 6 s; the next one starts quiet and fades in over its first 6 s (streamed, saved, FLAC,

@@ -186,6 +186,8 @@ void CRealModel::ConstructL()
 
 CRealModel::~CRealModel()
     {
+    delete iAlarmRamp;
+    delete iAlarm;
     delete iMarks;
     if (iCard) iCard->Closing();
     delete iCard;
@@ -242,6 +244,8 @@ void CRealModel::StartL()
     iPlayer->SetHoldSkip(st.iHoldSkip != 0);
     iPlayer->SetLevelling(st.iLevel != 0, &CLocalScan::FileGainCb);
     iPlayer->SetXfade(st.iXfadeSecs);
+    TRAPD(ae, iAlarm = CWakeAlarm::NewL(*this));
+    if (ae == KErrNone && st.iAlarmOn) iAlarm->Arm(st.iAlarmMin);
     iSvc->SetLyricsEvenOffline(st.iLyricsOffline != 0);
     iPlayer->SetVolume(st.iVolumeStep);
     iPlayer->SetRepeat(st.iRepeat);
@@ -3122,6 +3126,130 @@ void CRealModel::PlayerMenuL()
     CleanupStack::PopAndDestroy(3);    // what, cur, o
     }
 
+// ---- the wake-up alarm: every day at a set time, the song chosen for it, starting quiet
+static TFileName AlarmFile(const TDesC& aDir)
+    {
+    TFileName p(aDir);
+    p.Append(_L("alarm.txt"));
+    return p;
+    }
+
+void CRealModel::AlarmRow(TDes& aSub)
+    {
+    CSettings& st = iSvc->Settings();
+    if (!st.iAlarmOn) { aSub.Copy(_L("Off. RetroYTM has to be running")); return; }
+    RQItemArray a;
+    TRAP_IGNORE(TItemFile::LoadL(iFs, AlarmFile(iSvc->DataDir()), a));
+    aSub.Format(_L("%d:%02d every day"), st.iAlarmMin / 60, st.iAlarmMin % 60);
+    TInt room = aSub.MaxLength() - aSub.Length() - 4;
+    if (a.Count() && room > 0) { aSub.Append(KTechSep); aSub.Append(a[0].iTitle.Left(room)); }
+    a.Close();
+    }
+
+TBool CRealModel::AlarmTimeL(TInt& aMin)
+    {
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(24);
+    CleanupStack::PushL(o);
+    TBuf<16> t;
+    for (TInt h = 0; h < 24; h++) { t.Format(_L("%d:00 to %d:55"), h, h); o->AppendL(t); }
+    TInt h = Choose(_L("Wake-up alarm: hour"), *o);
+    CleanupStack::PopAndDestroy(o);
+    if (h < 0) return EFalse;
+    o = new (ELeave) CDesCArrayFlat(12);
+    CleanupStack::PushL(o);
+    for (TInt m = 0; m < 60; m += 5) { t.Format(_L("%d:%02d"), h, m); o->AppendL(t); }
+    TInt m = Choose(_L("Wake-up alarm: minutes"), *o);
+    CleanupStack::PopAndDestroy(o);
+    if (m < 0) return EFalse;
+    aMin = h * 60 + m * 5;
+    return ETrue;
+    }
+
+void CRealModel::AlarmMenuL()
+    {
+    if (!iAlarm) return;
+    CSettings& st = iSvc->Settings();
+    const TQItem* cur = iPlayer->Current();
+    enum { ATime = 0, ASong, AOff };
+    RArray<TInt> what;
+    CleanupClosePushL(what);
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(3);
+    CleanupStack::PushL(o);
+    if (st.iAlarmOn) { what.AppendL(ATime); o->AppendL(_L("Change the time")); }
+    else { what.AppendL(ATime); o->AppendL(cur ? _L("Set it, with the song playing now") : _L("Set it (play a song first)")); }
+    if (st.iAlarmOn && cur) { what.AppendL(ASong); o->AppendL(_L("Use the song playing now")); }
+    if (st.iAlarmOn) { what.AppendL(AOff); o->AppendL(_L("Turn it off")); }
+    TInt k = Choose(_L("Wake-up alarm"), *o);
+    CleanupStack::PopAndDestroy(o);
+    if (k >= 0) k = what[k];
+    CleanupStack::PopAndDestroy(&what);
+    if (k < 0) return;
+    if (k == AOff) { st.iAlarmOn = 0; st.Save(); iAlarm->Disarm(); Toast(_L("Wake-up alarm off")); return; }
+    if (k == ATime && !st.iAlarmOn && !cur) { Toast(_L("Play the song to wake up to, then set the alarm")); return; }
+    if (cur && (k == ASong || !st.iAlarmOn))
+        {
+        RQItemArray a;
+        CleanupClosePushL(a);
+        a.AppendL(*cur);
+        TItemFile::SaveL(iFs, AlarmFile(iSvc->DataDir()), a);
+        CleanupStack::PopAndDestroy(&a);
+        if (k == ASong) { Toast(_L("The alarm plays this song")); return; }
+        }
+    TInt m = st.iAlarmMin;
+    if (!AlarmTimeL(m)) return;
+    st.iAlarmMin = m;
+    st.iAlarmOn = 1;
+    st.Save();
+    iAlarm->Arm(m);
+    TBuf<96> t;
+    t.Format(_L("Alarm at %d:%02d. Keep RetroYTM running"), m / 60, m % 60);
+    if (cur && !cur->iPath.Length() && !iPlayer->IsSaved(cur->iId)) t.Append(_L(" (a saved song rings without a network)"));
+    Toast(t);
+    }
+
+void CRealModel::WakeAlarmFired()
+    {
+    LogLine("alarm: fired");
+    RQItemArray a;
+    TRAPD(le, TItemFile::LoadL(iFs, AlarmFile(iSvc->DataDir()), a));
+    if (le == KErrNone && a.Count()) TRAP_IGNORE(iPlayer->PlayQueueL(a, 0));
+    a.Close();
+    iPlayer->SetRampPm(50);
+    iAlarmStep = 0;
+    if (!iAlarmRamp) iAlarmRamp = CPeriodic::New(CActive::EPriorityStandard);
+    if (iAlarmRamp) { iAlarmRamp->Cancel(); iAlarmRamp->Start(500000, 500000, TCallBack(AlarmRampCb, this)); }
+    else iPlayer->SetRampPm(1000);
+    Toast(_L("Good morning"));
+    }
+
+TInt CRealModel::AlarmRampCb(TAny* aSelf)
+    {
+    static_cast<CRealModel*>(aSelf)->AlarmRamp();
+    return 0;
+    }
+
+// half a second a step: 30 s up to the set volume. At 20 s nothing plays yet (no network for a
+// streamed song, say): a song on the phone instead, so the alarm still rings.
+void CRealModel::AlarmRamp()
+    {
+    iAlarmStep++;
+    TInt pm = 50 + iAlarmStep * 950 / 60;
+    if (iAlarmStep == 40 && iPlayer->State() != EPlayPlaying)
+        {
+        LogLine("alarm: the song did not start, a phone song instead");
+        RQItemArray a;
+        if (iSvc->HasLocal() && iSvc->Local().Count() > 0)
+            {
+            TQItem q;
+            iSvc->Local().ToItem((TInt)(Math::Random() % (TUint)iSvc->Local().Count()), q);
+            if (a.Append(q) == KErrNone) TRAP_IGNORE(iPlayer->PlayQueueL(a, 0));
+            }
+        a.Close();
+        }
+    if (pm >= 1000 || iAlarmStep > 80) { pm = 1000; iAlarmRamp->Cancel(); }
+    iPlayer->SetRampPm(pm);
+    }
+
 // "12:34", or "1:02:03" in a long mix
 static void MarkTime(TInt aSecs, TDes& aOut)
     {
@@ -4275,6 +4403,8 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
         sub.Copy(st.iEqProfile.Left(1) == _L("*") ? st.iEqProfile.Mid(1) : st.iEqProfile.Left(sub.MaxLength()));
     else sub.Copy(_L("None. Or ParametricEQ .txt files in the eq folder"));
     ROW(ESkEqProfile, _L("IEM profile (equaliser)"), sub, EIcNote);
+    AlarmRow(sub);
+    ROW(ESkAlarm, _L("Wake-up alarm"), sub, EIcNote);
     if (st.iXfadeSecs > 0) sub.Format(_L("%d s: each song fades out, the next fades in"), st.iXfadeSecs);
     else sub.Copy(_L("Off: songs change at once"));
     ROW(ESkXfade, _L("Fade between songs"), sub, EIcShuffle);
@@ -4806,6 +4936,9 @@ void CRealModel::SettingL(TInt aArg)
         break;
     case ESkEqProfile:
         ChooseEqProfileL();
+        break;
+    case ESkAlarm:
+        AlarmMenuL();
         break;
     case ESkXfade:
         {
