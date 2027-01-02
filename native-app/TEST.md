@@ -3,6 +3,12 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Search history
+- [ ] Search page with an empty field shows "Recent searches" (last 10, newest first) online, and now also with
+      the Offline switch on in the new look (it showed only "Type a song...").
+- [ ] Offline, tap a recent search: the matching songs on the phone show (before, nothing).
+- [ ] Settings > Network area > "Clear search history" (with the count): empties the list, kept after a restart.
+
 ## 0.4.60 Real albums for folder dumps (Hi-Res albums)
 - [ ] The Hi-Res songs whose album tag is the folder's name (or empty), 12 or more songs by 4 or more artists:
       with a connection, log "albums: N songs with a folder name as their album", then one song search every

@@ -4061,6 +4061,12 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
     TITLE(_L("Network"));
+    {
+    TInt ns = iSvc->Library().Searches().Count();
+    if (ns) sub.Format(ns == 1 ? _L("%d recent search") : _L("%d recent searches"), ns);
+    else sub.Copy(_L("Nothing searched yet"));
+    }
+    ROW(ESkClearSearches, _L("Clear search history"), sub, EIcSearch);
     ROW(ESkLyricsOffline, _L("Lyrics in offline mode"), st.iLyricsOffline ? _L("On: still load when there is a connection") : _L("Off: nothing connects"), EIcNote);
     ROW(ESkOffline, _L("Offline mode"), st.iOfflineMode ? _L("On: only the music on this phone") : _L("Off: connects when needed"), EIcGear);
     RegionSub(sub);
@@ -4562,6 +4568,10 @@ void CRealModel::SettingL(TInt aArg)
         Toast(_L("Region changed: Home reloads"));
         break;
         }
+    case ESkClearSearches:
+        iSvc->Library().ClearSearches();
+        Toast(_L("Search history cleared"));
+        break;
     case ESkLyricsOffline:
         st.iLyricsOffline = st.iLyricsOffline ? 0 : 1;
         st.Save();

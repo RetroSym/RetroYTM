@@ -142,7 +142,18 @@ void CUiPage::SetQueryL(const TDesC& aQuery)
     delete iQuery;
     iQuery = q;
     iTyped = EFalse;
-    if (iView.GpuOn()) { ResetItems(); iFound = iView.Model().LocalMatches(*iQuery); }
+    if (iView.GpuOn())
+        {
+        ResetItems();
+        if (iView.Model().Setting(ESetOfflineMode) && iQuery->Length())
+            {
+            // offline, e.g. a recent search tapped: the songs on this phone, as when typing
+            TRAPD(err, iView.Model().LocalFindL(*iQuery, 300, iOwn));
+            (void)err;
+            iFound = iOwn.Count();
+            }
+        else iFound = iView.Model().LocalMatches(*iQuery);
+        }
     iScroll.SetPos(0);
     if (iQuery->Length() > 0)
         {
@@ -543,7 +554,18 @@ void CUiPage::BuildL()
             {
             // offline, or still typing: the songs on this phone
             TBool offline = iView.Model().Setting(ESetOfflineMode);
-            if (!iQuery || !iQuery->Length()) { AddL(EBText, iView.U(60)).iText = TextL(_L("Type a song, an artist or an album.")); break; }
+            if (!iQuery || !iQuery->Length())
+                {
+                AddL(EBText, iView.U(60)).iText = TextL(_L("Type a song, an artist or an album."));
+                const RPointerArray<HBufC>* rec = NULL;        // offline too: what was searched before
+                iView.Model().Strings(EStrRecent, rec);
+                if (rec && rec->Count())
+                    {
+                    AddL(EBTitle, iView.U(46)).iText = TextL(_L("Recent searches"));
+                    StringRowsL(EStrRecent, 10);
+                    }
+                break;
+                }
             if (!iOwn.Count())
                 {
                 AddL(EBText, iView.U(60)).iText = TextL(offline ? _L("Nothing on this phone matches.") : _L("Not on this phone. Search looks on YouTube Music."));
