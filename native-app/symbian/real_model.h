@@ -187,6 +187,7 @@ private:
     void LoadHome();
     void ThumbPump();
     void DeleteLocalL(const CUiItem& aIt);  // "Delete from phone..."
+    void HiresRowL(RPointerArray<CUiItem>& aItems, const char* aId, TInt aHi, TInt aAll);
     void EditLocalL(const CUiItem& aIt);    // "Edit song info..."
     void BookmarksMenuL();                  // the player menu's "Bookmarks..."
     void ShowInfoL(const TDesC& aTitle, const TDesC& aText);

@@ -4033,6 +4033,13 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
             }
         return;
         }
+    if (*iLocalSel == _L8("lx:hires:songs"))
+        {
+        aTitle.Copy(_L("Hi-Res tracks"));
+        for (TInt i = 0; i < ls.Count(); i++)
+            if (ls.At(i).HiRes()) { CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it); }
+        return;
+        }
     if (*iLocalSel == _L8("lx:lists"))
         {
         aTitle.Copy(_L("Playlists"));
@@ -4054,11 +4061,13 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
             }
         return;
         }
-    if (iLocalSel->Left(5) == _L8("lx:p:"))
+    if (iLocalSel->Left(5) == _L8("lx:p:") || iLocalSel->Left(6) == _L8("lx:hp:"))
         {
-        // a playlist file: its songs that are on the phone, in its order
+        // a playlist file: its songs that are on the phone, in its order (lx:hp: only the hi-res ones)
+        TBool hiOnly = iLocalSel->Left(6) == _L8("lx:hp:");
+        TInt pp = hiOnly ? 6 : 5;
         TFileName lp;
-        tc::ToUtf16(iLocalSel->Mid(5), lp);
+        tc::ToUtf16(iLocalSel->Mid(pp), lp);
         TInt sl = lp.LocateReverse('\\');
         TPtrC name(sl >= 0 ? lp.Mid(sl + 1) : TPtrC(lp));
         TInt dot = name.LocateReverse('.');
@@ -4079,14 +4088,24 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
         yt::Str dir8 = tc::ToUtf8(sl >= 0 ? lp.Left(sl + 1) : TPtrC(lp));
         if (!yt::ParseM3u(text, dir8, pl)) return;
         if (!pl.title.empty()) { TBuf<80> t; tc::ToUtf16(pl.title, t); aTitle.Copy(t.Left(aTitle.MaxLength())); }
-        TInt missing = 0;
+        TInt missing = 0, allN = 0, hiN = 0;
         for (size_t i = 0; i < pl.paths.size(); i++)
             {
             TFileName sp;
             tc::ToUtf16(pl.paths[i], sp);
             const CLocalSong* s = ls.FindPath(sp);
             if (!s) { missing++; continue; }
+            if (hiOnly && !s->HiRes()) continue;
+            allN++;
+            if (s->HiRes()) hiN++;
             CUiItem* it = LocalItemL(*s); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
+            }
+        if (hiOnly) { TBuf<90> t(aTitle.Left(80)); aTitle.Copy(t); aTitle.Append(_L(" (Hi-Res)")); }
+        else if (hiN > 0 && hiN < allN)
+            {
+            yt::Str id("lx:hp:");
+            id += yt::Str((const char*)iLocalSel->Ptr() + 5, (size_t)(iLocalSel->Length() - 5));
+            if (id.size() < 250) HiresRowL(aItems, id.c_str(), hiN, allN);
             }
         if (missing) LogF("playlist: %d of %d songs are not in the scanned music", missing, (TInt)pl.paths.size());
         return;
@@ -4160,6 +4179,7 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
         }
     else if (kind == 4) aTitle.Copy(_L("Singles"));
     else if (kind >= 0) aTitle.Copy(want.Left(aTitle.MaxLength()));
+    if (hires && kind >= 0 && aTitle.Length() + 10 <= aTitle.MaxLength()) aTitle.Append(_L(" (Hi-Res)"));
     if (recent)
         {
         TInt n = ls.Count();
@@ -4179,12 +4199,37 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
         return;
         }
     TPtrC key;
+    TInt allN = 0, hiN = 0;
     for (TInt i = 0; i < ls.Count(); i++)
         {
         if (hires && !ls.At(i).HiRes()) continue;
         if (!LocKeyP(ls.At(i), kind, key) || key.CompareC(want)) continue;
+        allN++;
+        if (ls.At(i).HiRes()) hiN++;
         CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
         }
+    // an artist / album / folder / language with hi-res and normal versions: a row on top that opens
+    // (or plays, from its menu) only the hi-res ones
+    if (!hires && kind >= 0 && hiN > 0 && hiN < allN)
+        {
+        static const char KLetter[] = { 'a', 'b', 'd', 'l', 'n' };
+        yt::Str id("lx:h");
+        id += KLetter[kind];
+        id += ':';
+        id += yt::Str((const char*)iLocalSel->Ptr() + pre, (size_t)(iLocalSel->Length() - pre));
+        HiresRowL(aItems, id.c_str(), hiN, allN);
+        }
+    }
+
+// "Hi-Res only: 12 of 30 songs" as the list's first row
+void CRealModel::HiresRowL(RPointerArray<CUiItem>& aItems, const char* aId, TInt aHi, TInt aAll)
+    {
+    TBuf<80> sub;
+    sub.Format(_L("%d of %d songs, 24-bit or above 48 kHz"), aHi, aAll);
+    CUiItem* it = LocRowL(EKindPlaylist, aId, _L("Hi-Res only"), sub, "ico:0", 0x9C8A2E);
+    CleanupStack::PushL(it);
+    aItems.InsertL(it, 0);
+    CleanupStack::Pop(it);
     }
 
 void CRealModel::LocalOpenL(const CUiItem& aItem)
@@ -4340,10 +4385,13 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
             break;
             }
         CLocalScan& ls = iSvc->Local();
+        TInt hiN = 0;
         for (TInt i = 0; i < ls.Count(); i++)
             {
+            if (ls.At(i).HiRes()) hiN++;
             CUiItem* it = LocalItemL(ls.At(i)); CleanupStack::PushL(it); items.AppendL(it); CleanupStack::Pop(it);
             }
+        if (hiN > 0 && hiN < ls.Count()) HiresRowL(items, "lx:hires:songs", hiN, ls.Count());
         title.Set(_L("On this phone"));
         if (ls.Scanning()) emptyBuf.Copy(_L("Looking for music..."));
         else

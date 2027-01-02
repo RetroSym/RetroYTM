@@ -3,6 +3,14 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Hi-Res only
+- [ ] On this phone > Artists > an artist with hi-res and normal versions (Billie Eilish, say): the first row is
+      "Hi-Res only: 12 of 30 songs, 24-bit or above 48 kHz". Tap: only the hi-res songs, titled "Billie Eilish
+      (Hi-Res)". Its menu: Play / Shuffle play only those.
+- [ ] The same on an album, a folder, a language, Singles, All songs (opens Hi-Res tracks) and an m3u playlist.
+      Every interface (Modern, the new look, Symbian Classic).
+- [ ] An artist with only hi-res songs, or none: no row.
+
 ## 0.4.60 Karaoke mode
 - [ ] Player "..." menu > Karaoke mode (every interface): full screen, the song at the top, the line being sung
       large and filling in amber as it goes, the line before dim, the next ones below. Timed lyrics from
