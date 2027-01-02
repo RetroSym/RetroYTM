@@ -20,6 +20,7 @@ core_for() {   # extra core sources per test
     opusdec) echo "../core/opusdec.cpp ../core/vorbisdec.cpp ../core/flac.cpp $OUT/vorbisimpl.o $OUT/libopus.a" ;;   # libopus is C
     gfx) echo "-Isymbian_mock ../core/aa.cpp ../symbian/ui_gfx.cpp" ;;   # painter on a mock Symbian gc
     holdkey) echo "" ;;   # header only (core/holdkey.h)
+    multipress) echo "" ;;   # header only
     storyboard) echo "../core/ytv.cpp ../core/ytm.cpp ../core/json.cpp" ;;
     lrc) echo "../core/lrc.cpp ../core/ytm.cpp ../core/json.cpp" ;;
     m3u) echo "../core/m3u.cpp" ;;

@@ -11,6 +11,7 @@
 #include <f32file.h>
 #include <mdaaudiosampleplayer.h>
 #include "queue.h"
+#include "multipress.h"
 #include "cache.h"
 #include "player_io.h"
 #include "volkeys.h"
@@ -104,6 +105,7 @@ public:
     CSoundFx& SoundFx() { return *iFx; }
     TInt StartVolumeKeys() { return iVol ? iVol->Start() : KErrNotSupported; }
     void SetHoldSkip(TBool aOn) { if (iVol) iVol->SetHoldSkip(aOn); }   // hold volume = next / previous song
+    void SetMultiPress(TBool aOn);                         // headset button twice = next, three times = previous
     // volume levelling: loud songs are turned down towards the quiet ones (ReplayGain tags of
     // files on the phone, the service's loudness for streams). aReader reads a file's gain
     // (CLocalScan::FileGainCb); NULL = streams only.
@@ -172,6 +174,8 @@ private:
     static TInt XfadeCb(TAny* aSelf);
     void XfadeStep();
     void XfadeArm();
+    static TInt PressCb(TAny* aSelf);
+    void PressDue();
     void UpdateLevel(const TDesC& aPath);
     void EndOfTrack();
     void SongPathFor(const TQItem& aItem, TDes& aOut);
@@ -226,6 +230,8 @@ private:
     TInt iFadePm;                   // the sleep timer's fade-out, 1/1000
     TInt iXfadeMs;                  // fade between songs (0 off)
     TInt iRampPm;                   // the wake-up alarm's slow start
+    yt::MultiPress iMulti;          // headset button: 1, 2 or 3 presses
+    CPeriodic* iPressTimer;         // the end of the presses' window
     TInt iXfadePm;                  // its factor now, 1/1000
     TBool iAutoNext;                // the song was started by the one before ending (fade it in)
     TBool iStartAuto;               // EndOfTrack -> StartL

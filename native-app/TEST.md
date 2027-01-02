@@ -3,6 +3,21 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Headset button: press twice or three times
+- [ ] Settings > "Press the headset button twice or three times" (on by default). One press: play / pause, about
+      half a second later than before (it waits to see if another press comes). Two quick presses: next song.
+      Three: previous song. Log "key: headset button x2".
+- [ ] Bluetooth earbuds that send one press twice: still play / pause (presses under 0.12 s apart count once).
+      If your earbuds skip songs by themselves, turn the setting off: every press is play / pause at once.
+- [ ] Video showing: the video's own handling of the button, as before.
+
+## 0.4.60 Edit song info
+- [ ] A phone song's menu > "Edit song info...": Title, Artist, Album, each filled with what shows now. Change
+      them: "Saved in RetroYTM (the file is not changed)"; lists, Artists and Albums show the new names.
+- [ ] Rescan music, restart the app: the edited names stay (<index>.edit.txt). The file's own tags are unchanged
+      (check on a PC). Cancel at any of the three questions: nothing changes.
+- [ ] An empty field keeps the tag's value after the next scan.
+
 ## 0.4.60 Listening stats
 - [ ] Library > Listening stats (new look: Library > playlists row): Last 7 days, the 7 days before, Today,
       Since the count began, Top artists (up to 5) with their time, and the most played song.

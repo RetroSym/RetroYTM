@@ -115,7 +115,7 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iOffline(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
-      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iFadePm(1000), iXfadeMs(0), iRampPm(1000), iXfadePm(1000), iAutoNext(EFalse), iStartAuto(EFalse), iXfadeTimer(NULL), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
+      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iFadePm(1000), iXfadeMs(0), iRampPm(1000), iPressTimer(NULL), iXfadePm(1000), iAutoNext(EFalse), iStartAuto(EFalse), iXfadeTimer(NULL), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
       iDl(NULL), iPre(NULL), iBg(NULL), iTapUs(0), iTapHow("")
 {
 }
@@ -168,6 +168,7 @@ void CPlayer::ConstructL(const TDesC& aDataDir)
 
 CPlayer::~CPlayer()
 {
+    delete iPressTimer;
     delete iXfadeTimer;
     delete iStats;
     delete iPlays;
@@ -736,6 +737,15 @@ void CPlayer::MediaKey(TInt aCmd)
     TBool playing = iState == EPlayPlaying || (iWantPlay && iState == EPlayLoading);
     switch (aCmd) {
     case 1: case 2: case 6: {
+        if (iMulti.On() && iPressTimer) {
+            // count the presses: twice = next, three times = previous (PressDue, when they stop)
+            long now = (long)User::NTickCount();
+            iMulti.Press(now);
+            iPressTimer->Cancel();
+            long w = iMulti.WaitMs(now);
+            if (w >= 0) iPressTimer->Start((TInt)(w * 1000) + 1000, 10000000, TCallBack(PressCb, this));
+            break;
+        }
         // Earbuds track the play state themselves and drift out of sync with us (they send "play"
         // while we already play): any play/pause tap toggles. 0.5 s debounce against double sends.
         TUint now = User::NTickCount();
@@ -749,6 +759,38 @@ void CPlayer::MediaKey(TInt aCmd)
     case 5: Prev(); break;
     default: break;
     }
+}
+
+void CPlayer::SetMultiPress(TBool aOn)
+{
+    if (aOn && !iPressTimer) iPressTimer = CPeriodic::New(CActive::EPriorityHigh);
+    if (iPressTimer) iPressTimer->Cancel();
+    iMulti.SetOn(aOn && iPressTimer ? true : false);
+}
+
+TInt CPlayer::PressCb(TAny* aSelf)
+{
+    static_cast<CPlayer*>(aSelf)->PressDue();
+    return 0;
+}
+
+void CPlayer::PressDue()
+{
+    long now = (long)User::NTickCount();
+    TInt out = iMulti.Due(now);
+    if (out == yt::MultiPress::OutNone) {
+        long w = iMulti.WaitMs(now);        // a press came late in the window: wait the rest
+        iPressTimer->Cancel();
+        if (w >= 0) iPressTimer->Start((TInt)(w * 1000) + 1000, 10000000, TCallBack(PressCb, this));
+        return;
+    }
+    iPressTimer->Cancel();
+    TBool playing = iState == EPlayPlaying || (iWantPlay && iState == EPlayLoading);
+    LogF("key: headset button x%d", out == yt::MultiPress::OutToggle ? 1 : out == yt::MultiPress::OutNext ? 2 : 3);
+    if (out == yt::MultiPress::OutNext) Next();
+    else if (out == yt::MultiPress::OutPrev) Prev();
+    else if (playing) Pause();
+    else Resume();
 }
 
 void CPlayer::SetSleepMinutes(TInt aMin)

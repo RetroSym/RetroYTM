@@ -63,6 +63,7 @@ CLocalScan::~CLocalScan()
     iGone.ResetAndDestroy();
     iLists.ResetAndDestroy();
     iListsNew.ResetAndDestroy();
+    iFixes.ResetAndDestroy();
 }
 
 void CLocalScan::ToItem(TInt aI, TQItem& aOut) const
@@ -137,6 +138,136 @@ void CLocalScan::LoadLists()
     f.Close();
 }
 
+void CLocalScan::Put(HBufC*& aField, const TDesC& aText)
+{
+    HBufC* h = aText.Alloc();
+    if (!h) return;
+    delete aField;
+    aField = h;
+}
+
+// tabs and line breaks would break the file's lines
+static void CleanField(TDes& aText)
+{
+    for (TInt i = 0; i < aText.Length(); i++) if (aText[i] == '\t' || aText[i] == '\n' || aText[i] == '\r') aText[i] = ' ';
+    aText.TrimAll();
+}
+
+TInt CLocalScan::SetInfo(const TDesC& aId, const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum)
+{
+    CLocalSong* s = NULL;
+    for (TInt i = 0; i < iSongs.Count(); i++) if (iSongs[i]->iId == aId) { s = iSongs[i]; break; }
+    if (!s || !s->iPath) return KErrNotFound;
+    TBuf<128> t(aTitle.Left(128)), a(aArtist.Left(128)), al(aAlbum.Left(128));
+    CleanField(t); CleanField(a); CleanField(al);
+    CSongFix* f = NULL;
+    for (TInt i = 0; i < iFixes.Count(); i++) if (iFixes[i]->iPath->CompareF(*s->iPath) == 0) { f = iFixes[i]; break; }
+    if (!f) {
+        f = new CSongFix;
+        if (!f) return KErrNoMemory;
+        f->iPath = s->iPath->Alloc();
+        if (!f->iPath || iFixes.Append(f) != KErrNone) { delete f; return KErrNoMemory; }
+    }
+    Put(f->iTitle, t);
+    Put(f->iArtist, a);
+    Put(f->iAlbum, al);
+    if (t.Length()) Put(s->iTitle, t);
+    if (a.Length()) Put(s->iArtist, a);
+    if (al.Length()) { Put(s->iAlbum, al); delete s->iAlbumFix; s->iAlbumFix = NULL; }
+    iGen++;
+    SaveFixes();
+    SortSongs();
+    SaveIndex();
+    return KErrNone;
+}
+
+TBool CLocalScan::Edited(const TDesC& aId) const
+{
+    const CLocalSong* s = FindId(aId);
+    if (!s || !s->iPath) return EFalse;
+    for (TInt i = 0; i < iFixes.Count(); i++) if (iFixes[i]->iPath->CompareF(*s->iPath) == 0) return ETrue;
+    return EFalse;
+}
+
+void CLocalScan::ApplyFixes()
+{
+    for (TInt i = 0; i < iFixes.Count(); i++) {
+        const CSongFix& f = *iFixes[i];
+        for (TInt k = 0; k < iSongs.Count(); k++) {
+            CLocalSong* s = iSongs[k];
+            if (!s->iPath || s->iPath->CompareF(*f.iPath) != 0) continue;
+            if (f.iTitle && f.iTitle->Length()) Put(s->iTitle, *f.iTitle);
+            if (f.iArtist && f.iArtist->Length()) Put(s->iArtist, *f.iArtist);
+            if (f.iAlbum && f.iAlbum->Length()) { Put(s->iAlbum, *f.iAlbum); delete s->iAlbumFix; s->iAlbumFix = NULL; }
+            break;
+        }
+    }
+}
+
+// path \t title \t artist \t album, UTF-8, one song a line
+void CLocalScan::SaveFixes()
+{
+    TFileName p(iIndexFile);
+    p.Append(_L(".edit.txt"));
+    RFile f;
+    if (f.Replace(iFs, p, EFileWrite) != KErrNone) return;
+    for (TInt i = 0; i < iFixes.Count(); i++) {
+        const CSongFix& x = *iFixes[i];
+        yt::Str l = tc::ToUtf8(*x.iPath);
+        l += '\t'; if (x.iTitle) l += tc::ToUtf8(*x.iTitle);
+        l += '\t'; if (x.iArtist) l += tc::ToUtf8(*x.iArtist);
+        l += '\t'; if (x.iAlbum) l += tc::ToUtf8(*x.iAlbum);
+        l += '\n';
+        f.Write(TPtrC8((const TUint8*)l.data(), (TInt)l.size()));
+    }
+    f.Close();
+}
+
+void CLocalScan::LoadFixes()
+{
+    iFixes.ResetAndDestroy();
+    TFileName p(iIndexFile);
+    p.Append(_L(".edit.txt"));
+    RFile f;
+    if (f.Open(iFs, p, EFileRead | EFileShareAny) != KErrNone) return;
+    TInt size = 0;
+    f.Size(size);
+    HBufC8* buf = size > 0 && size < 256 * 1024 ? HBufC8::New(size) : NULL;
+    if (buf) {
+        TPtr8 b = buf->Des();
+        if (f.Read(b) == KErrNone) {
+            TInt pos = 0;
+            while (pos < b.Length()) {
+                TPtrC8 rest = b.Mid(pos);
+                TInt nl = rest.Locate('\n');
+                TPtrC8 line = nl < 0 ? rest : rest.Left(nl);
+                pos += nl < 0 ? rest.Length() : nl + 1;
+                TPtrC8 fld[4];
+                TInt n = 0;
+                TPtrC8 r = line;
+                while (n < 4) {
+                    TInt t = r.Locate('\t');
+                    if (t < 0) { fld[n++].Set(r); break; }
+                    fld[n++].Set(r.Left(t));
+                    r.Set(r.Mid(t + 1));
+                }
+                if (n < 4 || fld[0].Length() == 0) continue;
+                CSongFix* x = new CSongFix;
+                if (!x) break;
+                TFileName w;
+                TBuf<128> v;
+                tc::ToUtf16(fld[0], w); x->iPath = w.Alloc();
+                tc::ToUtf16(fld[1], v); x->iTitle = v.Alloc();
+                tc::ToUtf16(fld[2], v); x->iArtist = v.Alloc();
+                tc::ToUtf16(fld[3], v); x->iAlbum = v.Alloc();
+                if (!x->iPath || !x->iTitle || !x->iArtist || !x->iAlbum || iFixes.Append(x) != KErrNone) delete x;
+            }
+        }
+        delete buf;
+    }
+    f.Close();
+}
+
 TInt CLocalScan::RemoveId(const TDesC& aId)
 {
     if (Scanning() || iRefresh) return KErrInUse;
@@ -197,6 +328,7 @@ static HBufC* U16(const yt::Str& s) { HBufC* h = NULL; TRAP_IGNORE(h = tc::ToUtf
 TInt CLocalScan::LoadIndex()
 {
     LoadLists();
+    LoadFixes();
     RFile f;
     TInt e = f.Open(iFs, iIndexFile, EFileRead | EFileShareAny);
     if (e != KErrNone) return KErrNotFound;
@@ -242,6 +374,7 @@ TInt CLocalScan::LoadIndex()
     }
     delete h;
     if (oldIndex) { iSongs.ResetAndDestroy(); iGen++; return KErrNotFound; }
+    ApplyFixes();
     return KErrNone;
 }
 
@@ -565,6 +698,7 @@ void CLocalScan::Finish(TInt aErr)
     iSeen.ResetAndDestroy();
     iOld.ResetAndDestroy();
     iGen++;
+    ApplyFixes();
     SortSongs();
     SaveIndex();
     if (aErr == KErrNone) {

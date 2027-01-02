@@ -59,6 +59,7 @@ public:
     TInt iAlarmOn;                     // wake-up alarm: 1 on, 0 off (default)
     TInt iAlarmMin;                    // its time, minutes after midnight (default 7:00)
     TInt iHoldSkip;                    // hold volume up / down = next / previous song: 1 on (default), 0 off
+    TInt iMultiPress;                  // headset button: 2 presses = next, 3 = previous: 1 on (default), 0 off
     TInt iVideoStart;                  // the Video switch starts the video: 0 from its beginning, 1 at the song's moment
     TInt iVolBar;                      // Now Playing volume bar: 0 always, 1 only when changing volume
     TInt iRegion;                      // 0 = auto (phone locale), else an index into the region list (ytm.cpp)

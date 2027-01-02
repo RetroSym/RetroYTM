@@ -244,6 +244,7 @@ void CRealModel::StartL()
     UiSetRomanize(st.iRomanize);
     PcmSetOmtpFix(st.iOmtpFix);
     iPlayer->SetHoldSkip(st.iHoldSkip != 0);
+    iPlayer->SetMultiPress(st.iMultiPress != 0);
     iPlayer->SetLevelling(st.iLevel != 0, &CLocalScan::FileGainCb);
     iPlayer->SetXfade(st.iXfadeSecs);
     TRAPD(ae, iAlarm = CWakeAlarm::NewL(*this));
@@ -2629,7 +2630,7 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     TBool isLocal = yt::IsLocalId(tc::Str8(*aIt.iId));
     TBool offline = iSvc->Settings().iOfflineMode;
     // what needs YouTube Music is only there when it can work
-    enum { MPlay = 0, MNext, MLast, MRadio, MLike, MList, MInfo, MSel, MDel };
+    enum { MPlay = 0, MNext, MLast, MRadio, MLike, MList, MInfo, MSel, MDel, MEdit };
     RArray<TInt> what;
     CleanupClosePushL(what);
 #define ROW(id, text) { what.AppendL(id); o->AppendL(text); }
@@ -2642,6 +2643,7 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     DlRowsL(aIt, what, *o);
     ROW(MInfo, _L("Song info"));
     if (iHost && iHost->HostSelect(&aIt, EFalse)) ROW(MSel, _L("Select..."));
+    if (isLocal && aIt.iId->Left(4) == _L8("loc:")) ROW(MEdit, _L("Edit song info..."));
     if (isLocal && aIt.iId->Left(4) == _L8("loc:")) ROW(MDel, _L("Delete from phone..."));
 #undef ROW
     TInt i = Choose(*aIt.iTitle, *o);
@@ -2651,6 +2653,7 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     if (i < 0) { SyncPlayer(EFalse); return; }
     if (i == MInfo) { TRAPD(err, SongInfoL(aIt)); if (err != KErrNone) LogF("song info: %d", err); SyncPlayer(EFalse); return; }
     if (i == MDel) { TRAPD(err, DeleteLocalL(aIt)); if (err != KErrNone) LogF("delete: %d", err); SyncPlayer(EFalse); return; }
+    if (i == MEdit) { TRAPD(err, EditLocalL(aIt)); if (err != KErrNone) LogF("edit: %d", err); SyncPlayer(EFalse); return; }
     if (DlRowL(i, aIt)) { SyncPlayer(EFalse); return; }
     TQItem q;
     ToQ(aIt, q);
@@ -2711,6 +2714,31 @@ void CRealModel::DeleteLocalL(const CUiItem& aIt)
     iSvc->Local().RemoveId(id);
     iPlayer->Plays().Remove(id);
     Toast(_L("Deleted from the phone"));
+    TInt key = iHost ? iHost->HostPageKey() : 0;
+    if (iHost && iHost->HostPageType() == EPageList && key > 0) TRAP_IGNORE(OpenListL(key, ETrue));
+    Notify(EChgLibrary);
+    }
+
+// "Edit song info...": title, artist, album as RetroYTM shows them; the file is not changed
+void CRealModel::EditLocalL(const CUiItem& aIt)
+    {
+    TBuf<24> id;
+    id.Copy(aIt.iId->Left(24));
+    if (!iSvc->HasLocal()) return;
+    CLocalScan& ls = iSvc->Local();
+    const CLocalSong* s = ls.FindId(id);
+    if (!s) { Toast(_L("The song is not on the phone")); return; }
+    if (ls.Scanning()) { Toast(_L("Scanning: try again in a moment")); return; }
+    TBuf<128> t, a, al;
+    if (s->iTitle) t.Copy(s->iTitle->Left(128));
+    if (s->iArtist) a.Copy(s->iArtist->Left(128));
+    al.Copy(s->AlbumName().Left(128));
+    if (!QueryText(_L("Title"), t)) return;
+    if (!QueryText(_L("Artist"), a)) return;
+    if (!QueryText(_L("Album"), al)) return;
+    TInt err = ls.SetInfo(id, t, a, al);
+    if (err != KErrNone) { Toast(_L("Could not save the song info")); return; }
+    Toast(_L("Saved in RetroYTM (the file is not changed)"));
     TInt key = iHost ? iHost->HostPageKey() : 0;
     if (iHost && iHost->HostPageType() == EPageList && key > 0) TRAP_IGNORE(OpenListL(key, ETrue));
     Notify(EChgLibrary);
@@ -4500,6 +4528,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     else sub.Copy(_L("Off: songs change at once"));
     ROW(ESkXfade, _L("Fade between songs"), sub, EIcShuffle);
     ROW(ESkLevel, _L("Volume levelling"), st.iLevel ? _L("On: loud songs are turned down to match") : _L("Off: every song as it is"), EIcNote);
+    ROW(ESkMultiPress, _L("Press the headset button twice or three times"), st.iMultiPress ? _L("On: twice = next song, three times = previous") : _L("Off: every press is play / pause at once"), EIcShuffle);
     ROW(ESkHoldSkip, _L("Hold volume to skip songs"), st.iHoldSkip ? _L("On: hold up = next, hold down = previous") : _L("Off: volume buttons only change volume"), EIcShuffle);
     ROW(ESkButtonTest, _L("Headset button test"), iButtonTest ? _L("On: each button press shows a message") : _L("Off: tap, then press your headset buttons"), EIcGear);
     ROW(ESkVideoStart, _L("Video starts"), st.iVideoStart ? _L("At the song's moment (slower to load)") : _L("From the beginning"), EIcVideoBox);
@@ -5073,6 +5102,12 @@ void CRealModel::SettingL(TInt aArg)
         st.Save();
         iPlayer->SetLevelling(st.iLevel != 0, &CLocalScan::FileGainCb);
         Toast(st.iLevel ? _L("Volume levelling on from the next song") : _L("Volume levelling off from the next song"));
+        break;
+    case ESkMultiPress:
+        st.iMultiPress = st.iMultiPress ? 0 : 1;
+        st.Save();
+        iPlayer->SetMultiPress(st.iMultiPress != 0);
+        Toast(st.iMultiPress ? _L("Headset button: twice = next, three times = previous") : _L("Headset button: play / pause only"));
         break;
     case ESkHoldSkip:
         st.iHoldSkip = st.iHoldSkip ? 0 : 1;

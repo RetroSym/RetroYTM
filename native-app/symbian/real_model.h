@@ -186,6 +186,7 @@ private:
     void LoadHome();
     void ThumbPump();
     void DeleteLocalL(const CUiItem& aIt);  // "Delete from phone..."
+    void EditLocalL(const CUiItem& aIt);    // "Edit song info..."
     void BookmarksMenuL();                  // the player menu's "Bookmarks..."
     void ShowInfoL(const TDesC& aTitle, const TDesC& aText);
     void StatsL();                          // Library > Listening stats

@@ -49,6 +49,14 @@ public:
     virtual void LocalScanDone(TInt aErr) = 0;      // list is final (sorted by title)
 };
 
+// the song info that was edited in the app (the file keeps its own tags)
+class CSongFix : public CBase
+{
+public:
+    ~CSongFix() { delete iPath; delete iTitle; delete iArtist; delete iAlbum; }
+    HBufC* iPath; HBufC* iTitle; HBufC* iArtist; HBufC* iAlbum;
+};
+
 class CLocalScan : public CBase
 {
 public:
@@ -76,6 +84,11 @@ public:
     // pointer someone still holds stays good); KErrInUse while a scan runs
     TInt RemoveId(const TDesC& aId);
     const CLocalSong* FindPath(const TDesC& aPath) const;   // case ignored
+    // "Edit song info": title, artist and album shown for a song, kept in <index file>.edit.txt and
+    // put on the song again after every scan; the file itself is not changed. Empty = as tagged
+    // (after the next scan).
+    TInt SetInfo(const TDesC& aId, const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum);
+    TBool Edited(const TDesC& aId) const;
     // playlists (.m3u / .m3u8) found in the music folders, by full path; kept beside the index
     TInt ListCount() const { return iLists.Count(); }
     const TDesC& ListPath(TInt aI) const { return *iLists[aI]; }
@@ -116,6 +129,11 @@ private:
     RPointerArray<HBufC> iListsNew;     // found by the scan under way
     void SaveLists();
     void LoadLists();
+    RPointerArray<CSongFix> iFixes;
+    void LoadFixes();
+    void SaveFixes();
+    void ApplyFixes();
+    static void Put(HBufC*& aField, const TDesC& aText);
     RPointerArray<HBufC> iTodo;
     RPointerArray<HBufC> iSeen;
 };

@@ -37,7 +37,7 @@ const TInt KListKeyQueue = 99;       // Symbian Classic: the Queue tab of Now pl
 enum TSetKey
     {
     ESkSignIn = 1, ESkSignOut, ESkLb, ESkAutoplay, ESkSleep, ESkRomanize, ESkMusicDirs, ESkRescan,
-    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion, ESkStatusBar, ESkVideoStart, ESkInterface, ESkHoldSkip, ESkButtonTest, ESkLevel, ESkEqProfile, ESkLyricsOffline, ESkClearSearches, ESkXfade, ESkAlarm, ESkBackup
+    ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion, ESkStatusBar, ESkVideoStart, ESkInterface, ESkHoldSkip, ESkButtonTest, ESkLevel, ESkEqProfile, ESkLyricsOffline, ESkClearSearches, ESkXfade, ESkAlarm, ESkBackup, ESkMultiPress
     };
 // how a list of songs is sorted (ESetSortLiked, ESetSortOther, ESetSortSongs)
 enum TUiSort { ESortRecent = 0, ESortOldest, ESortTitle, ESortArtist, ESortAlbum, ESortTime, ESortQuality, ESortCount };
