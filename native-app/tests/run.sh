@@ -22,6 +22,7 @@ core_for() {   # extra core sources per test
     holdkey) echo "" ;;   # header only (core/holdkey.h)
     storyboard) echo "../core/ytv.cpp ../core/ytm.cpp ../core/json.cpp" ;;
     lrc) echo "../core/lrc.cpp ../core/ytm.cpp ../core/json.cpp" ;;
+    m3u) echo "../core/m3u.cpp" ;;
     peq) echo "../core/peq.cpp ../core/eq.cpp" ;;
     level) echo "../core/id3.cpp ../core/flac.cpp ../core/json.cpp" ;;   # level.h is header only; tags from id3 / flac
     *) echo "../core/$1.cpp" ;;

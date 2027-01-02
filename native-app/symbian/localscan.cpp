@@ -15,6 +15,14 @@
 
 static const TInt KId3Read = 65536 + 16;
 
+static TBool IsListExt(const TDesC& aName)
+{
+    TInt dot = aName.LocateReverse('.');
+    if (dot < 0) return EFalse;
+    TPtrC e = aName.Mid(dot);
+    return e.CompareF(_L(".m3u")) == 0 || e.CompareF(_L(".m3u8")) == 0;
+}
+
 static TBool IsMusicExt(const TDesC& aName)
 {
     TInt dot = aName.LocateReverse('.');
@@ -53,6 +61,8 @@ CLocalScan::~CLocalScan()
     iTodo.ResetAndDestroy();
     iSeen.ResetAndDestroy();
     iGone.ResetAndDestroy();
+    iLists.ResetAndDestroy();
+    iListsNew.ResetAndDestroy();
 }
 
 void CLocalScan::ToItem(TInt aI, TQItem& aOut) const
@@ -72,6 +82,59 @@ const CLocalSong* CLocalScan::FindId(const TDesC& aId) const
 {
     for (TInt i = 0; i < iSongs.Count(); i++) if (iSongs[i]->iId == aId) return iSongs[i];
     return NULL;
+}
+
+const CLocalSong* CLocalScan::FindPath(const TDesC& aPath) const
+{
+    for (TInt i = 0; i < iSongs.Count(); i++)
+        if (iSongs[i]->iPath && iSongs[i]->iPath->CompareF(aPath) == 0) return iSongs[i];
+    return NULL;
+}
+
+// the playlist files: one path per line, UTF-8, in <index file>.m3u.txt
+void CLocalScan::SaveLists()
+{
+    TFileName p(iIndexFile);
+    p.Append(_L(".m3u.txt"));
+    RFile f;
+    if (f.Replace(iFs, p, EFileWrite) != KErrNone) return;
+    for (TInt i = 0; i < iLists.Count(); i++) {
+        yt::Str s = tc::ToUtf8(*iLists[i]);
+        s += "\n";
+        f.Write(TPtrC8((const TUint8*)s.data(), (TInt)s.size()));
+    }
+    f.Close();
+}
+
+void CLocalScan::LoadLists()
+{
+    iLists.ResetAndDestroy();
+    TFileName p(iIndexFile);
+    p.Append(_L(".m3u.txt"));
+    RFile f;
+    if (f.Open(iFs, p, EFileRead | EFileShareAny) != KErrNone) return;
+    TInt size = 0;
+    f.Size(size);
+    HBufC8* buf = size > 0 && size < 128 * 1024 ? HBufC8::New(size) : NULL;
+    if (buf) {
+        TPtr8 b = buf->Des();
+        if (f.Read(b) == KErrNone) {
+            TInt pos = 0;
+            while (pos < b.Length()) {
+                TPtrC8 rest = b.Mid(pos);
+                TInt nl = rest.Locate('\n');
+                TPtrC8 line = nl < 0 ? rest : rest.Left(nl);
+                pos += nl < 0 ? rest.Length() : nl + 1;
+                if (line.Length() == 0) continue;
+                TFileName w;
+                tc::ToUtf16(line, w);
+                HBufC* h = w.Alloc();
+                if (h && iLists.Append(h) != KErrNone) delete h;
+            }
+        }
+        delete buf;
+    }
+    f.Close();
 }
 
 TInt CLocalScan::RemoveId(const TDesC& aId)
@@ -133,6 +196,7 @@ static HBufC* U16(const yt::Str& s) { HBufC* h = NULL; TRAP_IGNORE(h = tc::ToUtf
 
 TInt CLocalScan::LoadIndex()
 {
+    LoadLists();
     RFile f;
     TInt e = f.Open(iFs, iIndexFile, EFileRead | EFileShareAny);
     if (e != KErrNone) return KErrNotFound;
@@ -231,6 +295,7 @@ void CLocalScan::StartL(const RPointerArray<HBufC>& aDirs)
     iSongs.Reset();
     iTodo.ResetAndDestroy();
     iSeen.ResetAndDestroy();
+    iListsNew.ResetAndDestroy();
     for (TInt i = 0; i < aDirs.Count(); i++) {
         HBufC* d = aDirs[i]->AllocLC();
         TPtr dp = d->Des();
@@ -295,6 +360,14 @@ void CLocalScan::ScanDir(const TDesC& aDir)
         for (TInt i = 0; i < files->Count() && iSongs.Count() < KMaxFiles; i++) {
             const TEntry& e = (*files)[i];
             if (e.iName.Length() && e.iName[0] != '.' && IsMusicExt(e.iName)) AddFile(aDir, e);
+            else if (e.iName.Length() && e.iName[0] != '.' && IsListExt(e.iName) && iListsNew.Count() < 200) {
+                HBufC* p = HBufC::New(aDir.Length() + e.iName.Length());
+                if (p) {
+                    p->Des().Copy(aDir);
+                    p->Des().Append(e.iName);
+                    if (iListsNew.Append(p) != KErrNone) delete p;
+                }
+            }
         }
     }
     delete files;
@@ -494,7 +567,13 @@ void CLocalScan::Finish(TInt aErr)
     iGen++;
     SortSongs();
     SaveIndex();
-    LogF("local scan: %d songs", iSongs.Count());
+    if (aErr == KErrNone) {
+        iLists.ResetAndDestroy();
+        for (TInt i = 0; i < iListsNew.Count(); i++) if (iLists.Append(iListsNew[i]) != KErrNone) delete iListsNew[i];
+        iListsNew.Reset();
+        SaveLists();
+    }
+    LogF("local scan: %d songs, %d playlists", iSongs.Count(), iLists.Count());
     if (iObs) iObs->LocalScanDone(aErr);
 }
 

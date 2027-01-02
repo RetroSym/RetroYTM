@@ -3,6 +3,15 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 m3u playlists
+- [ ] Put a .m3u or .m3u8 (from Winamp, foobar2000, MusicBee, VLC...) in a music folder, beside its songs or
+      with paths like ..\Album\01.flac, E:\Music\x.mp3 or file:///E:/Music/x.mp3. Rescan. Log: "local scan:
+      N songs, 1 playlists".
+- [ ] On this phone > Playlists: the file's name (or its #PLAYLIST: title), folder under it. Open: its songs in
+      order, as far as they are on the phone (log: "playlist: 2 of 30 songs are not in the scanned music").
+      Play and Shuffle from the row's menu. The new look: Library > "Phone playlists".
+- [ ] A Windows (Latin-1) file with accents in the names: the songs are found. Stream URLs in it are skipped.
+
 ## 0.4.60 Bookmarks
 - [ ] Play a long mix (or any song, or a video). Player "..." menu > Bookmarks...: "Add a bookmark at 12:34"
       (the time now). Toast "Bookmark at 12:34". Again at the same place: "Already a bookmark at ...".

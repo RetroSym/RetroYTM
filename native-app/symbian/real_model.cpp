@@ -24,6 +24,7 @@
 #include "eq.h"
 #include "aprobe.h"
 #include "lrc.h"
+#include "m3u.h"
 
 // list page keys (MUiHost::HostListL)
 enum TListKey
@@ -3576,6 +3577,11 @@ void CRealModel::PlaylistRowsL(RPointerArray<CUiItem>& aItems)
     PL("lx:history", "History", sub, "ico:8", 0x5B5B66);
     PLN(PlayableCount(iPlayer->Plays().Items()));
     PL("lx:most", "Most played", sub, "ico:8", 0x7A3B5E);
+    if (iSvc->HasLocal() && iSvc->Local().ListCount() > 0)
+        {
+        sub.Format(_L("%d playlist files (m3u)"), iSvc->Local().ListCount());
+        PL("lx:lists", "Phone playlists", sub, "ico:8", 0x5E3B7A);
+        }
 #undef PL
 #undef PLN
     }
@@ -3665,6 +3671,11 @@ void CRealModel::LocalHubL(RPointerArray<CUiItem>& aItems)
     sub.Format(_L("%d languages"), LocGroupsL(3, EFalse).Count());
     HUB("lx:langs", "Languages", sub, "ico:0", 0x2F8FA3);
     HUB("lx:recent", "Recently added", _L("Newest files first"), "ico:6", 0x9C8A2E);
+    if (ls.ListCount() > 0)
+        {
+        sub.Format(ls.ListCount() == 1 ? _L("%d playlist file (m3u)") : _L("%d playlist files (m3u)"), ls.ListCount());
+        HUB("lx:lists", "Playlists", sub, "ico:8", 0x7A3B5E);
+        }
     if (offline) LocalHubKeptL(aItems);
 #undef HUB
     (void)ls;
@@ -3717,6 +3728,64 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
             aItems.AppendL(it);
             CleanupStack::Pop(it);
             }
+        return;
+        }
+    if (*iLocalSel == _L8("lx:lists"))
+        {
+        aTitle.Copy(_L("Playlists"));
+        for (TInt i = 0; i < ls.ListCount(); i++)
+            {
+            const TDesC& lp = ls.ListPath(i);
+            TInt sl = lp.LocateReverse('\\');
+            TPtrC name(sl >= 0 ? lp.Mid(sl + 1) : lp);
+            TInt dot = name.LocateReverse('.');
+            if (dot > 0) name.Set(name.Left(dot));
+            yt::Str id("lx:p:");
+            id += tc::ToUtf8(lp);
+            if (id.size() > 250) continue;
+            TPtrC dir(sl >= 0 ? lp.Left(sl + 1) : KNullDesC());
+            CUiItem* it = LocRowL(EKindPlaylist, id.c_str(), name, dir, "ico:8", 0x7A3B5E);
+            CleanupStack::PushL(it);
+            aItems.AppendL(it);
+            CleanupStack::Pop(it);
+            }
+        return;
+        }
+    if (iLocalSel->Left(5) == _L8("lx:p:"))
+        {
+        // a playlist file: its songs that are on the phone, in its order
+        TFileName lp;
+        tc::ToUtf16(iLocalSel->Mid(5), lp);
+        TInt sl = lp.LocateReverse('\\');
+        TPtrC name(sl >= 0 ? lp.Mid(sl + 1) : TPtrC(lp));
+        TInt dot = name.LocateReverse('.');
+        aTitle.Copy((dot > 0 ? name.Left(dot) : name).Left(aTitle.MaxLength()));
+        RFile f;
+        if (f.Open(iFs, lp, EFileRead | EFileShareReadersOnly) != KErrNone) return;
+        TInt size = 0;
+        f.Size(size);
+        if (size <= 0 || size > 256 * 1024) { f.Close(); return; }
+        HBufC8* buf = HBufC8::NewLC(size);
+        TPtr8 b = buf->Des();
+        TInt re = f.Read(b);
+        f.Close();
+        if (re != KErrNone) { CleanupStack::PopAndDestroy(buf); return; }
+        yt::Str text((const char*)b.Ptr(), (size_t)b.Length());
+        CleanupStack::PopAndDestroy(buf);
+        yt::M3uList pl;
+        yt::Str dir8 = tc::ToUtf8(sl >= 0 ? lp.Left(sl + 1) : TPtrC(lp));
+        if (!yt::ParseM3u(text, dir8, pl)) return;
+        if (!pl.title.empty()) { TBuf<80> t; tc::ToUtf16(pl.title, t); aTitle.Copy(t.Left(aTitle.MaxLength())); }
+        TInt missing = 0;
+        for (size_t i = 0; i < pl.paths.size(); i++)
+            {
+            TFileName sp;
+            tc::ToUtf16(pl.paths[i], sp);
+            const CLocalSong* s = ls.FindPath(sp);
+            if (!s) { missing++; continue; }
+            CUiItem* it = LocalItemL(*s); CleanupStack::PushL(it); aItems.AppendL(it); CleanupStack::Pop(it);
+            }
+        if (missing) LogF("playlist: %d of %d songs are not in the scanned music", missing, (TInt)pl.paths.size());
         return;
         }
     TBuf8<8> p3;

@@ -75,6 +75,10 @@ public:
     // a song whose file was deleted: out of the list (the object lives on until the app ends, so a
     // pointer someone still holds stays good); KErrInUse while a scan runs
     TInt RemoveId(const TDesC& aId);
+    const CLocalSong* FindPath(const TDesC& aPath) const;   // case ignored
+    // playlists (.m3u / .m3u8) found in the music folders, by full path; kept beside the index
+    TInt ListCount() const { return iLists.Count(); }
+    const TDesC& ListPath(TInt aI) const { return *iLists[aI]; }
     static const TInt KMaxFiles = 3000;
 
     // folder picker helpers
@@ -108,6 +112,10 @@ private:
     RPointerArray<CLocalSong> iSongs;
     RPointerArray<CLocalSong> iOld;
     RPointerArray<CLocalSong> iGone;    // removed by RemoveId
+    RPointerArray<HBufC> iLists;        // playlist files
+    RPointerArray<HBufC> iListsNew;     // found by the scan under way
+    void SaveLists();
+    void LoadLists();
     RPointerArray<HBufC> iTodo;
     RPointerArray<HBufC> iSeen;
 };
