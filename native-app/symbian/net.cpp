@@ -44,6 +44,7 @@ struct TJob {
     volatile TInt iTotal;
     TInt iId, iPrio, iIap, iRetries;
     TBool iAppend;
+    TBool iEvenOffline;    // may start a connection although offline mode is on (KNetEvenOffline)
     TInt iRangeFrom;
     char* iUrl;            // UI heap, freed by the UI thread after delivery
     char* iHeaders;
@@ -315,7 +316,7 @@ TInt CWorker::PickIap(TInt aRequested, const char** aHow)
 TInt CWorker::StartNet()
 {
     iFreshConn = EFalse;
-    if (iM->iForceOffline) { StopNet(); iM->iOffline = 1; return KErrNotReady; }
+    if (iM->iForceOffline && !iJob->iEvenOffline) { StopNet(); iM->iOffline = 1; return KErrNotReady; }
     if (iConnUp && iConnIap == iJob->iIap) return KErrNone;
     StopNet();
     // offline: fail fast instead of starting (and maybe waiting on) a connection for every request
@@ -1078,7 +1079,8 @@ TInt CNet::Queue(const TDesC8& aUrl, const TDesC8& aHeaders, const TDesC8* aBody
     if (aPath) *j->iPath = *aPath;
     j->iAppend = aAppend;
     j->iRangeFrom = aRangeFrom;
-    j->iPrio = aPrio;
+    j->iEvenOffline = (aPrio & KNetEvenOffline) != 0;
+    j->iPrio = aPrio & ~KNetEvenOffline;
     j->iIap = iImpl->iIap;
     j->iTotal = -1;
     iImpl->iLock.Wait();

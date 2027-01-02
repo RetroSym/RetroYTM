@@ -12,6 +12,7 @@ const TInt KNetPrioUser = 0;      // user-initiated request
 const TInt KNetPrioPlayback = 1;  // segment needed for the current track
 const TInt KNetPrioPrefetch = 2;  // next-track prefetch (preempted by 0/1)
 const TInt KNetPrioThumb = 3;     // thumbnails (preempted by 0/1)
+const TInt KNetEvenOffline = 0x100;  // or-ed into a priority: this request may start a connection in offline mode (lyrics)
 
 const TInt KNetMaxMemBody = 0x200000;   // memory-mode body cap (2 MB), see SetMaxBody
 const TInt KNetErrRangeIgnored = -1001; // GetToFile asked a Range but the server sent 200

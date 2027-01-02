@@ -290,7 +290,9 @@ private:
     RPointerArray<HBufC> iEqNames;      // the equaliser's preset names
     TInt iEqHas;                        // the sound effects last reported to the screens
     void SaveEq();
-    void ApplySoftEq();                  // the app's own equaliser (hi-res path) and the profile for the phone's
+    void ApplySoftEq();
+    TBool LyricsFromFile(const TQItem& aItem);   // the song's own .lrc, or lyrics kept from before
+    void KeepLyrics(const yt::Lyrics& aLy);      // for iLyricsFor, in <data dir>lyrics\                  // the app's own equaliser (hi-res path) and the profile for the phone's
     void LoadEqProfile();                // st.iEqProfile -> iEqProfileSet
     void ChooseEqProfileL();
     HBufC8* iDetailId;

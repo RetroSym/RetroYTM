@@ -3,6 +3,16 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Lyrics for the songs on the phone, also in offline mode
+- [ ] Offline switch ON, Wi-Fi or data available, play a FLAC / MP3 on the phone, open Lyrics: they load
+      (log "net: ..." to lrclib.net only; Home and search still say Offline mode is on).
+- [ ] Settings > Network > "Lyrics in offline mode" Off: with Offline on, lyrics of a new song do not load, nothing connects.
+- [ ] Play the same song again with no connection at all (flight mode): the lyrics show at once
+      (log "lyrics: from a file", kept in E:\Data\RetroYTMN\lyrics\). Synced lines still follow the song.
+- [ ] An .lrc next to a song ("Song.flac" + "Song.lrc") is used first, no connection needed; a plain .txt-style .lrc
+      without times shows as unsynced lines.
+- [ ] Streamed songs: lyrics found once also show offline later.
+
 ## 0.4.60 Sort by quality
 - [ ] Library > Hi-Res (and On this phone > All songs): the sort has a new "Quality" choice (chips in Modern,
       the Order menu in the new look, Sort by in Symbian Classic). Best first: 24-bit 192 kHz, 24-bit 96 kHz,

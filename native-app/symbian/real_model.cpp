@@ -23,6 +23,7 @@
 #include "uistyle.h"
 #include "eq.h"
 #include "aprobe.h"
+#include "lrc.h"
 
 // list page keys (MUiHost::HostListL)
 enum TListKey
@@ -223,6 +224,7 @@ void CRealModel::StartL()
     PcmSetOmtpFix(st.iOmtpFix);
     iPlayer->SetHoldSkip(st.iHoldSkip != 0);
     iPlayer->SetLevelling(st.iLevel != 0, &CLocalScan::FileGainCb);
+    iSvc->SetLyricsEvenOffline(st.iLyricsOffline != 0);
     iPlayer->SetVolume(st.iVolumeStep);
     iPlayer->SetRepeat(st.iRepeat);
     if (st.iShuffle) TRAP_IGNORE(iPlayer->SetShuffleL(ETrue));
@@ -934,6 +936,7 @@ void CRealModel::LyricsReady(TInt aReq, TBool aFound, const yt::Lyrics& aLyrics)
     delete iLyrics;
     iLyrics = NULL;
     iLyricsState = ELoadOk;
+    if (aFound) KeepLyrics(aLyrics);
     if (aFound)
         {
         CUiLyrics* l = new CUiLyrics;
@@ -1474,11 +1477,96 @@ TInt CRealModel::Lyrics(const CUiLyrics*& aLyrics)
         delete iLyrics;
         iLyrics = NULL;
         aLyrics = NULL;
+        if (LyricsFromFile(*cur))
+            {
+            iLyricsReq = 0;
+            iLyricsState = ELoadOk;
+            aLyrics = iLyrics;
+            return iLyricsState;
+            }
         TInt secs = cur->iDurSecs ? cur->iDurSecs : iPlayer->DurationMs() / 1000;
         iLyricsReq = iSvc->Lyrics(cur->iTitle, cur->iArtist, cur->iAlbum, secs);
         iLyricsState = iLyricsReq > 0 ? ELoadBusy : ELoadError;
         }
     return iLyricsState;
+    }
+
+// where lyrics are kept: <data dir>lyrics\<song id>.lrc (":" in ids becomes "_")
+static void LyricsCachePath(const TDesC& aDir, const TDesC& aId, TFileName& aOut)
+    {
+    aOut.Copy(aDir);
+    aOut.Append(_L("lyrics\\"));
+    for (TInt i = 0; i < aId.Length() && aOut.Length() < aOut.MaxLength() - 5; i++)
+        {
+        TChar c = aId[i];
+        aOut.Append(c == ':' || c == '\\' || c == '/' || c == '?' || c == '*' ? TChar('_') : c);
+        }
+    aOut.Append(_L(".lrc"));
+    }
+
+static TBool ReadLrcFile(RFs& aFs, const TDesC& aPath, yt::Lyrics& aOut)
+    {
+    RFile f;
+    if (f.Open(aFs, aPath, EFileRead | EFileShareAny) != KErrNone) return EFalse;
+    TInt size = 0;
+    f.Size(size);
+    TBool ok = EFalse;
+    if (size > 0 && size <= 256 * 1024)
+        {
+        HBufC8* b = HBufC8::New(size);
+        if (b)
+            {
+            TPtr8 p = b->Des();
+            if (f.Read(p) == KErrNone)
+                ok = yt::ParseLrc(yt::Str((const char*)p.Ptr(), (size_t)p.Length()), aOut) && aOut.lines.size() > 0;
+            delete b;
+            }
+        }
+    f.Close();
+    return ok;
+    }
+
+// lyrics without the network: an .lrc next to a song on the phone ("Song.flac" -> "Song.lrc"), else
+// the lyrics found online earlier (kept in the data folder). Fills iLyrics.
+TBool CRealModel::LyricsFromFile(const TQItem& aItem)
+    {
+    yt::Lyrics ly;
+    TBool ok = EFalse;
+    if (aItem.iPath.Length() > 0)
+        {
+        TFileName side(aItem.iPath);
+        TInt dot = side.LocateReverse('.');
+        if (dot > 0) { side.SetLength(dot); side.Append(_L(".lrc")); ok = ReadLrcFile(iFs, side, ly); }
+        }
+    if (!ok)
+        {
+        TFileName kept;
+        LyricsCachePath(iSvc->Settings().Dir(), aItem.iId, kept);
+        ok = ReadLrcFile(iFs, kept, ly);
+        }
+    if (!ok) return EFalse;
+    CUiLyrics* l = new CUiLyrics;
+    if (!l) return EFalse;
+    l->iSynced = ly.synced;
+    TRAPD(err, for (size_t i = 0; i < ly.lines.size(); i++) l->AppendL((TInt)ly.lines[i].ms, ly.lines[i].text.c_str()));
+    if (err != KErrNone) { delete l; return EFalse; }
+    delete iLyrics;
+    iLyrics = l;
+    LogF("lyrics: from a file, %d lines", (TInt)ly.lines.size());
+    return ETrue;
+    }
+
+void CRealModel::KeepLyrics(const yt::Lyrics& aLy)
+    {
+    if (iLyricsFor.Length() == 0 || aLy.lines.size() == 0) return;
+    TFileName path;
+    LyricsCachePath(iSvc->Settings().Dir(), iLyricsFor, path);
+    iFs.MkDirAll(path);
+    yt::Str t = yt::FormatLrc(aLy);
+    RFile f;
+    if (f.Replace(iFs, path, EFileWrite) != KErrNone) return;
+    f.Write(TPtrC8((const TUint8*)t.data(), (TInt)t.size()));
+    f.Close();
     }
 
 TBool CRealModel::Liked(const CUiItem& aItem)
@@ -3723,6 +3811,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     if (sub.Length() == 0) sub.Copy(_L("Off"));
     ROW(ESkSleep, _L("Sleep timer"), sub, EIcNote);
     TITLE(_L("Network"));
+    ROW(ESkLyricsOffline, _L("Lyrics in offline mode"), st.iLyricsOffline ? _L("On: still load when there is a connection") : _L("Off: nothing connects"), EIcNote);
     ROW(ESkOffline, _L("Offline mode"), st.iOfflineMode ? _L("On: only the music on this phone") : _L("Off: connects when needed"), EIcGear);
     RegionSub(sub);
     ROW(ESkRegion, _L("Region"), sub, EIcExploreO);
@@ -4223,6 +4312,12 @@ void CRealModel::SettingL(TInt aArg)
         Toast(_L("Region changed: Home reloads"));
         break;
         }
+    case ESkLyricsOffline:
+        st.iLyricsOffline = st.iLyricsOffline ? 0 : 1;
+        st.Save();
+        iSvc->SetLyricsEvenOffline(st.iLyricsOffline != 0);
+        Toast(st.iLyricsOffline ? _L("Lyrics load in offline mode when there is a connection") : _L("Offline mode: lyrics only from the phone"));
+        break;
     case ESkEqProfile:
         ChooseEqProfileL();
         break;

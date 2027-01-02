@@ -53,6 +53,7 @@ public:
     TBuf<64> iEqProfile;               // IEM / headphone profile file in <data dir>eq\ ("" = none)                    // equaliser and sound effects (core/eq.h EqFormat text)
     TInt iUiScale;                     // 0 Normal, 1 Large, 2 Larger (CUiView unit x1.0 / 1.15 / 1.3)
     TInt iStatusBar;                   // 1 = the phone status bar stays visible (default), 0 = hidden, full screen
+    TInt iLyricsOffline;               // lyrics still load in offline mode when a connection is there: 1 (default) / 0
     TInt iLevel;                       // volume levelling: 1 on (default), 0 off
     TInt iHoldSkip;                    // hold volume up / down = next / previous song: 1 on (default), 0 off
     TInt iVideoStart;                  // the Video switch starts the video: 0 from its beginning, 1 at the song's moment

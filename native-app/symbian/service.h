@@ -65,6 +65,7 @@ public:
     CSettings& Settings() { return *iSettings; }
     CLibrary& Library() { return *iLibrary; }
     CLocalScan& Local() { return *iLocal; }
+    void SetLyricsEvenOffline(TBool aOn) { iLyricsEvenOffline = aOn; }
     CThumbs& Thumbs() { return *iThumbs; }
     CScrobbler& Scrobbler() { return *iScrobbler; }
     CNetHub& Hub() { return *iHub; }
@@ -151,6 +152,7 @@ private:
     CSettings* iSettings;
     CLibrary* iLibrary;
     CLocalScan* iLocal;
+    TBool iLyricsEvenOffline;           // lyrics may connect while offline mode is on
     CThumbs* iThumbs;
     CScrobbler* iScrobbler;
     MThumbObserver* iThumbObs;

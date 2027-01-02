@@ -364,7 +364,9 @@ void CService::SessionReady(TInt aErr)
 
 void CService::SendPart(TJob* aJob, const yt::Request& aReq, TInt aPart)
 {
-    TInt id = iHub->Send(*this, aJob->iReq * 4 + aPart, aReq, KNetPrioUser);
+    TInt prio = KNetPrioUser;
+    if (aJob->iKind == EReqLyrics && iLyricsEvenOffline) prio |= KNetEvenOffline;   // lyrics for the phone's songs
+    TInt id = iHub->Send(*this, aJob->iReq * 4 + aPart, aReq, prio);
     if (id <= 0) {
         // report from this call chain only when nothing else is in flight; otherwise ignore the part
         aJob->iLeft--;
