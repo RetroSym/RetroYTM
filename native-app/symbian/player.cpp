@@ -9,8 +9,10 @@ static const TInt KRestartMs = 8000;     // restarting after the end of what we 
 static const TInt KMaxRetry = 2;
 static const TInt KMaxAttempt = 6;       // client chain retries via Resolve(aAttempt)
 static const TInt KTickUs = 500000;
-static const TInt KTicksPerMin = 240;
-static const TInt KErrSkipTicks = 12;    // 3 s before a failed song is skipped
+static const TInt KTicksPerMin = 60000000 / KTickUs;   // was 240 (a 0.25 s tick): sleep ran twice as long
+static const TInt KErrSkipTicks = 12;    // 6 s before a failed song is skipped
+static const TInt KSleepFadeTicks = 30000000 / KTickUs;  // the sleep timer fades out over its last 30 s
+static const TInt KSleepEndFadeMs = 10000;               // "end of song": over the song's last 10 s
 // "Cannot play" is mostly YouTube's bot check, which often clears by itself a little later:
 // the song being started gets one retry at once and one after a short wait; the next song
 // (fetched ahead while this one plays) gets quiet retries after 15 s and 60 s, so it is ready.
@@ -113,7 +115,7 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iOffline(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
-      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
+      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iFadePm(1000), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
       iDl(NULL), iPre(NULL), iBg(NULL), iTapUs(0), iTapHow("")
 {
 }
@@ -573,8 +575,19 @@ TInt CPlayer::LoudnessCb()
 void CPlayer::ApplyVolume()
 {
     TInt pm = iVolPm * LevelPm() / 1000;   // the levelling factor on top of the user's volume
+    pm = pm * iFadePm / 1000;              // the sleep timer's fade-out
     if (iPcm) iPcm->SetVolumePm(pm);
     else if (iAudio && iAudioReady) iAudio->SetVolume(pm * iAudio->MaxVolume() / 1000);
+}
+
+// the sleep timer's fade (1/1000): smoothed a little, so the steps are not heard
+void CPlayer::SetFade(TInt aPm)
+{
+    aPm = Max(0, Min(1000, aPm));
+    if (aPm < 1000 && aPm > 0) aPm = aPm * aPm / 1000;   // ears hear loudness, not amplitude
+    if (aPm == iFadePm) return;
+    iFadePm = aPm;
+    ApplyVolume();
 }
 
 void CPlayer::SetLevelling(TBool aOn, TGainReader aReader)
@@ -664,6 +677,7 @@ void CPlayer::SetSleepMinutes(TInt aMin)
 {
     iSleepMin = aMin > 0 ? aMin : 0;
     iSleepUntilTick = iTickCount + iSleepMin * KTicksPerMin;
+    SetFade(1000);
 }
 
 // ------------------------------------------------------------------ start / open
@@ -926,6 +940,7 @@ void CPlayer::EndOfTrack()
     if (iSleepAtEnd) {
         iSleepAtEnd = EFalse;
         iWantPlay = EFalse;
+        SetFade(1000);                   // full volume again for the next play
         SetState(EPlayPaused);
         iObs.PlayerSleepFired();
         return;
@@ -961,7 +976,13 @@ void CPlayer::Tick()
     if (iSleepMin > 0 && iTickCount >= iSleepUntilTick) {
         iSleepMin = 0;
         Pause();
+        SetFade(1000);                   // full volume again for the next play
         iObs.PlayerSleepFired();
+    } else if (iSleepMin > 0 && iState == EPlayPlaying && iSleepUntilTick - iTickCount <= KSleepFadeTicks) {
+        SetFade((iSleepUntilTick - iTickCount) * 1000 / KSleepFadeTicks);
+    } else if (iSleepAtEnd && iState == EPlayPlaying && DurationMs() > 2 * KSleepEndFadeMs &&
+               DurationMs() - iPosMs <= KSleepEndFadeMs) {
+        SetFade(Max(0, DurationMs() - iPosMs) * 1000 / KSleepEndFadeMs);
     }
     if (iPre && iPre->iState == EDlError && iPre->iAutoTries < KPreRetries && !iOffline) {
         if (iPre->iWaitTicks == 0) iPre->iWaitTicks = KPreWaitTicks[iPre->iAutoTries];

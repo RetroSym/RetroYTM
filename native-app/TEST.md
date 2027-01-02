@@ -3,6 +3,13 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Sleep timer fade-out
+- [ ] Sleep timer 15 min: the music plays at full volume until the last 30 s, then gets quieter smoothly
+      and pauses at 15 min by the clock (it used to run about twice as long: the tick count per minute
+      was for a 0.25 s tick, the tick is 0.5 s). Press play: full volume again.
+- [ ] "End of song": the song fades over its last 10 s, then pauses. Next play: full volume.
+- [ ] Turn the timer off during the fade: full volume at once.
+
 ## 0.4.60 Home screen widget (Belle)
 Build: needs the Belle publisher files in the FP2 SDK (as for RetroBattery: setup-belle.sh of
 RetroSym/belle-hswidget-gcce). Without them build.sh prints "widget skipped" and the app is as before.
