@@ -55,6 +55,7 @@ public:
     TInt iStatusBar;                   // 1 = the phone status bar stays visible (default), 0 = hidden, full screen
     TInt iLyricsOffline;               // lyrics still load in offline mode when a connection is there: 1 (default) / 0
     TInt iLevel;                       // volume levelling: 1 on (default), 0 off
+    TInt iXfadeSecs;                   // fade between songs: 0 off (default), 2..10 s
     TInt iHoldSkip;                    // hold volume up / down = next / previous song: 1 on (default), 0 off
     TInt iVideoStart;                  // the Video switch starts the video: 0 from its beginning, 1 at the song's moment
     TInt iVolBar;                      // Now Playing volume bar: 0 always, 1 only when changing volume

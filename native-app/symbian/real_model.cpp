@@ -241,6 +241,7 @@ void CRealModel::StartL()
     PcmSetOmtpFix(st.iOmtpFix);
     iPlayer->SetHoldSkip(st.iHoldSkip != 0);
     iPlayer->SetLevelling(st.iLevel != 0, &CLocalScan::FileGainCb);
+    iPlayer->SetXfade(st.iXfadeSecs);
     iSvc->SetLyricsEvenOffline(st.iLyricsOffline != 0);
     iPlayer->SetVolume(st.iVolumeStep);
     iPlayer->SetRepeat(st.iRepeat);
@@ -4274,6 +4275,9 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
         sub.Copy(st.iEqProfile.Left(1) == _L("*") ? st.iEqProfile.Mid(1) : st.iEqProfile.Left(sub.MaxLength()));
     else sub.Copy(_L("None. Or ParametricEQ .txt files in the eq folder"));
     ROW(ESkEqProfile, _L("IEM profile (equaliser)"), sub, EIcNote);
+    if (st.iXfadeSecs > 0) sub.Format(_L("%d s: each song fades out, the next fades in"), st.iXfadeSecs);
+    else sub.Copy(_L("Off: songs change at once"));
+    ROW(ESkXfade, _L("Fade between songs"), sub, EIcShuffle);
     ROW(ESkLevel, _L("Volume levelling"), st.iLevel ? _L("On: loud songs are turned down to match") : _L("Off: every song as it is"), EIcNote);
     ROW(ESkHoldSkip, _L("Hold volume to skip songs"), st.iHoldSkip ? _L("On: hold up = next, hold down = previous") : _L("Off: volume buttons only change volume"), EIcShuffle);
     ROW(ESkButtonTest, _L("Headset button test"), iButtonTest ? _L("On: each button press shows a message") : _L("Off: tap, then press your headset buttons"), EIcGear);
@@ -4803,6 +4807,29 @@ void CRealModel::SettingL(TInt aArg)
     case ESkEqProfile:
         ChooseEqProfileL();
         break;
+    case ESkXfade:
+        {
+        static const TInt KSecs[] = { 0, 2, 4, 6, 8, 10 };
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(6);
+        CleanupStack::PushL(o);
+        TBuf<24> t;
+        for (TInt i = 0; i < 6; i++)
+            {
+            if (KSecs[i] == 0) t.Copy(_L("Off"));
+            else t.Format(_L("%d seconds"), KSecs[i]);
+            if (KSecs[i] == st.iXfadeSecs) t.Append(_L(" (now)"));
+            o->AppendL(t);
+            }
+        TInt k = Choose(_L("Fade between songs"), *o);
+        CleanupStack::PopAndDestroy(o);
+        if (k >= 0)
+            {
+            st.iXfadeSecs = KSecs[k];
+            st.Save();
+            iPlayer->SetXfade(st.iXfadeSecs);
+            }
+        break;
+        }
     case ESkLevel:
         st.iLevel = st.iLevel ? 0 : 1;
         st.Save();

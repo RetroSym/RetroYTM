@@ -115,7 +115,7 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iOffline(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
-      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iFadePm(1000), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
+      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iFadePm(1000), iXfadeMs(0), iXfadePm(1000), iAutoNext(EFalse), iStartAuto(EFalse), iXfadeTimer(NULL), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
       iDl(NULL), iPre(NULL), iBg(NULL), iTapUs(0), iTapHow("")
 {
 }
@@ -165,6 +165,7 @@ void CPlayer::ConstructL(const TDesC& aDataDir)
 
 CPlayer::~CPlayer()
 {
+    delete iXfadeTimer;
     delete iPlays;
     delete iTimer;
     CloseAudio();
@@ -580,6 +581,7 @@ void CPlayer::ApplyVolume()
 {
     TInt pm = iVolPm * LevelPm() / 1000;   // the levelling factor on top of the user's volume
     pm = pm * iFadePm / 1000;              // the sleep timer's fade-out
+    pm = pm * iXfadePm / 1000;             // fade between songs
     if (iPcm) iPcm->SetVolumePm(pm);
     else if (iAudio && iAudioReady) iAudio->SetVolume(pm * iAudio->MaxVolume() / 1000);
 }
@@ -592,6 +594,65 @@ void CPlayer::SetFade(TInt aPm)
     if (aPm == iFadePm) return;
     iFadePm = aPm;
     ApplyVolume();
+}
+
+// Fade between songs: the song fades out over its last seconds and the next one, started by that
+// end, fades in over its first. (Not an overlap: the 808 plays one song at a time here.)
+void CPlayer::SetXfade(TInt aSecs)
+{
+    iXfadeMs = aSecs > 0 ? Min(aSecs, 10) * 1000 : 0;
+    if (!iXfadeMs) {
+        if (iXfadeTimer) iXfadeTimer->Cancel();
+        if (iXfadePm != 1000) { iXfadePm = 1000; ApplyVolume(); }
+        return;
+    }
+    if (!iXfadeTimer) iXfadeTimer = CPeriodic::New(CActive::EPriorityStandard);
+}
+
+// from the 0.5 s tick: the 50 ms steps run only near a song's start or end
+void CPlayer::XfadeArm()
+{
+    if (!iXfadeTimer) return;
+    TBool need = EFalse;
+    if (iXfadeMs) {
+        if (iAutoNext && (iState == EPlayLoading || iOpening || iPosMs < iXfadeMs + 1000)) need = ETrue;
+        TInt dur = DurationMs();
+        if (iState == EPlayPlaying && dur > 3 * iXfadeMs && dur - iPosMs < iXfadeMs + 1500) need = ETrue;
+    }
+    if (!need && iXfadePm != 1000 && iState != EPlayLoading) { iXfadePm = 1000; ApplyVolume(); }
+    if (need && !iXfadeTimer->IsActive()) iXfadeTimer->Start(50000, 50000, TCallBack(XfadeCb, this));
+    else if (!need && iXfadeTimer->IsActive()) iXfadeTimer->Cancel();
+}
+
+TInt CPlayer::XfadeCb(TAny* aSelf)
+{
+    static_cast<CPlayer*>(aSelf)->XfadeStep();
+    return 0;
+}
+
+void CPlayer::XfadeStep()
+{
+    TInt pm = 1000;
+    if (iXfadeMs && iState == EPlayPlaying && ((iPcm && iPcmReady) || (iAudio && iAudioReady))) {
+        TInt pos = iPosMs;
+        if (iPcm && iPcmReady) pos = iPcm->PositionMs();
+        else {
+            TTimeIntervalMicroSeconds p(0);
+            if (iAudio->GetPosition(p) == KErrNone) pos = (TInt)(p.Int64() / 1000);
+        }
+        TInt dur = DurationMs();
+        if (dur > 3 * iXfadeMs) {
+            TInt left = dur - pos;
+            TBool next = iQ->Repeat() != ERepeatOff || iQ->Index() + 1 < iQ->Count() || iAutoplay;
+            if (next && !iSleepAtEnd && left < iXfadeMs) pm = Max(0, left) * 1000 / iXfadeMs;
+            if (iAutoNext && pos < iXfadeMs) pm = Min(pm, Max(0, pos) * 1000 / iXfadeMs);
+            else if (pos >= iXfadeMs) iAutoNext = EFalse;
+            if (pm < 1000) pm = Max(0, pm) * pm / 1000;      // ears hear loudness, not amplitude
+        }
+    } else if (iXfadeMs && iAutoNext && (iState == EPlayLoading || iOpening)) {
+        pm = 0;                              // the next song opens silent and fades in
+    }
+    if (pm != iXfadePm) { iXfadePm = pm; ApplyVolume(); }
 }
 
 void CPlayer::SetLevelling(TBool aOn, TGainReader aReader)
@@ -687,6 +748,9 @@ void CPlayer::SetSleepMinutes(TInt aMin)
 // ------------------------------------------------------------------ start / open
 void CPlayer::StartL(TInt aIndex)
 {
+    iAutoNext = iStartAuto;              // only a song that the one before started by ending fades in
+    iStartAuto = EFalse;
+    iXfadePm = iAutoNext ? 0 : 1000;     // (applied when it opens)
     CloseAudio();
     DeleteDl(iDl);                       // cancels what is still loading
     iQ->SetIndex(aIndex);
@@ -950,6 +1014,7 @@ void CPlayer::EndOfTrack()
         iObs.PlayerSleepFired();
         return;
     }
+    iStartAuto = iXfadeMs > 0;           // the StartL below fades its song in
     if (iQ->Repeat() == ERepeatOne) {
         TRAPD(e, StartL(iQ->Index()));
         if (e != KErrNone) SetError(e, _L("out of memory"));
@@ -964,6 +1029,7 @@ void CPlayer::EndOfTrack()
         SetState(EPlayIdle);
         Changed();
     }
+    iStartAuto = EFalse;
 }
 
 // ------------------------------------------------------------------ tick
@@ -1002,6 +1068,7 @@ void CPlayer::Tick()
             if (iPre) iPre->iAutoTries = tries;
         }
     }
+    XfadeArm();
     const TQItem* c = iQ->Current();
     if (c) {
         if (iDl && iDl->iState == EDlError && iDl->iItem.iId == c->iId) {

@@ -3,6 +3,15 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Fade between songs
+- [ ] Settings > Fade between songs: Off (default), 2 to 10 seconds. Pick 6: a song that ends by itself fades
+      out over its last 6 s; the next one starts quiet and fades in over its first 6 s (streamed, saved, FLAC,
+      MP3, AAC). It is not an overlap: the 808 path here plays one song at a time.
+- [ ] Tapping another song or Next during a fade: the new song plays at full volume at once.
+- [ ] Songs under 18 s (3x the fade): no fade. The last song with Autoplay off and no repeat: no fade-out.
+- [ ] Sleep timer "end of song" still fades its own way and pauses. Battery: no change between fades (the fast
+      timer only runs near a song's start or end).
+
 ## 0.4.60 m3u playlists
 - [ ] Put a .m3u or .m3u8 (from Winamp, foobar2000, MusicBee, VLC...) in a music folder, beside its songs or
       with paths like ..\Album\01.flac, E:\Music\x.mp3 or file:///E:/Music/x.mp3. Rescan. Log: "local scan:

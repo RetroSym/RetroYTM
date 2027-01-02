@@ -115,6 +115,7 @@ public:
     // ---- sleep timer
     void SetSleepMinutes(TInt aMin);                      // 0 = off
     void SetSleepAtEnd(TBool aOn) { iSleepAtEnd = aOn; SetFade(1000); }
+    void SetXfade(TInt aSecs);                             // fade between songs, 0 = off
     TBool SleepActive() const { return iSleepMin > 0 || iSleepAtEnd; }
 
     // ---- cache / offline songs / export
@@ -166,6 +167,9 @@ private:
     void HandleOpenFail(TInt aErr);
     void ApplyVolume();
     void SetFade(TInt aPm);
+    static TInt XfadeCb(TAny* aSelf);
+    void XfadeStep();
+    void XfadeArm();
     void UpdateLevel(const TDesC& aPath);
     void EndOfTrack();
     void SongPathFor(const TQItem& aItem, TDes& aOut);
@@ -217,6 +221,11 @@ private:
     TBool iLevelOn;                 // volume levelling switch
     TInt iLevelPm;                  // this song's levelling factor, 1/1000 (1000 = as it is)
     TInt iFadePm;                   // the sleep timer's fade-out, 1/1000
+    TInt iXfadeMs;                  // fade between songs (0 off)
+    TInt iXfadePm;                  // its factor now, 1/1000
+    TBool iAutoNext;                // the song was started by the one before ending (fade it in)
+    TBool iStartAuto;               // EndOfTrack -> StartL
+    CPeriodic* iXfadeTimer;         // 50 ms steps while a fade runs
     TGainReader iGainReader;
     TUint iLastToggleTick;
     TInt iStallPos, iStallTicks, iStallStage;   // stuck-playback watchdog (Bluetooth sinks can stall the decoder)
