@@ -12,6 +12,7 @@
 #include "ui_model.h"
 #include "service.h"
 #include "player.h"
+#include "peq.h"
 #include "videomode.h"
 
 class CUiThumbs;
@@ -268,7 +269,8 @@ private:
     TBool iFg;
     TBool iStarted;
     TBuf<64> iLocalQuery;               // the phone-music search (EKeyLocalFind page)
-    TBool iButtonTest;                  // Settings > Headset button test: a message for every button (not saved)
+    TBool iButtonTest;
+    yt::PeqSet iEqProfileSet;            // the IEM / headphone profile's filters (n 0 = none)                  // Settings > Headset button test: a message for every button (not saved)
     TBool iOfflineSwitched;             // showed the phone's music once this session
 
     // feeds
@@ -288,6 +290,9 @@ private:
     RPointerArray<HBufC> iEqNames;      // the equaliser's preset names
     TInt iEqHas;                        // the sound effects last reported to the screens
     void SaveEq();
+    void ApplySoftEq();                  // the app's own equaliser (hi-res path) and the profile for the phone's
+    void LoadEqProfile();                // st.iEqProfile -> iEqProfileSet
+    void ChooseEqProfileL();
     HBufC8* iDetailId;
     yt::Str iDetailCont;            // next page of the detail page's song list ("" none)
     TBool iDetailContNew;

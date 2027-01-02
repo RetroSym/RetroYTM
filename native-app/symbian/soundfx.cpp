@@ -104,6 +104,14 @@ void CSoundFx::SetConfig(const yt::EqConfig& aCfg, TBool aLive)
     ApplyNow();
 }
 
+void CSoundFx::SetProfileMb(const TInt* aMb)
+{
+    iHasProfile = aMb != NULL;
+    for (TInt b = 0; b < yt::kEqBands; b++) iProfileMb[b] = aMb ? aMb[b] : 0;
+    iSentOk = EFalse;
+    if (iPlayer) ApplyNow();
+}
+
 void CSoundFx::Flush()
 {
     if (iLive && iLive->IsActive()) ApplyNow();
@@ -136,6 +144,7 @@ void CSoundFx::ApplyEq()
     if (want) {
         TInt lv[yt::kEqBands];
         yt::EqLevels(iCfg, lv);
+        if (iHasProfile) for (TInt b = 0; b < yt::kEqBands; b++) lv[b] += iProfileMb[b];   // EqMap clamps
         TInt out[yt::kEqMaxPhoneBands];
         yt::EqMap(lv, iBands, iHz, iMin, iMax, out);
         for (TInt i = 0; i < iBands && err == KErrNone; i++) {

@@ -63,6 +63,10 @@ static TBool VfpWorks()
 static volatile TInt gOmtpFix = 0;
 void PcmSetOmtpFix(TBool aOn) { gOmtpFix = aOn ? 1 : 0; }
 TBool PcmOmtpOn() { return gOmtpFix != 0; }
+static yt::PeqSet gEqSet;
+static volatile TInt gEqGen = 0;
+void PcmSetEq(const yt::PeqSet& aSet) { gEqSet = aSet; gEqGen++; }
+TBool PcmEqOn() { return gEqSet.n > 0; }
 static volatile TUint gUiTick = 0;
 void PcmUiActive() { gUiTick = User::NTickCount(); }
 
@@ -86,6 +90,7 @@ CPcmAudio::CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs)
       iNotifyKind(EPcmNotifyNone), iNotifyErr(KErrNone),
       iPrefill(NULL), iPlayPending(EFalse), iReinit(EFalse), iDsStarted(EFalse), iAwaitFirst(EFalse), iBeginTick(0), iSkipping(EFalse), iSkipBefore(0), iSkipTarget(0)
 {
+    iPeqGen = -1;
     CActiveScheduler::Add(this);
 }
 
@@ -464,6 +469,7 @@ void CPcmAudio::SetPositionMs(TInt aMs)
     if (aMs < 0) aMs = 0;
     if (iDurationMs > 0 && aMs > iDurationMs) aMs = iDurationMs;
     iSavedMs = aMs;
+    iPeq.Reset();                           // no ringing from the old position
     LogF("pcm: seek to %d ms (state %d)", aMs, iState);
     if (iState == EPcmPlaying && iDs) {
         if (iPrefill) iPrefill->Cancel();
@@ -714,6 +720,12 @@ void CPcmAudio::BufferToBeFilled(CMMFBuffer* aBuffer)
         ConsumeQ(samples);
         gotFrames += take;
     }
+    if (iPeqGen != gEqGen) {                // the equaliser changed: new filters, same stream
+        iPeqGen = gEqGen;
+        iPeq.Init(gEqSet, iOutRate, iChannels);
+        LogF("pcm eq: %d filters at %d Hz", gEqSet.n, iOutRate);
+    }
+    if (iPeq.Active()) iPeq.Process((short*)data.Ptr(), gotFrames);
     if (iChannels == 2) iOmtp.Process((short*)data.Ptr(), gotFrames, gOmtpFix != 0);
     TInt totalBytes = gotFrames * frameBytes;
     data.SetLength(totalBytes);

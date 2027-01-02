@@ -3,6 +3,23 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 The app's own equaliser (FLAC / hi-res, Ogg, Opus, MP3) and IEM profiles
+- [ ] Equaliser on, a preset with bass (e.g. Bass booster), a 24-bit FLAC: the bass is clearly louder than with the
+      equaliser off (before 0.4.60 FLAC ignored the equaliser). Log "pcm eq: N filters at 48000 Hz".
+- [ ] Moving a slider while a FLAC plays changes the sound within a second, without clicks or dropouts.
+- [ ] Seek inside a FLAC with the equaliser on: no burst of noise.
+- [ ] Strong boosts (all sliders +12 dB): no crackling or distortion (the automatic preamp turns it down).
+- [ ] MP3 with the equaliser on now plays through the app's own decoder (log "player pcm backend"), sounds right.
+- [ ] Settings > Playback > "IEM profile (equaliser)": the list has None, V-shape balance (built in) and every
+      .txt in E:\Data\RetroYTMN\eq\ (the folder is made on the first tap). Pick V-shape balance: a little less deep
+      bass, softer upper treble. Copy an AutoEq / squig.link "ParametricEQ.txt" there and pick it: log
+      "eq profile: N filters". A .txt with no filters says "No filters found in that file" and stays on None.
+- [ ] A streamed song with a profile on: the phone's own equaliser gets the profile's curve added (sounds similar).
+- [ ] Profile and sliders together: both heard; Equaliser off turns both off.
+- [ ] Speed: a 24-bit / 96 kHz FLAC with a profile and sliders on, screen on, scrolling the library: no dropouts.
+      Note the "pcm perf" lines compared with the equaliser off.
+- [ ] The choice of profile is kept after a restart.
+
 ## 0.4.60 Volume levelling
 - [ ] Settings > Playback > "Volume levelling" is On by default; tapping it switches, kept after a restart.
 - [ ] A FLAC / MP3 / Ogg / Opus file with ReplayGain tags (e.g. tagged with foobar2000 or `rsgain easy`): log line

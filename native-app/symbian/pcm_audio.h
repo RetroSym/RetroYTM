@@ -11,6 +11,7 @@
 #include "resample.h"
 #include "flac_file.h"
 #include "omtp.h"
+#include "peq.h"
 #include "mp3dec.h"
 #include "vorbisdec.h"
 #include "opusdec.h"
@@ -18,6 +19,9 @@
 // OMTP jack phase fix switch (set from the UI thread, read once per buffer)
 void PcmSetOmtpFix(TBool aOn);
 TBool PcmOmtpOn();
+// the app's own equaliser for the songs this player plays (an empty set = off); safe to call any time
+void PcmSetEq(const yt::PeqSet& aSet);
+TBool PcmEqOn();
 void PcmUiActive();     // the UI calls this on every touch and drawn frame: decode-ahead then waits
 
 class MPcmAudioObserver
@@ -137,6 +141,8 @@ private:
 
     // decode-ahead: keeps FLAC decode out of the DevSound callback so UI input stays smooth
     yt::OmtpFix iOmtp;
+    yt::PeqProcessor iPeq;                  // the app's equaliser, at the output rate
+    TInt iPeqGen;                           // gEqGen it was set up for (-1 = not yet)
     CIdle* iPrefill;
     TBool iPlayPending;                     // PlayInitL waits for the first decoded data
     TBool iReinit;                          // a new DevSound is initialising (resume / seek); PlayInitL waits for it

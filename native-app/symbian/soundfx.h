@@ -30,6 +30,9 @@ public:
     // aLive: the finger is still moving; send it soon (coalesced) instead of now
     void SetConfig(const yt::EqConfig& aCfg, TBool aLive = EFalse);
     void Flush();                                    // send a pending live change now
+    // the IEM / headphone profile as 8 band offsets (mB at kEqHz), added to the sliders for the
+    // phone's own equaliser (streamed songs). NULL = none.
+    void SetProfileMb(const TInt* aMb);
     const yt::EqConfig& Config() const { return iCfg; }
     TInt Has() const { return iHas; }                // TFxHas bits, -1 = not known yet (no song opened)
     TInt PhoneBands() const { return iBands; }       // 0 = not known yet
@@ -37,7 +40,7 @@ public:
     TInt MaxMb() const { return iMax; }
     TInt CentreHz(TInt aBand) const { return aBand >= 0 && aBand < iBands ? iHz[aBand] : 0; }
 private:
-    CSoundFx() : iHas(-1), iWideLvl(-1) {}
+    CSoundFx() : iHas(-1), iWideLvl(-1), iHasProfile(EFalse) {}
     void ConstructL();
     void Create();                                   // make the effect objects on iPlayer
     void DropFx();                                   // delete them, keep iPlayer
@@ -51,6 +54,8 @@ private:
     TInt iSent[yt::kEqMaxPhoneBands];                // band levels last sent
     TBool iSentOk;
     yt::EqConfig iCfg;
+    TBool iHasProfile;
+    TInt iProfileMb[yt::kEqBands];
     CAudioEqualizer* iEq;
     CBassBoost* iBass;
     CStereoWidening* iWide;

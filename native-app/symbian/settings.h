@@ -49,7 +49,8 @@ public:
     TInt iSortLiked;                   // track list sort (CUiPage TSort): liked music / other lists
     TInt iSortSongs;                // the library's songs
     TInt iSortOther;
-    TBuf8<128> iEq;                    // equaliser and sound effects (core/eq.h EqFormat text)
+    TBuf8<128> iEq;
+    TBuf<64> iEqProfile;               // IEM / headphone profile file in <data dir>eq\ ("" = none)                    // equaliser and sound effects (core/eq.h EqFormat text)
     TInt iUiScale;                     // 0 Normal, 1 Large, 2 Larger (CUiView unit x1.0 / 1.15 / 1.3)
     TInt iStatusBar;                   // 1 = the phone status bar stays visible (default), 0 = hidden, full screen
     TInt iLevel;                       // volume levelling: 1 on (default), 0 off

@@ -232,6 +232,8 @@ void CRealModel::StartL()
     yt::EqDefaults(eq);
     if (st.iEq.Length()) yt::EqParse((const char*)st.iEq.Ptr(), st.iEq.Length(), eq);
     iPlayer->SoundFx().SetConfig(eq);
+    LoadEqProfile();
+    ApplySoftEq();
     }
     iPlayer->SetTagger(this);
     iPlayer->SetExportDir(st.iDownloadDir);
@@ -1199,6 +1201,7 @@ TBool CRealModel::Eq(TUiEq& aOut)
     aOut.iWide = c.wide;
     aOut.iLoud = c.loud;
     aOut.iHas = fx.Has();
+    if (aOut.iHas >= 0) aOut.iHas |= EUiEqBands;   // the app's own equaliser always has its bands
     aOut.iPhoneBands = fx.PhoneBands();
     return ETrue;
     }
@@ -1244,8 +1247,130 @@ void CRealModel::SetEq(TInt aWhat, TInt aArg, TInt aValue)
     default: return;
         }
     fx.SetConfig(c, !save);             // while the finger moves: sent a few times a second
+    ApplySoftEq();
     if (save) SaveEq();
     Notify(EChgEq);
+    }
+
+// The app's own equaliser runs on the songs it decodes itself (FLAC and other hi-res files, Ogg,
+// Opus, MP3): the IEM profile's filters plus the 8 sliders, with an automatic preamp. Streamed
+// songs (AAC) play through the phone's player: they get the phone's equaliser, with the
+// profile's curve added to the sliders there.
+void CRealModel::ApplySoftEq()
+    {
+    const yt::EqConfig& c = iPlayer->SoundFx().Config();
+    yt::PeqSet s;
+    if (c.on)
+        {
+        for (TInt i = 0; i < iEqProfileSet.n; i++)
+            {
+            const yt::PeqFilter& f = iEqProfileSet.f[i];
+            s.Add(f.type, f.hz, f.gainCb, f.q1000);
+            }
+        TInt lv[yt::kEqBands];
+        yt::EqLevels(c, lv);
+        yt::PeqAddGraphic(lv, s);
+        }
+    PcmSetEq(s);
+    if (iEqProfileSet.n > 0)
+        {
+        TInt mb[yt::kEqBands];
+        for (TInt b = 0; b < yt::kEqBands; b++) mb[b] = yt::PeqResponseCb(iEqProfileSet, 48000, yt::kEqHz[b]);
+        iPlayer->SoundFx().SetProfileMb(mb);
+        }
+    else iPlayer->SoundFx().SetProfileMb(NULL);
+    }
+
+_LIT(KEqDirName, "eq\\");
+// a built-in starting point for V-shaped IEMs (one dynamic driver + one BA, like the KZ Thunder):
+// a little less deep bass, fuller mids, softer upper treble. Tuned by reasoning, not measured.
+_LIT(KEqBuiltinV, "*V-shape balance (built in)");
+static const char KEqBuiltinVText[] =
+    "Filter 1: ON LSC Fc 90 Hz Gain -2.5 dB Q 0.70\n"
+    "Filter 2: ON PK Fc 1800 Hz Gain 1.5 dB Q 0.90\n"
+    "Filter 3: ON PK Fc 6500 Hz Gain -2.0 dB Q 2.00\n"
+    "Filter 4: ON HSC Fc 10000 Hz Gain -1.5 dB Q 0.70\n";
+
+void CRealModel::LoadEqProfile()
+    {
+    iEqProfileSet = yt::PeqSet();
+    CSettings& st = iSvc->Settings();
+    if (st.iEqProfile.Length() == 0) return;
+    if (st.iEqProfile == KEqBuiltinV)
+        {
+        yt::PeqParseApo(KEqBuiltinVText, (TInt)sizeof(KEqBuiltinVText) - 1, iEqProfileSet);
+        return;
+        }
+    TFileName path(st.Dir());
+    path.Append(KEqDirName);
+    if (path.Length() + st.iEqProfile.Length() > path.MaxLength()) return;
+    path.Append(st.iEqProfile);
+    RFile f;
+    if (f.Open(iFs, path, EFileRead | EFileShareAny) != KErrNone) { LogLine("eq profile: file gone"); return; }
+    TInt size = 0;
+    f.Size(size);
+    if (size > 0 && size <= 32768)
+        {
+        HBufC8* b = HBufC8::New(size);
+        if (b)
+            {
+            TPtr8 p = b->Des();
+            if (f.Read(p) == KErrNone)
+                yt::PeqParseApo((const char*)p.Ptr(), p.Length(), iEqProfileSet);
+            delete b;
+            }
+        }
+    f.Close();
+    LogF("eq profile: %d filters", iEqProfileSet.n);
+    }
+
+void CRealModel::ChooseEqProfileL()
+    {
+    CSettings& st = iSvc->Settings();
+    TFileName dir(st.Dir());
+    dir.Append(KEqDirName);
+    iFs.MkDirAll(dir);                  // so the folder is there to copy files into
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(8);
+    CleanupStack::PushL(o);
+    o->AppendL(_L("None"));
+    o->AppendL(KEqBuiltinV().Mid(1));
+    CDir* list = NULL;
+    TFileName mask(dir);
+    mask.Append(_L("*.txt"));
+    if (iFs.GetDir(mask, KEntryAttNormal, ESortByName, list) == KErrNone && list)
+        {
+        for (TInt i = 0; i < list->Count() && i < 60; i++)
+            {
+            const TDesC& n = (*list)[i].iName;
+            if (n.Length() <= st.iEqProfile.MaxLength()) o->AppendL(n);
+            }
+        delete list;
+        }
+    TInt k = Choose(_L("IEM profile"), *o);
+    if (k >= 0)
+        {
+        if (k == 0) st.iEqProfile.Zero();
+        else if (k == 1) st.iEqProfile.Copy(KEqBuiltinV);
+        else st.iEqProfile.Copy((*o)[k]);
+        st.Save();
+        LoadEqProfile();
+        if (k > 0 && iEqProfileSet.n == 0)
+            {
+            st.iEqProfile.Zero();
+            st.Save();
+            Toast(_L("No filters found in that file"));
+            }
+        else
+            {
+            // a profile means wanting the equaliser on
+            yt::EqConfig c = iPlayer->SoundFx().Config();
+            if (k > 0 && !c.on) { c.on = true; iPlayer->SoundFx().SetConfig(c); SaveEq(); }
+            Toast(k == 0 ? _L("IEM profile off") : _L("IEM profile on"));
+            }
+        ApplySoftEq();
+        Notify(EChgEq);
+        }
+    CleanupStack::PopAndDestroy(o);
     }
 
 void CRealModel::SaveEq()
@@ -3585,6 +3710,10 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     TITLE(_L("Playback"));
     ROW(ESkAutoplay, _L("Autoplay"), st.iAutoplay ? _L("On: related songs after the queue") : _L("Off"), EIcShuffle);
     ROW(ESkOmtp, _L("Mono for OMTP jack"), st.iOmtpFix ? _L("On: for a CTIA headset in an OMTP jack (FLAC, MP3)") : _L("Off: normal stereo"), EIcGear);
+    if (st.iEqProfile.Length() && iEqProfileSet.n > 0)
+        sub.Copy(st.iEqProfile.Left(1) == _L("*") ? st.iEqProfile.Mid(1) : st.iEqProfile.Left(sub.MaxLength()));
+    else sub.Copy(_L("None. Or ParametricEQ .txt files in the eq folder"));
+    ROW(ESkEqProfile, _L("IEM profile (equaliser)"), sub, EIcNote);
     ROW(ESkLevel, _L("Volume levelling"), st.iLevel ? _L("On: loud songs are turned down to match") : _L("Off: every song as it is"), EIcNote);
     ROW(ESkHoldSkip, _L("Hold volume to skip songs"), st.iHoldSkip ? _L("On: hold up = next, hold down = previous") : _L("Off: volume buttons only change volume"), EIcShuffle);
     ROW(ESkButtonTest, _L("Headset button test"), iButtonTest ? _L("On: each button press shows a message") : _L("Off: tap, then press your headset buttons"), EIcGear);
@@ -4093,6 +4222,9 @@ void CRealModel::SettingL(TInt aArg)
         Toast(_L("Region changed: Home reloads"));
         break;
         }
+    case ESkEqProfile:
+        ChooseEqProfileL();
+        break;
     case ESkLevel:
         st.iLevel = st.iLevel ? 0 : 1;
         st.Save();
