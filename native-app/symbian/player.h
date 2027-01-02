@@ -35,6 +35,7 @@ public:
     virtual void PlayerVolumeChanged(TInt /*aStep 0..10*/) {} // caller persists it
     virtual void PlayerNeedMore(const TQItem& /*aLast*/) {}   // autoplay/radio: fill the queue
     virtual void PlayerSleepFired() {}
+    virtual void PlayerButton(const TDesC& /*aWhat*/) {}      // a headset / volume button arrived (button test)
 };
 
 class CDownload;
@@ -100,6 +101,7 @@ public:
     // ---- sound effects (equaliser, bass boost, stereo widening, loudness)
     CSoundFx& SoundFx() { return *iFx; }
     TInt StartVolumeKeys() { return iVol ? iVol->Start() : KErrNotSupported; }
+    void SetHoldSkip(TBool aOn) { if (iVol) iVol->SetHoldSkip(aOn); }   // hold volume = next / previous song
     // the video screen while it is shown: the volume and media keys go there
     void SetKeyTarget(MVolKeyObserver* aTarget) { iKeyTarget = aTarget; }
 
@@ -142,6 +144,7 @@ private:
     // volume keys
     virtual void VolumeKey(TInt aDir);
     virtual void MediaKey(TInt aCmd);
+    virtual void KeyEvent(const TDesC& aWhat);
 
     static TInt TickCb(TAny* aPtr);
     void Tick();

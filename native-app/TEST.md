@@ -3,6 +3,22 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Headset remote buttons (wired IEMs through an OMTP adapter, earbuds, side rocker)
+- [ ] Settings > Playback shows "Hold volume to skip songs" (On by default) and "Headset button test" (Off).
+- [ ] Headset button test On, then press each button on the wired remote, then the side rocker: a message
+      names each one ("Volume up: click", "Volume up: press", "Volume up: release", "Play/pause: click" ...).
+      Log lines "key: ..." say the same. Note which buttons show nothing: the phone did not pass them on.
+- [ ] Remote play/pause button: pauses and plays again (one toggle per tap).
+- [ ] Remote volume up / down, short tap: one volume step each ("Volume N / 10"), no song change.
+- [ ] Hold remote volume up about 1 s: next song, no volume change; releasing does nothing more.
+- [ ] Hold remote volume down about 1 s: previous song (more than 4 s into a song: that song from the start,
+      as the earbuds' previous does). Holding longer still skips only once.
+- [ ] The side rocker does the same (short = volume, hold = skip). Holding it no longer changes volume by one step.
+- [ ] Hold-to-skip Off: every tap or hold is one volume step, as in 0.4.59. The choice is kept after a restart.
+- [ ] If the test shows "press" with no "release" for a short tap, hold-to-skip will skip on every tap:
+      turn it Off and report the messages.
+- [ ] In the full-screen video: hold volume up = next song; short taps change volume.
+
 ## 0.2.36 Streaming
 - [ ] Tap an online song that is not cached: log "perf: tap -> first audio N ms (stream, M ms buffered)".
       Note N for 5 songs (was about 4-6 s from tap; M is now ~13800, 2 segments, was ~21000).

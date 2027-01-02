@@ -147,6 +147,7 @@ private:
     void PlayerVolumeChanged(TInt aStep);
     void PlayerNeedMore(const TQItem& aLast);
     void PlayerSleepFired();
+    void PlayerButton(const TDesC& aWhat);
     // MLocalScanObserver
     void LocalScanDone(TInt aErr);
     // MThumbObserver
@@ -267,6 +268,7 @@ private:
     TBool iFg;
     TBool iStarted;
     TBuf<64> iLocalQuery;               // the phone-music search (EKeyLocalFind page)
+    TBool iButtonTest;                  // Settings > Headset button test: a message for every button (not saved)
     TBool iOfflineSwitched;             // showed the phone's music once this session
 
     // feeds

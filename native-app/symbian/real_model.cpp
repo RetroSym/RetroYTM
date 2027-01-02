@@ -221,6 +221,7 @@ void CRealModel::StartL()
         }
     UiSetRomanize(st.iRomanize);
     PcmSetOmtpFix(st.iOmtpFix);
+    iPlayer->SetHoldSkip(st.iHoldSkip != 0);
     iPlayer->SetVolume(st.iVolumeStep);
     iPlayer->SetRepeat(st.iRepeat);
     if (st.iShuffle) TRAP_IGNORE(iPlayer->SetShuffleL(ETrue));
@@ -1318,6 +1319,12 @@ void CRealModel::PlayerNeedMore(const TQItem& aLast)
     id.Copy(aLast.iId);
     iNextMode = ENextAppend;
     iNextReq = Max(0, iSvc->Next(id));
+    }
+
+// Settings > Headset button test: show what the phone passed on (wired remote, earbuds, rocker)
+void CRealModel::PlayerButton(const TDesC& aWhat)
+    {
+    if (iButtonTest) Toast(aWhat);
     }
 
 void CRealModel::PlayerSleepFired()
@@ -3577,6 +3584,8 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     TITLE(_L("Playback"));
     ROW(ESkAutoplay, _L("Autoplay"), st.iAutoplay ? _L("On: related songs after the queue") : _L("Off"), EIcShuffle);
     ROW(ESkOmtp, _L("Mono for OMTP jack"), st.iOmtpFix ? _L("On: for a CTIA headset in an OMTP jack (FLAC, MP3)") : _L("Off: normal stereo"), EIcGear);
+    ROW(ESkHoldSkip, _L("Hold volume to skip songs"), st.iHoldSkip ? _L("On: hold up = next, hold down = previous") : _L("Off: volume buttons only change volume"), EIcShuffle);
+    ROW(ESkButtonTest, _L("Headset button test"), iButtonTest ? _L("On: each button press shows a message") : _L("Off: tap, then press your headset buttons"), EIcGear);
     ROW(ESkVideoStart, _L("Video starts"), st.iVideoStart ? _L("At the song's moment (slower to load)") : _L("From the beginning"), EIcVideoBox);
     SleepSub(sub);
     if (sub.Length() == 0) sub.Copy(_L("Off"));
@@ -4082,6 +4091,16 @@ void CRealModel::SettingL(TInt aArg)
         Toast(_L("Region changed: Home reloads"));
         break;
         }
+    case ESkHoldSkip:
+        st.iHoldSkip = st.iHoldSkip ? 0 : 1;
+        st.Save();
+        iPlayer->SetHoldSkip(st.iHoldSkip != 0);
+        Toast(st.iHoldSkip ? _L("Hold volume up / down to skip songs") : _L("Volume buttons only change volume"));
+        break;
+    case ESkButtonTest:
+        iButtonTest = !iButtonTest;
+        Toast(iButtonTest ? _L("Button test on: press your headset buttons") : _L("Button test off"));
+        break;
     case ESkVideoStart:
         st.iVideoStart = st.iVideoStart ? 0 : 1;
         st.Save();

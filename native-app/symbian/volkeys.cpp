@@ -2,19 +2,100 @@
 
 CVolKeys::CVolKeys(MVolKeyObserver& aObs)
     : CActive(EPriorityStandard), iObs(aObs), iSel(NULL), iTarget(NULL),
-      iSeen(0), iSeenTotal(0), iPresses(0), iPressesOld(0), iRestarts(0), iQn(0), iInCb(EFalse)
+      iSeen(0), iSeenTotal(0), iPresses(0), iPressesOld(0), iRestarts(0), iQn(0), iHoldTimer(NULL), iInCb(EFalse)
 {
     CActiveScheduler::Add(this);
 }
 
 CVolKeys* CVolKeys::NewL(MVolKeyObserver& aObs)
 {
-    return new (ELeave) CVolKeys(aObs);
+    CVolKeys* self = new (ELeave) CVolKeys(aObs);
+    TRAPD(err, self->iHoldTimer = CVolHoldTimer::NewL(*self));
+    if (err != KErrNone) self->iHoldTimer = NULL;   // no timer: short presses only
+    return self;
 }
 
 CVolKeys::~CVolKeys()
 {
     Stop();
+    delete iHoldTimer;
+}
+
+CVolHoldTimer* CVolHoldTimer::NewL(CVolKeys& aOwner)
+{
+    CVolHoldTimer* t = new (ELeave) CVolHoldTimer(aOwner);
+    CleanupStack::PushL(t);
+    t->ConstructL();
+    CleanupStack::Pop(t);
+    return t;
+}
+
+void CVolHoldTimer::RunL() { if (iStatus == KErrNone) iOwner.HoldFired(); }
+
+void CVolKeys::CancelHold()
+{
+    if (iHoldTimer) iHoldTimer->Cancel();
+    iHold.Reset();
+}
+
+// one volume step to the observer (counted as a press)
+void CVolKeys::Step(TInt aDir)
+{
+    iPresses++;
+    TBool was = iInCb;
+    iInCb = ETrue;
+    iObs.VolumeKey(aDir);
+    iInCb = was;
+}
+
+// the volume button is still held after HoldKey::kHoldMs: skip a song
+void CVolKeys::HoldFired()
+{
+    TInt dir = iHold.Timer();
+    if (!dir) return;
+    TBuf<40> t;
+    t.Copy(dir > 0 ? _L("Held volume up: next song") : _L("Held volume down: previous song"));
+    iInCb = ETrue;                      // Next()/Prev() restart playback: Start() must not re-register now
+    iObs.KeyEvent(t);
+    iObs.MediaKey(dir > 0 ? 4 : 5);
+    iInCb = EFalse;
+}
+
+void CVolKeys::Describe(TDes& aOut, TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct)
+{
+    aOut.Zero();
+    switch (aId) {
+    case ERemConCoreApiVolumeUp:          aOut.Append(_L("Volume up")); break;
+    case ERemConCoreApiVolumeDown:        aOut.Append(_L("Volume down")); break;
+    case ERemConCoreApiPlay:              aOut.Append(_L("Play")); break;
+    case ERemConCoreApiPause:             aOut.Append(_L("Pause")); break;
+    case ERemConCoreApiStop:              aOut.Append(_L("Stop")); break;
+    case ERemConCoreApiForward:           aOut.Append(_L("Next")); break;
+    case ERemConCoreApiBackward:          aOut.Append(_L("Previous")); break;
+    case ERemConCoreApiFastForward:       aOut.Append(_L("Fast forward")); break;
+    case ERemConCoreApiRewind:            aOut.Append(_L("Rewind")); break;
+    case ERemConCoreApiPausePlayFunction: aOut.Append(_L("Play/pause")); break;
+    case ERemConCoreApiMute:              aOut.Append(_L("Mute")); break;
+    default:
+        if (aOut.MaxLength() - aOut.Length() >= 16) aOut.AppendFormat(_L("Button 0x%02x"), (TInt)aId);
+        break;
+    }
+    if (aOut.MaxLength() - aOut.Length() < 10) return;
+    switch (aAct) {
+    case ERemConCoreApiButtonPress:   aOut.Append(_L(": press")); break;
+    case ERemConCoreApiButtonRelease: aOut.Append(_L(": release")); break;
+    default:                          aOut.Append(_L(": click")); break;
+    }
+}
+
+void CVolKeys::Trace(TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct)
+{
+    TBuf<40> t;
+    Describe(t, aId, aAct);
+    TBool was = iInCb;
+    iInCb = ETrue;
+    iObs.KeyEvent(t);
+    iInCb = was;
 }
 
 void CVolKeys::Stop()
@@ -26,6 +107,7 @@ void CVolKeys::Stop()
     iTarget = NULL;
     iQn = 0;
     Cancel();
+    CancelHold();                 // a hold in progress belongs to the old registration
     iSeenTotal += iSeen; iSeen = 0;
     iPressesOld += iPresses; iPresses = 0;
 }
@@ -96,6 +178,7 @@ void CVolKeys::DoCancel()
 
 void CVolKeys::MrccatoPlay(TRemConCoreApiPlaybackSpeed, TRemConCoreApiButtonAction aAct)
 {
+    Trace(ERemConCoreApiPlay, aAct);
     iInCb = ETrue;
     if (aAct != ERemConCoreApiButtonRelease) iObs.MediaKey(1);   // act on press/click only
     iInCb = EFalse;
@@ -104,6 +187,7 @@ void CVolKeys::MrccatoPlay(TRemConCoreApiPlaybackSpeed, TRemConCoreApiButtonActi
 
 void CVolKeys::MrccatoCommand(TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct)
 {
+    Trace(aId, aAct);
     TInt media = 0;
     switch (aId) {
     case ERemConCoreApiPause:             media = 2; break;
@@ -124,11 +208,19 @@ void CVolKeys::MrccatoCommand(TRemConCoreApiOperationId aId, TRemConCoreApiButto
     }
     if (aId != ERemConCoreApiVolumeUp && aId != ERemConCoreApiVolumeDown) return;
     iSeen++;
-    if (aAct != ERemConCoreApiButtonRelease) {
-        iPresses++;
-        iInCb = ETrue;
-        iObs.VolumeKey(aId == ERemConCoreApiVolumeUp ? 1 : -1);
-        iInCb = EFalse;
+    TInt dir = aId == ERemConCoreApiVolumeUp ? 1 : -1;
+    if (!iHoldTimer || !iHold.On()) {
+        if (aAct != ERemConCoreApiButtonRelease) Step(dir);   // as before: a step per press/click
+    } else {
+        TInt act = aAct == ERemConCoreApiButtonPress ? yt::HoldKey::ActPress
+                 : (aAct == ERemConCoreApiButtonRelease ? yt::HoldKey::ActRelease : yt::HoldKey::ActClick);
+        TInt out = iHold.Key(dir, act);
+        if (out & yt::HoldKey::OutCancelTimer) iHoldTimer->Cancel();
+        if (out & yt::HoldKey::OutStartTimer) {
+            iHoldTimer->Cancel();
+            iHoldTimer->After(yt::HoldKey::kHoldMs * 1000);
+        }
+        if (out & yt::HoldKey::OutStep) Step(dir);
     }
     Reply(aId);
 }

@@ -19,6 +19,7 @@ core_for() {   # extra core sources per test
     vorbisdec) echo "../core/vorbisdec.cpp ../core/flac.cpp $OUT/vorbisimpl.o" ;;   # stb_vorbis is C
     opusdec) echo "../core/opusdec.cpp ../core/vorbisdec.cpp ../core/flac.cpp $OUT/vorbisimpl.o $OUT/libopus.a" ;;   # libopus is C
     gfx) echo "-Isymbian_mock ../core/aa.cpp ../symbian/ui_gfx.cpp" ;;   # painter on a mock Symbian gc
+    holdkey) echo "" ;;   # header only (core/holdkey.h)
     *) echo "../core/$1.cpp" ;;
   esac
 }

@@ -592,6 +592,14 @@ void CPlayer::VolumeKey(TInt aDir)
     SetVolume(iVolStep + aDir);
 }
 
+void CPlayer::KeyEvent(const TDesC& aWhat)
+{
+    TBuf8<48> w;
+    w.Copy(aWhat.Left(w.MaxLength()));
+    LogF("key: %S", &w);
+    iObs.PlayerButton(aWhat);
+}
+
 void CPlayer::MediaKey(TInt aCmd)
 {
     if (iKeyTarget) { iKeyTarget->MediaKey(aCmd); return; }

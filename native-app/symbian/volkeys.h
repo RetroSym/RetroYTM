@@ -11,6 +11,7 @@
 #include <remconcoreapitargetobserver.h>
 #include <remconinterfaceselector.h>
 #include <remconcoreapi.h>
+#include "holdkey.h"
 
 class MVolKeyObserver
 {
@@ -18,6 +19,20 @@ public:
     virtual void VolumeKey(TInt aDir) = 0;   // +1 up, -1 down; once per press/click (not release)
     // headset buttons / earbud taps (AVRCP): 1 play, 2 pause, 3 stop, 4 next, 5 previous, 6 play/pause toggle
     virtual void MediaKey(TInt /*aCmd*/) {}
+    // every command that arrives, described ("Volume up: click"), for the log and the button test
+    virtual void KeyEvent(const TDesC& /*aWhat*/) {}
+};
+
+class CVolKeys;
+// one-shot timer for a held volume button (hold-to-skip)
+class CVolHoldTimer : public CTimer
+{
+public:
+    static CVolHoldTimer* NewL(CVolKeys& aOwner);
+private:
+    CVolHoldTimer(CVolKeys& aOwner) : CTimer(EPriorityStandard), iOwner(aOwner) { CActiveScheduler::Add(this); }
+    void RunL();
+    CVolKeys& iOwner;
 };
 
 class CVolKeys : public CActive, public MRemConCoreApiTargetObserver
@@ -30,6 +45,12 @@ public:
     TInt Seen() const { return iSeenTotal + iSeen; }   // volume commands incl. releases
     TInt Presses() const { return iPresses + iPressesOld; } // commands counted as steps
     TInt Restarts() const { return iRestarts; }
+    // hold-to-skip: hold volume up = next song, hold volume down = previous (MediaKey 4 / 5);
+    // a short press is still one volume step. Off = every press is a volume step (as before).
+    void SetHoldSkip(TBool aOn) { CancelHold(); iHold.SetOn(aOn ? true : false); }
+    TBool HoldSkip() const { return iHold.On(); }
+    void HoldFired();        // CVolHoldTimer
+    static void Describe(TDes& aOut, TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct);
 
 private:
     CVolKeys(MVolKeyObserver& aObs);
@@ -38,6 +59,9 @@ private:
     void RunL();
     void SendNext();
     void DoCancel();
+    void CancelHold();
+    void Step(TInt aDir);
+    void Trace(TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct);
     virtual void MrccatoCommand(TRemConCoreApiOperationId aId, TRemConCoreApiButtonAction aAct);
     virtual void MrccatoPlay(TRemConCoreApiPlaybackSpeed, TRemConCoreApiButtonAction aAct);
     virtual void MrccatoTuneFunction(TBool, TUint, TUint, TUint, TRemConCoreApiButtonAction) {}
@@ -52,6 +76,8 @@ private:
     enum { KQ = 32 };
     TRemConCoreApiOperationId iQ[KQ];   // commands waiting for their response
     TInt iQn;
+    yt::HoldKey iHold;
+    CVolHoldTimer* iHoldTimer;          // NULL if it could not be made: hold-to-skip then acts as off
     TBool iInCb;   // inside an observer callback: Start() must not delete the selector we are called from
 };
 #endif
