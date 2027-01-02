@@ -27,8 +27,31 @@ static TInt SortCmp(TInt aSort, const CUiItem* a, const CUiItem* b)
         }
     }
 
-// a stable merge sort (insertion sort on runs of 8, then merges)
+// rows that are not songs (a "Hi-Res only" row on top of a list) stay first, in their order
+static void RowsFirstL(const RPointerArray<CUiItem>& aSrc, RArray<TInt>& aOrder)
+    {
+    TInt n = aOrder.Count(), rows = 0;
+    for (TInt k = 0; k < n; k++) if (!aSrc[aOrder[k]]->IsTrack()) rows++;
+    if (rows == 0 || rows == n) return;
+    RArray<TInt> out;
+    CleanupClosePushL(out);
+    out.ReserveL(n);
+    for (TInt k = 0; k < n; k++) if (!aSrc[aOrder[k]]->IsTrack()) out.AppendL(aOrder[k]);
+    for (TInt k = 0; k < n; k++) if (aSrc[aOrder[k]]->IsTrack()) out.AppendL(aOrder[k]);
+    for (TInt k = 0; k < n; k++) aOrder[k] = out[k];
+    CleanupStack::PopAndDestroy(&out);
+    }
+
+static void SortOrderL(const RPointerArray<CUiItem>& aSrc, TInt aSort, TBool aOldestFirst, RArray<TInt>& aOrder);
+
 void UiSortOrderL(const RPointerArray<CUiItem>& aSrc, TInt aSort, TBool aOldestFirst, RArray<TInt>& aOrder)
+    {
+    SortOrderL(aSrc, aSort, aOldestFirst, aOrder);
+    RowsFirstL(aSrc, aOrder);
+    }
+
+// a stable merge sort (insertion sort on runs of 8, then merges)
+static void SortOrderL(const RPointerArray<CUiItem>& aSrc, TInt aSort, TBool aOldestFirst, RArray<TInt>& aOrder)
     {
     TInt n = aSrc.Count();
     aOrder.Reset();
