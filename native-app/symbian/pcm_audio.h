@@ -12,6 +12,7 @@
 #include "flac_file.h"
 #include "omtp.h"
 #include "peq.h"
+#include "karaoke.h"
 #include "mp3dec.h"
 #include "vorbisdec.h"
 #include "opusdec.h"
@@ -22,6 +23,10 @@ TBool PcmOmtpOn();
 // the app's own equaliser for the songs this player plays (an empty set = off); safe to call any time
 void PcmSetEq(const yt::PeqSet& aSet);
 TBool PcmEqOn();
+// karaoke: the singer's voice turned down by aPct (0 = off) in the songs this player plays
+void PcmSetVocalCut(TInt aPct);
+TInt PcmVocalCut();
+TBool PcmVocalMono();                   // the song playing has no stereo to work with
 void PcmUiActive();     // the UI calls this on every touch and drawn frame: decode-ahead then waits
 
 class MPcmAudioObserver
@@ -142,6 +147,8 @@ private:
     // decode-ahead: keeps FLAC decode out of the DevSound callback so UI input stays smooth
     yt::OmtpFix iOmtp;
     yt::PeqProcessor iPeq;                  // the app's equaliser, at the output rate
+    yt::VocalCut iVocal;                    // karaoke
+    TInt iVocalRate;                        // the rate iVocal was set up for
     TInt iPeqGen;                           // gEqGen it was set up for (-1 = not yet)
     CIdle* iPrefill;
     TBool iPlayPending;                     // PlayInitL waits for the first decoded data

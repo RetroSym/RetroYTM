@@ -16,6 +16,7 @@
 #include "about_view.h"
 #include "hscard.h"
 #include "alarm.h"
+#include "karaoke_view.h"
 #include "videomode.h"
 
 class CUiThumbs;
@@ -28,7 +29,7 @@ _LIT(KFakeUiFlag, "E:\\Data\\RetroYTMN\\fakeui.txt");
 
 class CRealModel : public CBase, public MUiModel, public MServiceObserver, public MPlayerObserver,
                    public MLocalScanObserver, public MThumbObserver, public MUiThumbSource, public MAboutObserver,
-                   public IExportTagger, public MVideoModeHost, public MVideoDlObserver, public MWakeAlarmObserver
+                   public IExportTagger, public MVideoModeHost, public MVideoDlObserver, public MWakeAlarmObserver, public MKaraokeHost
     {
 public:
     static CRealModel* NewL(RFs& aFs);
@@ -191,6 +192,16 @@ private:
     void ShowInfoL(const TDesC& aTitle, const TDesC& aText);
     void StatsL();                          // Library > Listening stats
     void BackupMenuL();                     // Settings > Back up or restore
+    // karaoke mode (MKaraokeHost)
+    TInt KaraokeLyrics(const CUiLyrics*& aLyrics) { return Lyrics(aLyrics); }
+    TInt KaraokePosMs();
+    TInt KaraokeDurMs();
+    void KaraokeTitle(TDes& aTitle);
+    TInt KaraokeVoice();
+    void KaraokeToggleVoice();
+    void KaraokeClosed();
+    void KaraokeOpenL();
+    void KaraokeVoiceNow(TBool aOn);
     // the wake-up alarm
     void WakeAlarmFired();
     void AlarmMenuL();
@@ -301,6 +312,8 @@ private:
     CHsCard* iCard;                     // home screen widget (NULL: helper not installed)
     CBookmarks* iMarks;                 // loaded at the first use
     CWakeAlarm* iAlarm;
+    CKaraokeView* iKaraoke;             // karaoke mode while it shows
+    TBool iKaraokeVoice;                // the singer's voice is to be turned down
     CPeriodic* iAlarmRamp;              // 30 s from quiet to the set volume
     TInt iAlarmStep;
     // albums looked up online for files whose album tag only names their folder (albums.txt)

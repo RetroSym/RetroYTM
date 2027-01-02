@@ -67,6 +67,11 @@ static yt::PeqSet gEqSet;
 static volatile TInt gEqGen = 0;
 void PcmSetEq(const yt::PeqSet& aSet) { gEqSet = aSet; gEqGen++; }
 TBool PcmEqOn() { return gEqSet.n > 0; }
+static volatile TInt gVocalPct = 0;
+static volatile TInt gVocalMono = 0;
+void PcmSetVocalCut(TInt aPct) { gVocalPct = aPct < 0 ? 0 : (aPct > 100 ? 100 : aPct); }
+TInt PcmVocalCut() { return gVocalPct; }
+TBool PcmVocalMono() { return gVocalMono != 0; }
 static volatile TUint gUiTick = 0;
 void PcmUiActive() { gUiTick = User::NTickCount(); }
 
@@ -91,6 +96,7 @@ CPcmAudio::CPcmAudio(MPcmAudioObserver& aObs, RFs& aFs)
       iPrefill(NULL), iPlayPending(EFalse), iReinit(EFalse), iDsStarted(EFalse), iAwaitFirst(EFalse), iBeginTick(0), iSkipping(EFalse), iSkipBefore(0), iSkipTarget(0)
 {
     iPeqGen = -1;
+    iVocalRate = 0;
     CActiveScheduler::Add(this);
 }
 
@@ -470,6 +476,7 @@ void CPcmAudio::SetPositionMs(TInt aMs)
     if (iDurationMs > 0 && aMs > iDurationMs) aMs = iDurationMs;
     iSavedMs = aMs;
     iPeq.Reset();                           // no ringing from the old position
+    iVocal.Reset();
     LogF("pcm: seek to %d ms (state %d)", aMs, iState);
     if (iState == EPcmPlaying && iDs) {
         if (iPrefill) iPrefill->Cancel();
@@ -726,6 +733,12 @@ void CPcmAudio::BufferToBeFilled(CMMFBuffer* aBuffer)
         LogF("pcm eq: %d filters at %d Hz", gEqSet.n, iOutRate);
     }
     if (iPeq.Active()) iPeq.Process((short*)data.Ptr(), gotFrames);
+    if (iChannels == 2 && (gVocalPct > 0 || iVocal.Active())) {
+        if (iVocalRate != iOutRate) { iVocal.Init(iOutRate); iVocalRate = iOutRate; }
+        iVocal.SetAmount(gVocalPct);
+        iVocal.Process((short*)data.Ptr(), gotFrames);
+        gVocalMono = iVocal.Mono() ? 1 : 0;
+    } else if (iChannels != 2) gVocalMono = 1;
     if (iChannels == 2) iOmtp.Process((short*)data.Ptr(), gotFrames, gOmtpFix != 0);
     TInt totalBytes = gotFrames * frameBytes;
     data.SetLength(totalBytes);

@@ -93,6 +93,8 @@ public:
     const RQItemArray& History() const { return iHistory->Items(); }
     CPlayCounts& Plays() { return *iPlays; }
     CListenStats& Stats() { return *iStats; }
+    TBool OnOwnPath() const { return iPcm != NULL; }       // the app's own decoders play this song (EQ, karaoke reach it)
+    void ReopenHere();                                     // open the song again at this point (another path)
 
     // ---- volume (steps 0..10, caller persists)
     void SetVolume(TInt aStep);

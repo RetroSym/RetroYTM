@@ -188,6 +188,9 @@ void CRealModel::ConstructL()
 
 CRealModel::~CRealModel()
     {
+    delete iKaraoke;
+    iKaraoke = NULL;
+    PcmSetVocalCut(0);
     delete iAlarmRamp;
     delete iAlarm;
     delete iMarks;
@@ -1721,6 +1724,59 @@ void CRealModel::AlbumFixDone(const yt::Vec<yt::Item>* aItems)
         }
     }
 
+// ---- karaoke mode: the lyrics full screen, and the singer's voice turned down where the app's own
+// player plays the song (phone FLAC, MP3, Ogg, Opus; not YouTube's AAC, not M4A / ALAC / WMA files)
+void CRealModel::KaraokeOpenL()
+    {
+    if (iKaraoke) return;
+    iKaraoke = CKaraokeView::NewL(*this);
+    KaraokeVoiceNow(ETrue);
+    }
+
+void CRealModel::KaraokeVoiceNow(TBool aOn)
+    {
+    iKaraokeVoice = aOn;
+    PcmSetVocalCut(aOn ? 100 : 0);
+    // a phone MP3 that the phone's own player plays: open it again in the app's player, where the
+    // cut works (at the same point)
+    const TQItem* c = iPlayer->Current();
+    if (aOn && c && c->iPath.Length() > 4 && c->iPath.Right(4).CompareF(_L(".mp3")) == 0 &&
+        !iPlayer->OnOwnPath() && iPlayer->State() == EPlayPlaying)
+        iPlayer->ReopenHere();
+    LogF("karaoke: voice %s", aOn ? "down" : "as recorded");
+    }
+
+TInt CRealModel::KaraokePosMs() { return iPlayer->PositionMs(); }
+TInt CRealModel::KaraokeDurMs() { return iPlayer->DurationMs(); }
+
+void CRealModel::KaraokeTitle(TDes& aTitle)
+    {
+    aTitle.Zero();
+    const TQItem* c = iPlayer->Current();
+    if (!c) return;
+    aTitle.Append(c->iTitle.Left(aTitle.MaxLength() / 2));
+    if (c->iArtist.Length()) { aTitle.Append(KTechSep); aTitle.Append(c->iArtist.Left(aTitle.MaxLength() - aTitle.Length())); }
+    }
+
+TInt CRealModel::KaraokeVoice()
+    {
+    TPlayerState st = iPlayer->State();
+    if (st == EPlayLoading) return iKaraokeVoice ? EKvCut : EKvOff;
+    if (!iPlayer->OnOwnPath()) return EKvNotHere;
+    if (!iKaraokeVoice) return EKvOff;
+    return PcmVocalMono() ? EKvMono : EKvCut;
+    }
+
+void CRealModel::KaraokeToggleVoice() { KaraokeVoiceNow(!iKaraokeVoice); }
+
+void CRealModel::KaraokeClosed()
+    {
+    delete iKaraoke;
+    iKaraoke = NULL;
+    iKaraokeVoice = EFalse;
+    PcmSetVocalCut(0);                  // (a song that moved to the app's player stays there until it ends)
+    }
+
 void CRealModel::AboutClosed()
     {
     delete iAbout;
@@ -3193,7 +3249,7 @@ void CRealModel::PlayerMenuL()
     CleanupStack::PushL(o);
     CUiItem* cur = iCurrent ? iCurrent->CloneL() : NULL;
     CleanupStack::PushL(cur);
-    enum { MSleep = 0, MAuto, MMono, MRadio, MList, MInfo, MQuality, MMarks };
+    enum { MSleep = 0, MAuto, MMono, MRadio, MList, MInfo, MQuality, MMarks, MKaraoke };
     RArray<TInt> what;
     CleanupClosePushL(what);
 #define ROW(id, text) { what.AppendL(id); o->AppendL(text); }
@@ -3208,6 +3264,7 @@ void CRealModel::PlayerMenuL()
         if (!offline) ROW(MRadio, _L("Start radio"));
         if (!offline && !isLocal) ROW(MList, _L("Add to playlist..."));
         DlRowsL(*cur, what, *o);
+        ROW(MKaraoke, _L("Karaoke mode"));
         ROW(MMarks, _L("Bookmarks..."));
         ROW(MInfo, _L("Song info"));
         }
@@ -3236,6 +3293,7 @@ void CRealModel::PlayerMenuL()
     case MInfo: { TRAPD(err, SongInfoL(*cur)); if (err != KErrNone) LogF("song info: %d", err); break; }
     case MQuality: if (VideoOn()) iVideoMode->QualityMenuL(); break;
     case MMarks: BookmarksMenuL(); break;
+    case MKaraoke: KaraokeOpenL(); break;
     default: break;
         }
     CleanupStack::PopAndDestroy(3);    // what, cur, o

@@ -3,6 +3,21 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Karaoke mode
+- [ ] Player "..." menu > Karaoke mode (every interface): full screen, the song at the top, the line being sung
+      large and filling in amber as it goes, the line before dim, the next ones below. Timed lyrics from
+      LRCLIB or an .lrc; untimed ones follow the song roughly (it says so). No lyrics: "No lyrics for this song".
+- [ ] A phone FLAC, Ogg or Opus song: the strip says "Singer's voice: turned down"; the lead voice is much
+      quieter, bass, drums' low end, cymbals and instruments panned to the sides stay. Tap the strip: as recorded,
+      tap again: down. A phone MP3: it restarts at the same point in the app's player (log "player: reopen"),
+      then the same.
+- [ ] A YouTube song (streamed or saved), or a phone M4A / AAC / ALAC / WMA: "only phone FLAC, MP3, Ogg or Opus
+      files"; the lyrics still show. A mono song: "this song is mono, it can't be turned down".
+- [ ] Next song while it shows: the new lyrics, the voice still down. Tap above the strip or any key: it closes
+      and the voice is as recorded again (from the next buffer).
+- [ ] Sound: songs with a lot of centred reverb keep some voice (the echo); a centred snare or piano also drops.
+      Note how well it works on a few of your songs. CPU: no stutter on 24-bit/96k FLAC with the EQ on too.
+
 ## 0.4.60 Headset button: press twice or three times
 - [ ] Settings > "Press the headset button twice or three times" (on by default). One press: play / pause, about
       half a second later than before (it waits to see if another press comes). Two quick presses: next song.

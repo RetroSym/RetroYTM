@@ -761,6 +761,26 @@ void CPlayer::MediaKey(TInt aCmd)
     }
 }
 
+void CPlayer::ReopenHere()
+{
+    const TQItem* c = iQ->Current();
+    if (!c || iState == EPlayIdle || iState == EPlayError) return;
+    TInt pos = iPosMs;
+    if (iPcm && iPcmReady) pos = iPcm->PositionMs();
+    else if (iAudio && iAudioReady) {
+        TTimeIntervalMicroSeconds p(0);
+        if (iAudio->GetPosition(p) == KErrNone) pos = (TInt)(p.Int64() / 1000);
+    }
+    TBool play = iWantPlay;
+    LogF("player: reopen at %d ms", pos);
+    CloseAudio();
+    iPosMs = pos;
+    iWantPlay = play;
+    SetState(EPlayLoading);
+    MaybeOpen();
+    Changed();
+}
+
 void CPlayer::SetMultiPress(TBool aOn)
 {
     if (aOn && !iPressTimer) iPressTimer = CPeriodic::New(CActive::EPriorityHigh);
@@ -866,8 +886,8 @@ TBool CPlayer::IsPcmPath(const TDesC& aPath)
     if (dot >= 0 && aPath.Mid(dot).CompareF(_L(".flac")) == 0) return ETrue;
     if (dot >= 0 && (aPath.Mid(dot).CompareF(_L(".ogg")) == 0 || aPath.Mid(dot).CompareF(_L(".oga")) == 0 ||
                      aPath.Mid(dot).CompareF(_L(".opus")) == 0)) return ETrue;   // Ogg Vorbis / Opus: own decoders
-    if (dot >= 0 && (PcmOmtpOn() || PcmEqOn()) && aPath.Mid(dot).CompareF(_L(".mp3")) == 0)
-        return ETrue;   // own MP3 decode so the OMTP fix and the app's equaliser reach MP3
+    if (dot >= 0 && (PcmOmtpOn() || PcmEqOn() || PcmVocalCut() > 0) && aPath.Mid(dot).CompareF(_L(".mp3")) == 0)
+        return ETrue;   // own MP3 decode so the OMTP fix, the app's equaliser and karaoke reach MP3
     RFile f;
     TBool pcm = EFalse;
     if (f.Open(iFs, aPath, EFileRead | EFileShareAny) == KErrNone) {
