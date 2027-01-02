@@ -1,0 +1,30 @@
+// retroytmw.exe: the helper behind RetroYTM's home screen widget (Belle), built with the S60 3rd FP2
+// SDK and GCCE 3.4.3 plus the Belle publisher files (RetroSym/belle-hswidget-gcce, setup-belle.sh).
+TARGET          retroytmw.exe
+TARGETTYPE      exe
+UID             0x0 0xE7A3D5B7
+SECUREID        0xE7A3D5B7
+VENDORID        0
+CAPABILITY      ReadUserData WriteUserData ReadDeviceData SwEvent
+EPOCSTACKSIZE   0x5000
+EPOCHEAPSIZE    0x10000 0x200000
+
+SOURCEPATH      ..\src
+SOURCE          widget_main.cpp hsbridge.cpp
+
+USERINCLUDE     ..\src
+// Order matters: compat first, Belle C headers before STLport's wrappers.
+SYSTEMINCLUDE   ..\compat
+SYSTEMINCLUDE   \epoc32\include\belle
+SYSTEMINCLUDE   \epoc32\include
+SYSTEMINCLUDE   \epoc32\include\belle\mw
+SYSTEMINCLUDE   \epoc32\include\belle\stdapis
+SYSTEMINCLUDE   \epoc32\include\belle\stdapis\stlport
+
+LIBRARY         euser.lib efsrv.lib ws32.lib apgrfx.lib apparc.lib
+LIBRARY         hswidgetpublisher.lib libstdcpp.lib libc.lib
+
+SOURCEPATH      ..\data
+START RESOURCE  retroytmw_reg.rss
+TARGETPATH      \private\10003a3f\apps
+END

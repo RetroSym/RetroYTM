@@ -21,6 +21,11 @@ cp "$O/retroytmn.exe" "$O/retroytmgl.dll" "$O/retroytmcl.dll" "$S/sys/bin/"
 cp "$O/retroytmn.rsc" "$O/retroytmn_aif.mif" "$O/retroytmn_style.mbm" "$S/resource/apps/"
 cp "$O/retroytmcl.rsc" "$S/resource/"
 cp "$O/retroytmn_reg.rsc" "$S/private/10003a3f/import/apps/"
+# the home screen widget's helper, when it was built (widget/build.sh)
+if [ -f "$O/retroytmw.exe" ]; then
+  cp "$O/retroytmw.exe" "$S/sys/bin/"
+  cp "$O/retroytmw_reg.rsc" "$S/private/10003a3f/import/apps/"
+fi
 mkdir -p dist
 "$PY" "$ENS" simplesis --uid=0xE7A3D505 --version="$VERSION" --caption="RetroYTM" --vendor="RetroYTM" \
   --cert=cert/cert.pem --privkey=cert/key.pem "$S" dist/RetroYTM.sis </dev/null >build/simplesis.log 2>&1 \

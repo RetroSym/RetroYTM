@@ -14,6 +14,7 @@
 #include "player.h"
 #include "peq.h"
 #include "about_view.h"
+#include "hscard.h"
 #include "videomode.h"
 
 class CUiThumbs;
@@ -183,6 +184,8 @@ private:
     void ReloadRoots();
     void LoadHome();
     void ThumbPump();
+    void UpdateCard();                      // the home screen widget's card
+    void CardCover(const TDesC8& aUrl);     // a cover came: the card's?
     void RegionSub(TDes& aOut);
     static TInt ThumbCb(TAny* aSelf);
     static TInt DeferCb(TAny* aSelf);
@@ -281,6 +284,7 @@ private:
     TBuf<64> iLocalQuery;               // the phone-music search (EKeyLocalFind page)
     TBool iButtonTest;
     CAboutView* iAbout;                 // the About screen while it shows
+    CHsCard* iCard;                     // home screen widget (NULL: helper not installed)
     // albums looked up online for files whose album tag only names their folder (albums.txt)
     CDesCArrayFlat* iAlbumIds;          // "loc:xxxxxxxx"
     CDesCArrayFlat* iAlbumNames;        // the album, "" = looked up, none found

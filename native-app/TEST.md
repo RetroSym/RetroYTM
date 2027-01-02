@@ -3,6 +3,21 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Home screen widget (Belle)
+Build: needs the Belle publisher files in the FP2 SDK (as for RetroBattery: setup-belle.sh of
+RetroSym/belle-hswidget-gcce). Without them build.sh prints "widget skipped" and the app is as before.
+- [ ] Install, open RetroYTM once. Log: "widget: helper started". C:\data\retroytm_widget\ has card0/1.png
+      and log.txt ("start", "publish: HsException -1 ..." until the widget is added: normal).
+- [ ] Home screen: add widget, "RetroYTM" is in the list. The card shows "RetroYTM / Tap to open" at first.
+- [ ] Play a song: within about a second the card shows the cover, title, artist and "Playing"; pause: "Paused";
+      next song: the new one. A phone song's cover too. No cover yet: a play sign in a grey square, then the cover.
+- [ ] Exit RetroYTM: the card says "Stopped".
+- [ ] Tap the card with RetroYTM in the background: it comes to the front. With RetroYTM closed: it starts.
+      Look in the widget's log.txt for "hs event N" / "hs item N image1" and "open: ..." and note the numbers
+      (the tap numbering is not confirmed on the phone; if the tap does nothing, those lines say why).
+- [ ] Restart the phone without opening RetroYTM: the card still shows the last song (and a tap opens it).
+- [ ] Battery: no change while music plays (the card is only redrawn when the song or playing/paused changes).
+
 ## 0.4.60 Fewer "Cannot play" errors
 - [ ] Stream songs on mobile data until one fails at first. Log: "retry 1 of 2", and if that fails too
       "player: retry 2 in 6 s" then "retry 2 of 2"; only after both "Cannot play". Note how often retry 2 saves it.

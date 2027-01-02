@@ -74,4 +74,5 @@ echo "retroytmn.exe: $(wc -c <"$B/out/retroytmn.exe") bytes, retroytmgl.dll: $(w
 # the interface chooser's previews, and the Symbian Classic interface (Belle SDK)
 PATH="$SDK/gnupoc-bin:$PATH" EPOCROOT="$EPOCROOT" bmconv "$B/out/retroytmn_style.mbm" /c24gfx/style/modern.bmp /c24gfx/style/classic.bmp >"$B/bmconv.log" 2>&1 || { cat "$B/bmconv.log"; exit 1; }
 sh classic/build.sh
+sh widget/build.sh       # the home screen widget's helper (skipped without the Belle publisher files)
 sh ./pack_sis.sh "$VERSION"

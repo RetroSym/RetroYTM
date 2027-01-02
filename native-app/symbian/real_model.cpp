@@ -166,6 +166,12 @@ void CRealModel::ConstructL()
     iSheetCb = new (ELeave) CAsyncCallBack(TCallBack(SheetCb, this), CActive::EPriorityStandard);
     iNextVidCb = new (ELeave) CAsyncCallBack(TCallBack(NextVideoCb, this), CActive::EPriorityStandard);
     iVidDl = CVideoDl::NewL(iSvc->Hub(), iSvc->Session(), iFs, iSvc->DataDir(), *this);
+    {   // the home screen widget: only when its helper is installed (Belle)
+        CHsCard* card = NULL;
+        TRAPD(ce, card = CHsCard::NewL(iFs));
+        if (ce == KErrNone && card->On()) iCard = card;
+        else { delete card; if (ce != KErrNone) LogF("boot: widget card %d", ce); }
+    }
     iEqHas = -1;
     for (TInt i = 0; i < yt::EqPresetCount(); i++)
         {
@@ -179,6 +185,9 @@ void CRealModel::ConstructL()
 
 CRealModel::~CRealModel()
     {
+    if (iCard) iCard->Closing();
+    delete iCard;
+    iCard = NULL;
     delete iAlbumTimer;
     iAlbumSuspects.Close();
     delete iAlbumIds;
@@ -1184,6 +1193,7 @@ void CRealModel::PlayerStateChanged(TPlayerState aState)
     {
     if (aState == EPlayPaused) SaveResume();
     if (iVideoMode && (aState == EPlayPlaying || aState == EPlayLoading)) iVideoMode->SongPlays();
+    UpdateCard();
     ScrobbleTick();
     TInt chg = EChgPlayer;
     TInt has = iPlayer->SoundFx().Has();
@@ -1426,6 +1436,7 @@ void CRealModel::PlayerTrackChanged(TInt /*aIndex*/, const TQItem& /*aItem*/)
     if (iLyricsReq) { iSvc->Cancel(iLyricsReq); iLyricsReq = 0; }
     SyncPlayer(EFalse);
     ScrobbleTick();
+    UpdateCard();
     Notify(EChgPlayer | EChgLyrics | EChgQueue);
     }
 
@@ -4768,7 +4779,7 @@ void CRealModel::ThumbPump()
                     TUiPerf perf("cover extract");
                     slow = ETrue;
                     if (CLocalScan::ExtractCover(iFs, *s->iPath, path))
-                        { if (iUiThumbs) iUiThumbs->FileReady(*u, path); }
+                        { if (iUiThumbs) iUiThumbs->FileReady(*u, path); CardCover(*u); }
                     else
                         {
                         RFile nf;
@@ -4787,6 +4798,40 @@ void CRealModel::ThumbPump()
             return;
             }
         }
+    }
+
+// ---- the home screen widget's card: the current song, its cover and whether it plays
+void CRealModel::UpdateCard()
+    {
+    if (!iCard) return;
+    const TQItem* c = iPlayer->Current();
+    if (!c)
+        {
+        iCard->Update(KNullDesC, KNullDesC, EHsIdle, NULL, 0);
+        return;
+        }
+    TPlayerState ps = iPlayer->State();
+    THsCardState st = ps == EPlayPlaying ? EHsPlaying : ps == EPlayPaused ? EHsPaused :
+                      ps == EPlayLoading ? EHsLoading : EHsIdle;
+    CFbsBitmap* cover = NULL;
+    TUint32 tint = 0;
+    if (c->iThumb.Length() && iSvc->HasThumbs())
+        {
+        TFileName path;
+        if (iSvc->Thumbs().FilePath(c->iThumb, path))
+            cover = iSvc->Thumbs().Bitmap(c->iThumb, TSize(CHsCard::CoverSize(), CHsCard::CoverSize()));
+        else if (c->iThumb.Left(4) == _L8("loc:")) FetchThumb(c->iThumb);   // the pump cuts it out
+        else iSvc->Thumbs().Fetch(c->iThumb);
+        if (iUiThumbs) iUiThumbs->Color(c->iThumb, tint);
+        }
+    iCard->Update(c->iTitle, c->iArtist, st, cover, tint);
+    }
+
+void CRealModel::CardCover(const TDesC8& aUrl)
+    {
+    if (!iCard) return;
+    const TQItem* c = iPlayer ? iPlayer->Current() : NULL;
+    if (c && c->iThumb == aUrl) UpdateCard();
     }
 
 // ---- the graphics-chip screens
@@ -4822,6 +4867,7 @@ TInt CRealModel::CoverSrc(const TDesC8& aId, TDes& aFile, TDes& aSong)
 void CRealModel::ThumbReady(const TDesC8& aUrl)
     {
     if (iVideoMode) iVideoMode->ThumbReady(aUrl);   // a seek preview sheet
+    CardCover(aUrl);
     TFileName path;
     if (iHost) iHost->HostCoverReady(aUrl);
     if (!iUiThumbs) return;
