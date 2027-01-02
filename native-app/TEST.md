@@ -16,7 +16,7 @@ Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: 
       them: "Saved in RetroYTM (the file is not changed)"; lists, Artists and Albums show the new names.
 - [ ] Rescan music, restart the app: the edited names stay (<index>.edit.txt). The file's own tags are unchanged
       (check on a PC). Cancel at any of the three questions: nothing changes.
-- [ ] An empty field keeps the tag's value after the next scan.
+- [ ] An empty field leaves that name as it shows now.
 
 ## 0.4.60 Listening stats
 - [ ] Library > Listening stats (new look: Library > playlists row): Last 7 days, the 7 days before, Today,

@@ -85,8 +85,8 @@ public:
     TInt RemoveId(const TDesC& aId);
     const CLocalSong* FindPath(const TDesC& aPath) const;   // case ignored
     // "Edit song info": title, artist and album shown for a song, kept in <index file>.edit.txt and
-    // put on the song again after every scan; the file itself is not changed. Empty = as tagged
-    // (after the next scan).
+    // put on the song again after every scan; the file itself is not changed. An empty field
+    // leaves that name as it is.
     TInt SetInfo(const TDesC& aId, const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum);
     TBool Edited(const TDesC& aId) const;
     // playlists (.m3u / .m3u8) found in the music folders, by full path; kept beside the index
