@@ -3,6 +3,13 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 About with the support page and QR code
+- [ ] Settings > About (Modern and the new look) and Options > About (Symbian Classic): a full-screen page with
+      "RetroYTM 0.4.60", Made by Manoj Anasuri, "Free app. Support:" https://github.com/RetroSym/RetroYTM#support
+      and its QR code on white. Scan it with the Android phone: it opens the Support part of the README.
+- [ ] Landscape: text on the left, the code on the right, nothing cut off. Turning the phone while it shows: redrawn.
+- [ ] A tap anywhere or any key closes it; the page under it is as before.
+
 ## 0.4.60 Lyrics for the songs on the phone, also in offline mode
 - [ ] Offline switch ON, Wi-Fi or data available, play a FLAC / MP3 on the phone, open Lyrics: they load
       (log "net: ..." to lrclib.net only; Home and search still say Offline mode is on).

@@ -1012,10 +1012,7 @@ void CClassicAppUi::MenuL(CEikMenuPane& aPane)
 
 void CClassicAppUi::AboutL()
     {
-    TBuf<120> t;
-    t.Copy(_L8("RetroYTM " RYTMN_VERSION "\nMade by Manoj Anasuri\ngithub.com/RetroSym/RetroYTM"));
-    CAknQueryDialog* d = CAknQueryDialog::NewL();
-    d->ExecuteLD(R_CL_CONFIRM, t);
+    iModel->UiAction(EActSetting, ESkAbout, NULL);   // the same About screen as Modern: support page and QR code
     }
 
 // ------------------------------------------------------------------ search, sort, select

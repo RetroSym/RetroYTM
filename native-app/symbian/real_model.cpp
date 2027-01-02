@@ -179,6 +179,8 @@ void CRealModel::ConstructL()
 
 CRealModel::~CRealModel()
     {
+    delete iAbout;
+    iAbout = NULL;
     iHiresIds.Close();
     delete iVideoMode;          // before the player and the service it uses
     iVideoMode = NULL;
@@ -1455,6 +1457,12 @@ void CRealModel::PlayerNeedMore(const TQItem& aLast)
 void CRealModel::PlayerButton(const TDesC& aWhat)
     {
     if (iButtonTest) Toast(aWhat);
+    }
+
+void CRealModel::AboutClosed()
+    {
+    delete iAbout;
+    iAbout = NULL;
     }
 
 void CRealModel::PlayerSleepFired()
@@ -4364,19 +4372,9 @@ void CRealModel::SettingL(TInt aArg)
         break;
         }
     case ESkAbout:
-        {
-        // a sheet, not a toast: it stays until a tap or a key
-        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(3);
-        CleanupStack::PushL(o);
-        o->AppendL(_L("Made by Manoj Anasuri"));
-        o->AppendL(_L("github.com/RetroSym/RetroYTM"));
-        o->AppendL(_L("Unofficial, sign-in optional"));
-        TBuf<32> t;
-        t.Copy(_L8("RetroYTM " RYTMN_VERSION));
-        Choose(t, *o);
-        CleanupStack::PopAndDestroy(o);
+        // name, maker, the support page and its QR code (as in the other RetroSym apps)
+        if (!iAbout) iAbout = CAboutView::NewL(*this);
         break;
-        }
     case KSetMinimize: if (iHost) iHost->HostMinimize(); return;
     case KSetExit: if (iHost) iHost->HostExit(); return;
     default: break;

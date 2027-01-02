@@ -20,7 +20,7 @@ SOURCE          ui_view.cpp ui_page.cpp ui_page_gpu.cpp ui_player.cpp ui_engine.
 SOURCE          ui_sort.cpp ui_thumbs.cpp ui_model.cpp ui_text.cpp ui_fakemodel.cpp ui_log.cpp
 SOURCE          service.cpp adapters.cpp settings.cpp localscan.cpp scrobble.cpp thumbs.cpp auth.cpp
 SOURCE          net.cpp player.cpp pcm_audio.cpp queue.cpp cache.cpp volkeys.cpp soundfx.cpp
-SOURCE          ui_eq.cpp gpu_host.cpp
+SOURCE          ui_eq.cpp gpu_host.cpp about_view.cpp
 SOURCE          videomode.cpp ui_video.cpp vfetch.cpp viddl.cpp
 
 SOURCEPATH      ..\core

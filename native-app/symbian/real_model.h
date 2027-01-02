@@ -13,6 +13,7 @@
 #include "service.h"
 #include "player.h"
 #include "peq.h"
+#include "about_view.h"
 #include "videomode.h"
 
 class CUiThumbs;
@@ -24,7 +25,7 @@ struct TLocGroup { TPtrC iName; TInt iCount; TInt iFirst; };
 _LIT(KFakeUiFlag, "E:\\Data\\RetroYTMN\\fakeui.txt");
 
 class CRealModel : public CBase, public MUiModel, public MServiceObserver, public MPlayerObserver,
-                   public MLocalScanObserver, public MThumbObserver, public MUiThumbSource,
+                   public MLocalScanObserver, public MThumbObserver, public MUiThumbSource, public MAboutObserver,
                    public IExportTagger, public MVideoModeHost, public MVideoDlObserver
     {
 public:
@@ -149,6 +150,7 @@ private:
     void PlayerNeedMore(const TQItem& aLast);
     void PlayerSleepFired();
     void PlayerButton(const TDesC& aWhat);
+    void AboutClosed();
     // MLocalScanObserver
     void LocalScanDone(TInt aErr);
     // MThumbObserver
@@ -270,6 +272,7 @@ private:
     TBool iStarted;
     TBuf<64> iLocalQuery;               // the phone-music search (EKeyLocalFind page)
     TBool iButtonTest;
+    CAboutView* iAbout;                 // the About screen while it shows
     yt::PeqSet iEqProfileSet;            // the IEM / headphone profile's filters (n 0 = none)                  // Settings > Headset button test: a message for every button (not saved)
     TBool iOfflineSwitched;             // showed the phone's music once this session
 
