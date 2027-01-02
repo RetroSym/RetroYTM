@@ -20,6 +20,9 @@ static TInt SortCmp(TInt aSort, const CUiItem* a, const CUiItem* b)
             if (ea != eb) return ea ? 1 : -1;
             return a->iAlbum->CompareF(*b->iAlbum);
             }
+        case ESortQuality:                  // best first; equal quality: A to Z
+            if (a->iQuality != b->iQuality) return a->iQuality > b->iQuality ? -1 : 1;
+            return a->iTitle->CompareF(*b->iTitle);
         default: return a->iDurSecs - b->iDurSecs;
         }
     }

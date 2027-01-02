@@ -55,6 +55,7 @@ CUiItem* CUiItem::CloneL() const
     c->iDurSecs = iDurSecs;
     c->iColor = iColor;
     c->iHires = iHires;
+    c->iQuality = iQuality;
     c->iPlid = CopyOrNullL(iPlid);
     c->iParams = CopyOrNullL(iParams);
     c->iRawTitle = CopyOrNullL(iRawTitle);

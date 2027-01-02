@@ -24,6 +24,17 @@ public:
     TInt iCodec;                 // yt::Codec (core/aprobe.h); 0 = from the file name
     // hi-res: 24-bit or above 48 kHz, as before (ALAC and WAV specs are labels only: the app's
     // hi-res player path is for FLAC)
+    // higher = better, for the Quality sort: lossless (FLAC, ALAC, WAV) first by bit depth, then
+    // sample rate; then lossy by bitrate, then sample rate; 0 = not known
+    TInt QualityScore() const
+    {
+        TBool lossless = iCodec == 1 /*Flac*/ || iCodec == 4 /*Alac*/ || iCodec == 7 /*Wav*/ ||
+                         (iCodec == 0 && iBits > 0 && iKbps <= 0);
+        if (lossless && (iBits > 0 || iRate > 0))
+            return 1000000000 + Min(iBits, 64) * 10000000 + Min(iRate, 999999) / 10 * 10 + Min(iChannels, 9);
+        if (iKbps > 0) return Min(iKbps, 99999) * 1000 + Min(iRate, 999999) / 1000;
+        return iRate > 0 ? Min(iRate, 999999) / 1000 : 0;
+    }
     TBool HiRes() const { return iCodec != 4 /*CodecAlac*/ && iCodec != 7 /*CodecWav*/ && (iBits > 16 || iRate > 48000); }
     CLocalSong() : iPath(NULL), iTitle(NULL), iArtist(NULL), iAlbum(NULL), iSize(0), iMtime(0),
                    iRate(0), iBits(0), iChannels(0), iKbps(0), iCodec(0) {}

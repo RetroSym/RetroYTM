@@ -1074,6 +1074,7 @@ void CClassicAppUi::SortL()
     o->AppendL(_L("Artist"));
     o->AppendL(_L("Album"));
     o->AppendL(_L("Time"));
+    o->AppendL(_L("Quality"));
     TInt now = iModel->Setting(key), k = ChoiceL(_L("Sort by"), *o, Max(0, Min(now, ESortCount - 1)));
     CleanupStack::PopAndDestroy(o);
     if (k < 0 || k == now) return;

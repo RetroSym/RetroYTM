@@ -9,7 +9,7 @@
 static const TDesC& OrderText(TInt aSort, TBool aLiked)
     {
     _LIT(KNew, "newest first"); _LIT(KOld, "oldest first"); _LIT(KAz, "A to Z"); _LIT(KArtist, "by artist");
-    _LIT(KAlbum, "by album"); _LIT(KTime, "by length");
+    _LIT(KAlbum, "by album"); _LIT(KTime, "by length"); _LIT(KQuality, "best quality first");
     switch (aSort)
         {
         case ESortRecent: return aLiked ? KNew() : KNullDesC();
@@ -17,6 +17,7 @@ static const TDesC& OrderText(TInt aSort, TBool aLiked)
         case ESortTitle: return KAz;
         case ESortArtist: return KArtist;
         case ESortAlbum: return KAlbum;
+        case ESortQuality: return KQuality;
         default: return KTime;
         }
     }

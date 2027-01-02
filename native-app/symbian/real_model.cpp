@@ -389,6 +389,7 @@ CUiItem* CRealModel::LocalItemL(const CLocalSong& aS)
                                 iScrId.c_str(), 0);
     CleanupStack::PushL(it);
     it->iHires = aS.HiRes();
+    it->iQuality = aS.QualityScore();
     if (UiRomanizeOn())
         {
         it->iRawTitle = tc::Ptr8(iScrT).AllocL();

@@ -3,6 +3,13 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Sort by quality
+- [ ] Library > Hi-Res (and On this phone > All songs): the sort has a new "Quality" choice (chips in Modern,
+      the Order menu in the new look, Sort by in Symbian Classic). Best first: 24-bit 192 kHz, 24-bit 96 kHz,
+      24-bit 88.2 kHz, 24-bit 48 kHz, 24-bit 44.1 kHz, 16-bit FLAC / ALAC / WAV, then MP3 / AAC / Ogg / Opus by
+      bitrate (320 kbps before 256 before 128). Songs of the same quality go A to Z.
+- [ ] The choice is kept after a restart; the other sorts still work.
+
 ## 0.4.60 The app's own equaliser (FLAC / hi-res, Ogg, Opus, MP3) and IEM profiles
 - [ ] Equaliser on, a preset with bass (e.g. Bass booster), a 24-bit FLAC: the bass is clearly louder than with the
       equaliser off (before 0.4.60 FLAC ignored the equaliser). Log "pcm eq: N filters at 48000 Hz".

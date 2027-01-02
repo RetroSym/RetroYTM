@@ -35,6 +35,7 @@ public:
     HBufC8* iRawTitle;
     HBufC8* iRawArtist;
     TBool iHires;         // a hi-res file on the phone
+    TInt iQuality;        // sort key for Quality (CLocalSong::QualityScore), 0 = unknown / streamed
     TBool IsTrack() const { return iKind == EKindSong || iKind == EKindVideo; }
     };
 

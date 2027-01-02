@@ -641,7 +641,7 @@ TBool CUiPage::LikedPage() const
 const TDesC& CUiPage::SortName(TInt i) const
     {
     _LIT(KRecent, "Recently liked"); _LIT(KDefault, "Default"); _LIT(KOldest, "Oldest");
-    _LIT(KTitle, "Title"); _LIT(KArtist, "Artist"); _LIT(KAlbum, "Album"); _LIT(KTime, "Time");
+    _LIT(KTitle, "Title"); _LIT(KArtist, "Artist"); _LIT(KAlbum, "Album"); _LIT(KTime, "Time"); _LIT(KQuality, "Quality");
     switch (i)
         {
         case ESortRecent: return LikedPage() ? KRecent() : KDefault();
@@ -649,6 +649,7 @@ const TDesC& CUiPage::SortName(TInt i) const
         case ESortTitle: return KTitle;
         case ESortArtist: return KArtist;
         case ESortAlbum: return KAlbum;
+        case ESortQuality: return KQuality;
         default: return KTime;
         }
     }

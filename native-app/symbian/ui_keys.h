@@ -39,7 +39,7 @@ enum TSetKey
     ESkDlDir, ESkRetryDl, ESkClear, ESkAp, ESkFake, ESkAbout, ESkStartOn, ESkRotation, ESkOmtp, ESkOffline, ESkScale, ESkVolBar, ESkRegion, ESkStatusBar, ESkVideoStart, ESkInterface, ESkHoldSkip, ESkButtonTest, ESkLevel, ESkEqProfile
     };
 // how a list of songs is sorted (ESetSortLiked, ESetSortOther, ESetSortSongs)
-enum TUiSort { ESortRecent = 0, ESortOldest, ESortTitle, ESortArtist, ESortAlbum, ESortTime, ESortCount };
+enum TUiSort { ESortRecent = 0, ESortOldest, ESortTitle, ESortArtist, ESortAlbum, ESortTime, ESortQuality, ESortCount };
 const TInt KBulkAll = 100;         // EActBulk arg: download the whole list
 
 enum TUiActType

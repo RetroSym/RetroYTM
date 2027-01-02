@@ -179,9 +179,9 @@ void CSettings::LoadL()
         else if (KeyIs(k, "start_on")) iStartOn = n == 1 ? 1 : 0;
         else if (KeyIs(k, "last_offline")) iLastOffline = n != 0;
         else if (KeyIs(k, "resume_ms")) iResumeMs = Max(0, n);
-        else if (KeyIs(k, "sort_liked")) iSortLiked = Max(0, Min(5, n));
-        else if (KeyIs(k, "sort_other")) iSortOther = Max(0, Min(5, n));
-        else if (KeyIs(k, "sort_songs")) iSortSongs = Max(2, Min(5, n));
+        else if (KeyIs(k, "sort_liked")) iSortLiked = Max(0, Min(6, n));
+        else if (KeyIs(k, "sort_other")) iSortOther = Max(0, Min(6, n));
+        else if (KeyIs(k, "sort_songs")) iSortSongs = Max(2, Min(6, n));
         else if (KeyIs(k, "rotation")) iRotation = Max(-1, Min(2, n));
         else if (KeyIs(k, "ui_scale")) iUiScale = Max(0, Min(2, n));
         else if (KeyIs(k, "status_bar")) iStatusBar = n != 0;
