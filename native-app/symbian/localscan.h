@@ -72,6 +72,9 @@ public:
     const CLocalSong& At(TInt aI) const { return *iSongs[aI]; }
     void ToItem(TInt aI, TQItem& aOut) const;               // iPath set = file on the phone
     const CLocalSong* FindId(const TDesC& aId) const;
+    // a song whose file was deleted: out of the list (the object lives on until the app ends, so a
+    // pointer someone still holds stays good); KErrInUse while a scan runs
+    TInt RemoveId(const TDesC& aId);
     static const TInt KMaxFiles = 3000;
 
     // folder picker helpers
@@ -104,6 +107,7 @@ private:
     CIdle* iIdle;
     RPointerArray<CLocalSong> iSongs;
     RPointerArray<CLocalSong> iOld;
+    RPointerArray<CLocalSong> iGone;    // removed by RemoveId
     RPointerArray<HBufC> iTodo;
     RPointerArray<HBufC> iSeen;
 };

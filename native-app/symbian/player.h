@@ -90,6 +90,7 @@ public:
     void SetRepeat(TInt aR);
     void SetAutoplay(TBool aOn) { iAutoplay = aOn; }
     const RQItemArray& History() const { return iHistory->Items(); }
+    CPlayCounts& Plays() { return *iPlays; }
 
     // ---- volume (steps 0..10, caller persists)
     void SetVolume(TInt aStep);
@@ -195,6 +196,8 @@ private:
     CQueue* iQ;
     CCache* iCache;
     CHistory* iHistory;
+    CPlayCounts* iPlays;           // Most played
+    TBool iCounted;                // this song's play is counted
     CVolKeys* iVol;
     MVolKeyObserver* iKeyTarget;   // video screen while shown
     CSoundFx* iFx;

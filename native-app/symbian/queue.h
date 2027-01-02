@@ -113,4 +113,28 @@ private:
     TFileName iPath;
     RQItemArray iItems;
 };
+
+// How often each song was played (Most played), most first. Kept in <name>.txt (the songs, as
+// TItemFile) and <name>_n.txt (one count per line, same order). A play counts once the song has
+// played 30 s or half of it.
+class CPlayCounts : public CBase
+{
+public:
+    static CPlayCounts* NewL(RFs& aFs, const TDesC& aPath, TInt aMax = 300);   // aPath without ".txt"
+    ~CPlayCounts();
+    void AddL(const TQItem& aItem);          // one more play; saves
+    const RQItemArray& Items() const { return iItems; }
+    TInt Count(TInt aIndex) const { return aIndex >= 0 && aIndex < iCounts.Count() ? iCounts[aIndex] : 0; }
+    TInt CountOf(const TDesC& aId) const;
+    void Remove(const TDesC& aId);           // a song deleted from the phone
+    void ClearL();
+private:
+    CPlayCounts(RFs& aFs, TInt aMax) : iFs(aFs), iMax(aMax) {}
+    void SaveL();
+    RFs& iFs;
+    TInt iMax;
+    TFileName iPath;
+    RQItemArray iItems;
+    RArray<TInt> iCounts;
+};
 #endif

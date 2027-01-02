@@ -512,6 +512,7 @@ void CUiPage::BuildL()
         AddL(EBTitle, iView.U(46)).iText = TextL(_L("Your library"));
         LibRowL(EActLib, ELibLiked, _L("Liked songs"), _L("On this phone"), EIcHeartOn);
         LibRowL(EActLib, ELibHistory, _L("History"), _L("Recently played"), EIcQueue);
+        LibRowL(EActLib, ELibMostPlayed, _L("Most played"), _L("Your top songs"), EIcNote);
         LibRowL(EActLib, ELibLocal, _L("On this phone"), _L("Music files"), EIcNote);
         LibRowL(EActLib, ELibDownloads, _L("Downloads"), _L("Saved songs"), EIcDl);
         LibRowL(EActLib, ELibCached, _L("Recently played"), _L("Cached"), EIcNote);

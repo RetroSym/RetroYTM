@@ -12,7 +12,7 @@ enum TUiPageType
 enum TUiLibKey
     {
     ELibLiked = 1, ELibHistory, ELibLocal, ELibDownloads, ELibCached, ELibMyPlaylists, ELibNewPlaylist,
-    ELibSettings, ELibBench, ELibHires, ELibExplore, ELibVideos
+    ELibSettings, ELibBench, ELibHires, ELibExplore, ELibVideos, ELibMostPlayed
     };
 const TInt KSetBench = 100;
 const TInt KSetExit = 101;
@@ -29,6 +29,7 @@ const TInt KListKeyLocalSel = 11;
 const TInt KListKeyHires = 12;
 const TInt KListKeyHiresHub = 13;
 const TInt KListKeyLocalFind = 14;   // search results on the phone (real_model EKeyLocalFind)
+const TInt KListKeyMostPlayed = 15;  // play counts, most first (real_model EKeyMostPlayed)
 const TInt KListKeyVideos = 20;      // the downloaded videos
 const TInt KListKeyPivot = 100;      // + TUiPivot: a list under one of the library's big headers
 const TInt KListKeyQueue = 99;       // Symbian Classic: the Queue tab of Now playing

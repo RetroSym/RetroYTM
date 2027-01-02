@@ -302,3 +302,96 @@ void CHistory::ClearL()
     iItems.Reset();
     TItemFile::SaveL(iFs, iPath, iItems);
 }
+
+// ---------------------------------------------------------------- play counts
+CPlayCounts* CPlayCounts::NewL(RFs& aFs, const TDesC& aPath, TInt aMax)
+{
+    CPlayCounts* c = new (ELeave) CPlayCounts(aFs, aMax);
+    CleanupStack::PushL(c);
+    c->iPath.Copy(aPath);
+    TFileName p(aPath);
+    p.Append(_L(".txt"));
+    TRAPD(e, TItemFile::LoadL(aFs, p, c->iItems));
+    if (e != KErrNone) c->iItems.Reset();
+    // the counts: one number per line; a missing one counts 1
+    p.Copy(aPath);
+    p.Append(_L("_n.txt"));
+    RFile f;
+    if (f.Open(aFs, p, EFileRead | EFileShareReadersOnly) == KErrNone) {
+        TInt size = 0;
+        f.Size(size);
+        HBufC8* buf = size > 0 && size < 64 * 1024 ? HBufC8::New(size) : NULL;
+        if (buf) {
+            TPtr8 b = buf->Des();
+            if (f.Read(b) == KErrNone) {
+                TLex8 lex(b);
+                while (!lex.Eos() && c->iCounts.Count() < c->iItems.Count()) {
+                    TInt n = 0;
+                    lex.SkipSpace();
+                    if (lex.Val(n) != KErrNone) break;
+                    c->iCounts.Append(n > 0 ? n : 1);
+                }
+            }
+            delete buf;
+        }
+        f.Close();
+    }
+    while (c->iCounts.Count() < c->iItems.Count()) c->iCounts.Append(1);
+    CleanupStack::Pop(c);
+    return c;
+}
+
+CPlayCounts::~CPlayCounts() { iItems.Close(); iCounts.Close(); }
+
+TInt CPlayCounts::CountOf(const TDesC& aId) const
+{
+    for (TInt i = 0; i < iItems.Count(); i++) if (iItems[i].iId == aId) return iCounts[i];
+    return 0;
+}
+
+void CPlayCounts::AddL(const TQItem& aItem)
+{
+    if (aItem.iId.Length() == 0) return;
+    TInt n = 1;
+    for (TInt i = 0; i < iItems.Count(); i++)
+        if (iItems[i].iId == aItem.iId) { n = iCounts[i] + 1; iItems.Remove(i); iCounts.Remove(i); break; }
+    // before the first with a lower count (a tie: the one played now first)
+    TInt at = 0;
+    while (at < iCounts.Count() && iCounts[at] > n) at++;
+    User::LeaveIfError(iItems.Insert(aItem, at));
+    if (iCounts.Insert(n, at) != KErrNone) { iItems.Remove(at); User::Leave(KErrNoMemory); }
+    while (iItems.Count() > iMax) { iItems.Remove(iItems.Count() - 1); iCounts.Remove(iCounts.Count() - 1); }
+    SaveL();
+}
+
+void CPlayCounts::Remove(const TDesC& aId)
+{
+    for (TInt i = 0; i < iItems.Count(); i++)
+        if (iItems[i].iId == aId) { iItems.Remove(i); iCounts.Remove(i); TRAP_IGNORE(SaveL()); return; }
+}
+
+void CPlayCounts::ClearL()
+{
+    iItems.Reset();
+    iCounts.Reset();
+    SaveL();
+}
+
+void CPlayCounts::SaveL()
+{
+    TFileName p(iPath);
+    p.Append(_L(".txt"));
+    TItemFile::SaveL(iFs, p, iItems);
+    p.Copy(iPath);
+    p.Append(_L("_n.txt"));
+    RFile f;
+    User::LeaveIfError(f.Replace(iFs, p, EFileWrite));
+    CleanupClosePushL(f);
+    TBuf8<16> line;
+    for (TInt i = 0; i < iCounts.Count(); i++) {
+        line.Num(iCounts[i]);
+        line.Append('\n');
+        User::LeaveIfError(f.Write(line));
+    }
+    CleanupStack::PopAndDestroy(&f);
+}

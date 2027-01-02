@@ -184,6 +184,7 @@ private:
     void ReloadRoots();
     void LoadHome();
     void ThumbPump();
+    void DeleteLocalL(const CUiItem& aIt);  // "Delete from phone..."
     void UpdateCard();                      // the home screen widget's card
     void CardCover(const TDesC8& aUrl);     // a cover came: the card's?
     void RegionSub(TDes& aOut);

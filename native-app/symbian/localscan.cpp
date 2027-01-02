@@ -52,6 +52,7 @@ CLocalScan::~CLocalScan()
     iOld.ResetAndDestroy();
     iTodo.ResetAndDestroy();
     iSeen.ResetAndDestroy();
+    iGone.ResetAndDestroy();
 }
 
 void CLocalScan::ToItem(TInt aI, TQItem& aOut) const
@@ -71,6 +72,21 @@ const CLocalSong* CLocalScan::FindId(const TDesC& aId) const
 {
     for (TInt i = 0; i < iSongs.Count(); i++) if (iSongs[i]->iId == aId) return iSongs[i];
     return NULL;
+}
+
+TInt CLocalScan::RemoveId(const TDesC& aId)
+{
+    if (Scanning() || iRefresh) return KErrInUse;
+    for (TInt i = 0; i < iSongs.Count(); i++)
+        if (iSongs[i]->iId == aId) {
+            TInt err = iGone.Append(iSongs[i]);
+            if (err != KErrNone) return err;
+            iSongs.Remove(i);
+            iGen++;
+            SaveIndex();
+            return KErrNone;
+        }
+    return KErrNotFound;
 }
 
 // ------------------------------------------------------------------ index file

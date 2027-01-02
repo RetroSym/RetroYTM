@@ -30,7 +30,7 @@ enum TListKey
     {
     EKeyLiked = KListKeyLiked, EKeyHistory, EKeyLocal, EKeyDownloads, EKeyCached,
     EKeyYtPlaylists, EKeyYtAlbums, EKeyYtArtists, EKeyYtSongs,
-    EKeyLocalHub, EKeyLocalSel, EKeyHires, EKeyHiresHub, EKeyLocalFind
+    EKeyLocalHub, EKeyLocalSel, EKeyHires, EKeyHiresHub, EKeyLocalFind, EKeyMostPlayed
     };
 // extra library rows (beside TUiLibKey)
 enum { ELibYtLiked = 20, ELibYtAlbums, ELibYtArtists, ELibYtSongs, ELibSignIn = KLibSignIn };
@@ -2620,7 +2620,7 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     TBool isLocal = yt::IsLocalId(tc::Str8(*aIt.iId));
     TBool offline = iSvc->Settings().iOfflineMode;
     // what needs YouTube Music is only there when it can work
-    enum { MPlay = 0, MNext, MLast, MRadio, MLike, MList, MInfo, MSel };
+    enum { MPlay = 0, MNext, MLast, MRadio, MLike, MList, MInfo, MSel, MDel };
     RArray<TInt> what;
     CleanupClosePushL(what);
 #define ROW(id, text) { what.AppendL(id); o->AppendL(text); }
@@ -2633,6 +2633,7 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     DlRowsL(aIt, what, *o);
     ROW(MInfo, _L("Song info"));
     if (iHost && iHost->HostSelect(&aIt, EFalse)) ROW(MSel, _L("Select..."));
+    if (isLocal && aIt.iId->Left(4) == _L8("loc:")) ROW(MDel, _L("Delete from phone..."));
 #undef ROW
     TInt i = Choose(*aIt.iTitle, *o);
     if (i >= 0) i = what[i];
@@ -2640,6 +2641,7 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     if (i == MSel) { iHost->HostSelect(&aIt, ETrue); return; }
     if (i < 0) { SyncPlayer(EFalse); return; }
     if (i == MInfo) { TRAPD(err, SongInfoL(aIt)); if (err != KErrNone) LogF("song info: %d", err); SyncPlayer(EFalse); return; }
+    if (i == MDel) { TRAPD(err, DeleteLocalL(aIt)); if (err != KErrNone) LogF("delete: %d", err); SyncPlayer(EFalse); return; }
     if (DlRowL(i, aIt)) { SyncPlayer(EFalse); return; }
     TQItem q;
     ToQ(aIt, q);
@@ -2662,6 +2664,47 @@ void CRealModel::ItemMenuL(const CUiItem& aIt)
     default: break;
         }
     SyncPlayer(EFalse);
+    }
+
+// "Delete from phone...": the song's file, after a yes; not the song that plays now
+void CRealModel::DeleteLocalL(const CUiItem& aIt)
+    {
+    TBuf<24> id;
+    id.Copy(aIt.iId->Left(24));
+    const CLocalSong* s = iSvc->HasLocal() ? iSvc->Local().FindId(id) : NULL;
+    if (!s || !s->iPath) { Toast(_L("The file is not on the phone")); return; }
+    const TQItem* cur = iPlayer->Current();
+    if (cur && cur->iId == id && iPlayer->State() != EPlayIdle)
+        { Toast(_L("It is playing: play another song first")); return; }
+    if (iSvc->Local().Scanning()) { Toast(_L("Scanning: try again in a moment")); return; }
+    TFileName path(*s->iPath);
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(2);
+    CleanupStack::PushL(o);
+    o->AppendL(_L("Delete the file"));
+    o->AppendL(_L("Keep it"));
+    TBuf<160> q;
+    q.Copy(_L("Delete \""));
+    q.Append(aIt.iTitle->Left(100));
+    q.Append(_L("\" from the phone? This cannot be undone."));
+    TInt c = Choose(q, *o);
+    CleanupStack::PopAndDestroy(o);
+    if (c != 0) return;
+    TInt err = iFs.Delete(path);
+    if (err == KErrAccessDenied)
+        {
+        iFs.SetAtt(path, 0, KEntryAttReadOnly);        // a read-only file (copied from a CD, say)
+        err = iFs.Delete(path);
+        }
+    TBuf8<KMaxFileName> p8;
+    p8.Copy(path);
+    LogF("delete %d: %S", err, &p8);
+    if (err != KErrNone) { Toast(_L("Could not delete the file")); return; }
+    iSvc->Local().RemoveId(id);
+    iPlayer->Plays().Remove(id);
+    Toast(_L("Deleted from the phone"));
+    TInt key = iHost ? iHost->HostPageKey() : 0;
+    if (iHost && iHost->HostPageType() == EPageList && key > 0) TRAP_IGNORE(OpenListL(key, ETrue));
+    Notify(EChgLibrary);
     }
 
 static void InfoLine(TDes& aOut, const TDesC& aLabel, const TDesC& aValue)
@@ -3462,6 +3505,8 @@ void CRealModel::PlaylistRowsL(RPointerArray<CUiItem>& aItems)
     PL("lx:kept", "Kept on the phone", _L("Played songs, ready offline"), "ico:0", 0x4F7F3A);
     PLN(PlayableCount(iPlayer->History()));
     PL("lx:history", "History", sub, "ico:8", 0x5B5B66);
+    PLN(PlayableCount(iPlayer->Plays().Items()));
+    PL("lx:most", "Most played", sub, "ico:8", 0x7A3B5E);
 #undef PL
 #undef PLN
     }
@@ -3471,10 +3516,11 @@ void CRealModel::PlayGroupL(const CUiItem& aItem, TInt aHow)
     {
     RPointerArray<CUiItem> items;
     CleanupStack::PushL(TCleanupItem(ResetItems, &items));
-    if (*aItem.iId == _L8("lx:liked") || *aItem.iId == _L8("lx:dl") || *aItem.iId == _L8("lx:kept") || *aItem.iId == _L8("lx:history"))
+    if (*aItem.iId == _L8("lx:liked") || *aItem.iId == _L8("lx:dl") || *aItem.iId == _L8("lx:kept") || *aItem.iId == _L8("lx:history") || *aItem.iId == _L8("lx:most"))
         {
         TBool kept = *aItem.iId == _L8("lx:kept");
         const RQItemArray& q = *aItem.iId == _L8("lx:liked") ? iSvc->Library().Likes() :
+                               *aItem.iId == _L8("lx:most") ? iPlayer->Plays().Items() :
                                (*aItem.iId == _L8("lx:dl") ? iPlayer->Downloads() : iPlayer->History());
         for (TInt i = 0; i < q.Count(); i++)
             {
@@ -3706,6 +3752,7 @@ void CRealModel::LocalOpenL(const CUiItem& aItem)
     if (*aItem.iId == _L8("lx:kept")) { OpenListL(EKeyCached, EFalse); return; }
     if (*aItem.iId == _L8("lx:liked")) { OpenListL(EKeyLiked, EFalse); return; }
     if (*aItem.iId == _L8("lx:history")) { OpenListL(EKeyHistory, EFalse); return; }
+    if (*aItem.iId == _L8("lx:most")) { OpenListL(EKeyMostPlayed, EFalse); return; }
     if (*aItem.iId == _L8("lx:signin")) { SignIn(EFalse); return; }
     if (*aItem.iId == _L8("lx:ytliked")) { LibraryL(ELibYtLiked); return; }
     if (*aItem.iId == _L8("lx:ytalbums")) { LibraryL(ELibYtAlbums); return; }
@@ -3819,6 +3866,27 @@ void CRealModel::OpenListL(TInt aKey, TBool aReplace)
         title.Set(aKey == EKeyHistory ? _L("History") : _L("Kept on the phone"));
         empty.Set(aKey == EKeyHistory ? _L("Songs you play show up here.") :
                   _L("Songs you play are kept here for offline listening."));
+        break;
+        }
+    case EKeyMostPlayed:
+        {
+        CPlayCounts& pc = iPlayer->Plays();
+        const RQItemArray& h = pc.Items();
+        for (TInt i = 0; i < h.Count(); i++)
+            {
+            if (!iPlayer->CanPlay(h[i])) continue;
+            CUiItem* it = ItemL(h[i]); CleanupStack::PushL(it);
+            TBuf<180> s;
+            s.Copy(it->iArtist->Left(120));
+            if (s.Length()) s.Append(KTechSep);
+            s.AppendFormat(pc.Count(i) == 1 ? _L("%d play") : _L("%d plays"), pc.Count(i));
+            HBufC* hs = s.AllocL();
+            delete it->iSub;
+            it->iSub = hs;
+            items.AppendL(it); CleanupStack::Pop(it);
+            }
+        title.Set(_L("Most played"));
+        empty.Set(_L("Songs you play often show up here."));
         break;
         }
     case EKeyLocal:
@@ -3955,6 +4023,7 @@ void CRealModel::LibraryL(TInt aArg)
         {
     case ELibLiked: OpenListL(EKeyLiked, EFalse); break;
     case ELibHistory: OpenListL(EKeyHistory, EFalse); break;
+    case ELibMostPlayed: OpenListL(EKeyMostPlayed, EFalse); break;
     case ELibCached: OpenListL(EKeyCached, EFalse); break;
     case ELibDownloads: OpenListL(EKeyDownloads, EFalse); break;
     case ELibVideos: OpenListL(KListKeyVideos, EFalse); break;
@@ -4007,6 +4076,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
         sub.Format(_L("%d songs"), iSvc->Library().Likes().Count());
         ROW(ELibLiked, _L("Liked songs"), sub, EIcHeartOn);
         ROW(ELibHistory, _L("History"), _L("Recently played"), EIcQueue);
+        ROW(ELibMostPlayed, _L("Most played"), _L("Your top songs"), EIcNote);
         LocalSub(sub);
         ROW(ELibLocal, _L("On this phone"), sub, EIcNote);
         if (iSvc->HasLocal() && iSvc->Local().Scanning()) sub.Copy(_L("Scanning..."));

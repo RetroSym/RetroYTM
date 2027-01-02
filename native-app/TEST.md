@@ -3,6 +3,21 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Most played
+- [ ] Play a song past 30 s (or past half of a short one): Library > Most played lists it, "Artist • 1 play".
+      Play it again to the same point: "2 plays", and it moves above songs played once. Skipping before 30 s
+      does not count. Seeking past 30 s counts once.
+- [ ] The new look: Library > playlists shows "Most played" with a song count; open, Play, Shuffle work.
+- [ ] Restart the app: the counts are still there (<data dir>plays.txt and plays_n.txt).
+
+## 0.4.60 Delete songs from the phone
+- [ ] A phone song's "..." menu (any interface): "Delete from phone..." (not on YouTube songs). It asks
+      "Delete "<title>" from the phone? This cannot be undone." with Delete the file / Keep it.
+- [ ] Keep it: nothing happens. Delete the file: the toast "Deleted from the phone", the file is gone from the
+      card (check in the file manager), the list it was in shows without it, Most played too.
+- [ ] The song that plays now: "It is playing: play another song first", nothing deleted.
+- [ ] During a music scan: "Scanning: try again in a moment". A read-only file: deleted too.
+
 ## 0.4.60 Sleep timer fade-out
 - [ ] Sleep timer 15 min: the music plays at full volume until the last 30 s, then gets quieter smoothly
       and pauses at 15 min by the clock (it used to run about twice as long: the tick count per minute
