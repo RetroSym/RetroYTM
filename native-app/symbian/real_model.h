@@ -151,6 +151,14 @@ private:
     void PlayerSleepFired();
     void PlayerButton(const TDesC& aWhat);
     void AboutClosed();
+    void AlbumFixLoadL();
+    void AlbumFixSave();
+    void AlbumFixApply();               // set CLocalSong::iAlbumFix from what was looked up
+    TBool AlbumSuspect(TInt aIndex);    // the album tag only names the folder of a mixed set
+    void AlbumSuspectsL();              // fill iAlbumSuspects once per scan
+    void AlbumFixKick();                // start the next lookup when online
+    void AlbumFixDone(const yt::Vec<yt::Item>* aItems);
+    static TInt AlbumTimerCb(TAny* aSelf);
     // MLocalScanObserver
     void LocalScanDone(TInt aErr);
     // MThumbObserver
@@ -273,6 +281,16 @@ private:
     TBuf<64> iLocalQuery;               // the phone-music search (EKeyLocalFind page)
     TBool iButtonTest;
     CAboutView* iAbout;                 // the About screen while it shows
+    // albums looked up online for files whose album tag only names their folder (albums.txt)
+    CDesCArrayFlat* iAlbumIds;          // "loc:xxxxxxxx"
+    CDesCArrayFlat* iAlbumNames;        // the album, "" = looked up, none found
+    TBool iAlbumLoaded;
+    TInt iAlbumReq;                     // the lookup running (0 = none)
+    TBuf<16> iAlbumSong;                // its song's id
+    TUint iAlbumAt;                     // when it was sent (NTickCount)
+    CPeriodic* iAlbumTimer;
+    RArray<TInt> iAlbumSuspects;        // scan indexes of folder-dump songs, for iAlbumSuspGen
+    TInt iAlbumSuspGen;
     yt::PeqSet iEqProfileSet;            // the IEM / headphone profile's filters (n 0 = none)                  // Settings > Headset button test: a message for every button (not saved)
     TBool iOfflineSwitched;             // showed the phone's music once this session
 

@@ -14,8 +14,10 @@ class RFlacInput;
 class CLocalSong : public CBase
 {
 public:
-    ~CLocalSong() { delete iPath; delete iTitle; delete iArtist; delete iAlbum; }
+    ~CLocalSong() { delete iPath; delete iTitle; delete iArtist; delete iAlbum; delete iAlbumFix; }
     HBufC* iPath; HBufC* iTitle; HBufC* iArtist; HBufC* iAlbum;
+    HBufC* iAlbumFix;            // the real album looked up online when the tag only names the folder (NULL = none)
+    const TDesC& AlbumName() const { return iAlbumFix ? *iAlbumFix : (iAlbum ? (const TDesC&)*iAlbum : KNullDesC()); }
     TBuf<16> iId;                // "loc:%08x"
     TBuf<20> iLang;              // guessed language name (core/lang.h), "Other" when unknown
     TInt iSize, iMtime;          // change detection
@@ -37,7 +39,7 @@ public:
     }
     TBool HiRes() const { return iCodec != 4 /*CodecAlac*/ && iCodec != 7 /*CodecWav*/ && (iBits > 16 || iRate > 48000); }
     CLocalSong() : iPath(NULL), iTitle(NULL), iArtist(NULL), iAlbum(NULL), iSize(0), iMtime(0),
-                   iRate(0), iBits(0), iChannels(0), iKbps(0), iCodec(0) {}
+                   iRate(0), iBits(0), iChannels(0), iKbps(0), iCodec(0) { iAlbumFix = NULL; }
 };
 
 class MLocalScanObserver

@@ -238,6 +238,14 @@ TInt CService::Search(const TDesC& aQuery, const char* aFilter)
     return Submit(j);
 }
 
+TInt CService::LookupSong(const TDesC& aQuery)
+{
+    NEWJOB(EReqSearch);
+    j->iA = tc::ToUtf8(aQuery);
+    j->iB = "songs";
+    return Submit(j, EFalse);
+}
+
 TInt CService::SearchMore(const yt::Str& aCont)
 {
     NEWJOB(EReqSearchMore);

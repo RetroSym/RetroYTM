@@ -25,6 +25,7 @@ struct Item {
     Str thumb;     // thumbnail URL, "" when none
     Str plid;      // playlistId to play it in (album/playlist), may be ""
     Str params;    // mood / chip browse params
+    Str album;     // songs in lists: the album (its linked name, or the middle of "Artist . Album . 3:45")
     unsigned long color;   // mood button colour (0xRRGGBB)
     int durSecs;           // DurSeconds(dur)
     Item() : kind(KOther), color(0), durSecs(0) {}

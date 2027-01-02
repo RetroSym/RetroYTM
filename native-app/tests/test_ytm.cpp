@@ -34,6 +34,7 @@ int main() {
         CHECK(it.kind == KSong);
         CHECK_EQ(it.id, "vid1"); CHECK_EQ(it.title, "Song A"); CHECK_EQ(it.artist, "Daft"); CHECK_EQ(it.dur, "3:45");
         CHECK_EQ(it.sub, "Daft" SEP "Album");
+        CHECK_EQ(it.album, "Album");
         CHECK_EQ(it.thumb, "https://lh3.googleusercontent.com/abc=w120-h120-l90-rj");
         CHECK(it.durSecs == 225);
     }

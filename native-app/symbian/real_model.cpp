@@ -179,6 +179,10 @@ void CRealModel::ConstructL()
 
 CRealModel::~CRealModel()
     {
+    delete iAlbumTimer;
+    iAlbumSuspects.Close();
+    delete iAlbumIds;
+    delete iAlbumNames;
     delete iAbout;
     iAbout = NULL;
     iHiresIds.Close();
@@ -388,7 +392,7 @@ CUiItem* CRealModel::LocalItemL(const CLocalSong& aS)
     tc::ToUtf8(aS.iId, iScrId);
     if (aS.iTitle) tc::ToUtf8(*aS.iTitle, iScrT); else iScrT.clear();
     if (aS.iArtist) tc::ToUtf8(*aS.iArtist, iScrA); else iScrA.clear();
-    if (aS.iAlbum) tc::ToUtf8(*aS.iAlbum, iScrAl); else iScrAl.clear();
+    tc::ToUtf8(aS.AlbumName(), iScrAl);       // the looked-up album of a folder dump, else the tag
     CUiItem* it = CUiItem::NewL(EKindSong, iScrId.c_str(), iScrT.c_str(), iScrA.c_str(), iScrAl.c_str(), NULL,
                                 iScrId.c_str(), 0);
     CleanupStack::PushL(it);
@@ -801,6 +805,7 @@ void CRealModel::ExploreReady(TInt aReq, const yt::Vec<yt::Shelf>& aShelves)
 
 void CRealModel::SearchReady(TInt aReq, const yt::Vec<yt::Item>& aItems, const yt::Str& aCont, TBool aMore)
     {
+    if (iAlbumReq && aReq == iAlbumReq) { AlbumFixDone(&aItems); return; }
     if (aMore ? aReq != iMoreReq : aReq != iReq[EFeedSearch]) return;
     if (aMore) iMoreReq = 0;
     iSearchCont = aCont;
@@ -1037,6 +1042,7 @@ void CRealModel::ActionDone(TInt /*aReq*/, TReqKind aKind, TBool aOk, const yt::
 
 void CRealModel::ServiceError(TInt aReq, TReqKind aKind, const TDesC& aMsg)
     {
+    if (iAlbumReq && aReq == iAlbumReq) { AlbumFixDone(NULL); return; }   // quietly: tried again later
     TBool offline = iSvc->Hub().Net().Offline();
     if (!offline) LogF("service error kind %d", aKind);
     for (TInt f = 0; f < EFeedCount; f++)
@@ -1457,6 +1463,241 @@ void CRealModel::PlayerNeedMore(const TQItem& aLast)
 void CRealModel::PlayerButton(const TDesC& aWhat)
     {
     if (iButtonTest) Toast(aWhat);
+    }
+
+// ------------------------------------------------------------------ albums of folder dumps
+// Files copied from a download tool often carry the folder's name as their album ("Hi-Res songs"),
+// so the Albums pages showed one album of everything. Such songs get their real album (the movie or
+// the artist's album) from a YouTube Music song search, once, kept in albums.txt, so it also holds
+// offline. A set counts as a folder dump when its album tag is empty or the folder's own name, and it
+// has 12 songs or more by 4 artists or more (a real album's folder has one artist, or few songs).
+_LIT(KAlbumFile, "albums.txt");
+
+void CRealModel::AlbumFixLoadL()
+    {
+    if (iAlbumLoaded) return;
+    iAlbumLoaded = ETrue;
+    if (!iAlbumIds) iAlbumIds = new (ELeave) CDesCArrayFlat(32);
+    if (!iAlbumNames) iAlbumNames = new (ELeave) CDesCArrayFlat(32);
+    TFileName path(iSvc->Settings().Dir());
+    path.Append(KAlbumFile);
+    RFile f;
+    if (f.Open(iFs, path, EFileRead | EFileShareAny) != KErrNone) return;
+    TInt size = 0;
+    f.Size(size);
+    if (size > 0 && size < 512 * 1024)
+        {
+        HBufC8* b = HBufC8::NewLC(size);
+        TPtr8 p = b->Des();
+        if (f.Read(p) == KErrNone)
+            {
+            TPtrC8 rest(p);
+            while (rest.Length())
+                {
+                TInt nl = rest.Locate('\n');
+                TPtrC8 line = nl >= 0 ? rest.Left(nl) : rest;
+                rest.Set(nl >= 0 ? rest.Mid(nl + 1) : TPtrC8());
+                TInt tab = line.Locate('\t');
+                if (tab <= 0 || tab > 20) continue;
+                TBuf<20> id;
+                id.Copy(line.Left(tab));
+                TBuf<120> name;
+                tc::ToUtf16(line.Mid(tab + 1).Left(300), name);
+                iAlbumIds->AppendL(id);
+                iAlbumNames->AppendL(name);
+                }
+            }
+        CleanupStack::PopAndDestroy(b);
+        }
+    f.Close();
+    LogF("albums: %d looked up before", iAlbumIds->Count());
+    }
+
+void CRealModel::AlbumFixSave()
+    {
+    if (!iAlbumIds) return;
+    TFileName path(iSvc->Settings().Dir());
+    path.Append(KAlbumFile);
+    RFile f;
+    if (f.Replace(iFs, path, EFileWrite) != KErrNone) return;
+    for (TInt i = 0; i < iAlbumIds->Count(); i++)
+        {
+        TBuf8<20> id;
+        id.Copy((*iAlbumIds)[i]);
+        yt::Str n = tc::ToUtf8((*iAlbumNames)[i]);
+        f.Write(id);
+        f.Write(_L8("\t"));
+        f.Write(TPtrC8((const TUint8*)n.data(), (TInt)n.size()));
+        f.Write(_L8("\n"));
+        }
+    f.Close();
+    }
+
+TBool CRealModel::AlbumSuspect(TInt aIndex)
+    {
+    CLocalScan& ls = iSvc->Local();
+    const CLocalSong& s = ls.At(aIndex);
+    if (!s.iPath) return EFalse;
+    TInt sl = s.iPath->LocateReverse('\\');
+    if (sl <= 0) return EFalse;
+    TPtrC dir = s.iPath->Left(sl);
+    TInt sl2 = dir.LocateReverse('\\');
+    TPtrC folder = sl2 >= 0 ? dir.Mid(sl2 + 1) : dir;
+    TPtrC album = s.iAlbum ? TPtrC(*s.iAlbum) : TPtrC();
+    if (album.Length() && album.CompareF(folder) != 0) return EFalse;    // a real album name
+    // the set: the same folder and album tag
+    TInt songs = 0;
+    CDesCArrayFlat* artists = new CDesCArrayFlat(8);
+    if (!artists) return EFalse;
+    for (TInt i = 0; i < ls.Count() && songs < 400; i++)
+        {
+        const CLocalSong& o = ls.At(i);
+        if (!o.iPath || o.iPath->Length() < sl + 1 || o.iPath->Left(sl + 1).CompareF(s.iPath->Left(sl + 1)) != 0) continue;
+        TPtrC oa = o.iAlbum ? TPtrC(*o.iAlbum) : TPtrC();
+        if (oa.CompareF(album) != 0) continue;
+        songs++;
+        if (o.iArtist && artists->Count() < 4)
+            {
+            TInt at;
+            if (artists->FindIsq(*o.iArtist, at, ECmpFolded) != 0) TRAP_IGNORE(artists->InsertIsqL(*o.iArtist, ECmpFolded));
+            }
+        }
+    TBool dump = songs >= 12 && artists->Count() >= 4;
+    delete artists;
+    return dump;
+    }
+
+void CRealModel::AlbumSuspectsL()
+    {
+    CLocalScan& ls = iSvc->Local();
+    if (iAlbumSuspGen == ls.Gen()) return;
+    iAlbumSuspects.Reset();
+    for (TInt i = 0; i < ls.Count(); i++)
+        {
+        const CLocalSong& s = ls.At(i);
+        if (!s.iPath) continue;
+        TInt sl = s.iPath->LocateReverse('\\');
+        if (sl <= 0) continue;
+        TPtrC dir = s.iPath->Left(sl);
+        TInt sl2 = dir.LocateReverse('\\');
+        TPtrC folder = sl2 >= 0 ? dir.Mid(sl2 + 1) : dir;
+        if (s.iAlbum && s.iAlbum->Length() && s.iAlbum->CompareF(folder) != 0) continue;
+        if (AlbumSuspect(i)) iAlbumSuspects.AppendL(i);
+        }
+    iAlbumSuspGen = ls.Gen();
+    LogF("albums: %d songs with a folder name as their album", iAlbumSuspects.Count());
+    }
+
+void CRealModel::AlbumFixApply()
+    {
+    if (!iSvc->HasLocal() || !iAlbumIds) return;
+    CLocalScan& ls = iSvc->Local();
+    if (ls.Scanning()) return;
+    TRAPD(serr, AlbumSuspectsL());
+    if (serr != KErrNone) return;
+    TInt set = 0;
+    for (TInt q = 0; q < iAlbumSuspects.Count(); q++)
+        {
+        TInt i = iAlbumSuspects[q];
+        CLocalSong& s = const_cast<CLocalSong&>(ls.At(i));
+        TInt at = -1;
+        for (TInt k = 0; k < iAlbumIds->Count(); k++) if ((*iAlbumIds)[k] == s.iId) { at = k; break; }
+        if (at < 0 || (*iAlbumNames)[at].Length() == 0) continue;
+        if (s.iAlbumFix && *s.iAlbumFix == (*iAlbumNames)[at]) continue;
+        HBufC* n = (*iAlbumNames)[at].Alloc();
+        if (!n) break;
+        delete s.iAlbumFix;
+        s.iAlbumFix = n;
+        set++;
+        }
+    if (set)
+        {
+        for (TInt k = 0; k < 10; k++) iLocGGen[k] = 0;   // the album groups again
+        LogF("albums: %d songs moved to their real album", set);
+        Notify(EChgLibrary);
+        }
+    }
+
+TInt CRealModel::AlbumTimerCb(TAny* aSelf)
+    {
+    CRealModel* m = (CRealModel*)aSelf;
+    if (m->iAlbumReq && (TUint)(User::NTickCount() - m->iAlbumAt) > 20000)
+        {
+        m->iAlbumReq = 0;                  // a search of the user's replaced it: go on with the next
+        m->iAlbumSong.Zero();
+        }
+    m->iAlbumTimer->Cancel();
+    m->AlbumFixKick();
+    return 0;
+    }
+
+void CRealModel::AlbumFixKick()
+    {
+    if (iAlbumReq || !iSvc->HasLocal()) return;
+    CLocalScan& ls = iSvc->Local();
+    if (ls.Scanning()) return;
+    TRAPD(err, AlbumFixLoadL());
+    if (err != KErrNone || !iAlbumIds) return;
+    AlbumFixApply();
+    if (iSvc->Settings().iOfflineMode || iSvc->Hub().Net().Offline()) return;   // later, when online
+    for (TInt q = 0; q < iAlbumSuspects.Count(); q++)
+        {
+        TInt i = iAlbumSuspects[q];
+        const CLocalSong& s = ls.At(i);
+        TBool known = EFalse;
+        for (TInt k = 0; k < iAlbumIds->Count() && !known; k++) if ((*iAlbumIds)[k] == s.iId) known = ETrue;
+        if (known) continue;
+        TBuf<200> q;
+        if (s.iTitle) q.Append(s.iTitle->Left(120));
+        if (s.iArtist && s.iArtist->CompareF(_L("Unknown artist")) != 0) { q.Append(' '); q.Append(s.iArtist->Left(70)); }
+        if (!q.Length()) continue;
+        iAlbumSong.Copy(s.iId);
+        iAlbumReq = iSvc->LookupSong(q);
+        if (iAlbumReq <= 0) { iAlbumReq = 0; return; }
+        iAlbumAt = User::NTickCount();
+        if (!iAlbumTimer) iAlbumTimer = CPeriodic::New(CActive::EPriorityLow);
+        if (iAlbumTimer && !iAlbumTimer->IsActive()) iAlbumTimer->Start(21000000, 21000000, TCallBack(AlbumTimerCb, this));
+        return;
+        }
+    }
+
+// the answer to a lookup: the first song result with an album, preferring one whose title matches
+void CRealModel::AlbumFixDone(const yt::Vec<yt::Item>* aItems)
+    {
+    TBuf<16> id(iAlbumSong);
+    iAlbumReq = 0;
+    iAlbumSong.Zero();
+    if (!iSvc->HasLocal() || !id.Length()) return;
+    TInt idx = -1;
+    for (TInt i = 0; i < iSvc->Local().Count(); i++) if (iSvc->Local().At(i).iId == id) { idx = i; break; }
+    if (idx < 0) return;
+    const CLocalSong& s = iSvc->Local().At(idx);
+    TBuf<120> album;
+    if (aItems)
+        {
+        TInt pick = -1;
+        for (size_t i = 0; i < aItems->size(); i++)
+            {
+            const yt::Item& it = (*aItems)[i];
+            if (it.album.empty()) continue;
+            if (pick < 0) pick = (TInt)i;
+            TBuf<120> rt;
+            tc::ToUtf16(it.title, rt);
+            TBool same = s.iTitle && rt.FindF(s.iTitle->Left(Min(20, s.iTitle->Length()))) >= 0;
+            if (same) { pick = (TInt)i; break; }
+            }
+        if (pick >= 0) tc::ToUtf16((*aItems)[pick].album, album);
+        }
+    else return;                         // failed (network): asked again later
+    TRAPD(err, iAlbumIds->AppendL(s.iId); iAlbumNames->AppendL(album));
+    if (err != KErrNone) return;
+    AlbumFixSave();
+    AlbumFixApply();
+    if (iAlbumTimer)                      // the next one in a moment, gently
+        {
+        iAlbumTimer->Cancel();
+        iAlbumTimer->Start(1500000, 21000000, TCallBack(AlbumTimerCb, this));
+        }
     }
 
 void CRealModel::AboutClosed()
@@ -2980,12 +3221,12 @@ static TBool LocKeyP(const CLocalSong& s, TInt aKind, TPtrC& aKey)
     if (aKind == 4)
         {
         // (the flow makes one entry per artist of them too; no artist: one entry for all)
-        if (s.iAlbum && s.iAlbum->Length()) return EFalse;
+        if (s.AlbumName().Length()) return EFalse;
         if (s.iArtist) aKey.Set(*s.iArtist);
         return ETrue;
         }
     if (aKind == 0 && s.iArtist) aKey.Set(*s.iArtist);
-    else if (aKind == 1 && s.iAlbum) aKey.Set(*s.iAlbum);
+    else if (aKind == 1) aKey.Set(s.AlbumName());
     else if (aKind == 3) aKey.Set(s.iLang);
     else if (aKind == 2 && s.iPath)
         {
@@ -3323,6 +3564,7 @@ void CRealModel::LocalSelL(RPointerArray<CUiItem>& aItems, TDes& aTitle)
         {
         TInt kind = *iLocalSel == _L8("hx:artists") ? 0 : (*iLocalSel == _L8("hx:albums") ? 1 : 3);
         aTitle.Copy(kind == 0 ? _L("Hi-Res artists") : (kind == 1 ? _L("Hi-Res albums") : _L("Hi-Res languages")));
+        if (kind == 1) AlbumFixKick();
         const RArray<TLocGroup>& g = LocGroupsL(kind, ETrue);
         for (TInt i = 0; i < g.Count(); i++)
             {
@@ -4453,6 +4695,7 @@ void CRealModel::LocalScanDone(TInt aErr)
         Toast(t);
         iScanLoud = EFalse;
         }
+    AlbumFixKick();                     // folder-dump albums: their real albums
     if (iHost && iHost->HostPageKey() == EKeyLocal) TRAP_IGNORE(OpenListL(EKeyLocal, ETrue));
     if (iHost && (iHost->HostPageKey() == EKeyLocalHub || iSvc->Settings().iOfflineMode))
         TRAP_IGNORE(OpenListL(EKeyLocalHub, ETrue));      // (offline: the start page, under any page)

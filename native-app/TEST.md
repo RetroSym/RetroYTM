@@ -3,6 +3,16 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Real albums for folder dumps (Hi-Res albums)
+- [ ] The Hi-Res songs whose album tag is the folder's name (or empty), 12 or more songs by 4 or more artists:
+      with a connection, log "albums: N songs with a folder name as their album", then one song search every
+      1.5 s ("albums: N songs moved to their real album"). Hi-Res > Albums then lists the real albums / movies.
+- [ ] E:\Data\RetroYTMN\albums.txt holds "loc:id<TAB>album" lines; after a restart offline the albums stay split.
+- [ ] A normal album folder (one artist, or an album tag that differs from the folder) is left as it is.
+- [ ] A song the search cannot place keeps the folder album (an empty entry in albums.txt, not asked again).
+- [ ] Searching yourself while it runs: your results show, the lookups go on afterwards.
+- [ ] Offline mode on: no lookups (only what albums.txt already has).
+
 ## 0.4.60 About with the support page and QR code
 - [ ] Settings > About (Modern and the new look) and Options > About (Symbian Classic): a full-screen page with
       "RetroYTM 0.4.60", Made by Manoj Anasuri, "Free app. Support:" https://github.com/RetroSym/RetroYTM#support

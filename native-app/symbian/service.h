@@ -90,6 +90,9 @@ public:
     TInt Related(const TDesC8& aVideoId);                          // PageReady(EReqRelated)
     TInt Next(const TDesC8& aVideoId, const TDesC8& aPlaylistId = KNullDesC8);  // QueueReady: radio of a song, or a playlist's queue
     TInt Lyrics(const TDesC& aTitle, const TDesC& aArtist, const TDesC& aAlbum, TInt aSecs);   // exact then search
+    // a song search for the app's own use (the real album of a file): not in the search history and
+    // it does not replace a search the user runs; the answer comes to SearchReady
+    TInt LookupSong(const TDesC& aQuery);
     TInt Library(TLibraryKind aKind);                              // needs sign-in; liked songs: Browse("VLLM")
     TInt Rate(const TDesC8& aVideoId, TRating aRating);            // account like/dislike/none (no-op -> ServiceError when signed out)
     TInt AddToPlaylist(const TDesC8& aPlaylistId, const TDesC8& aVideoId);

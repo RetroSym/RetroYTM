@@ -636,7 +636,7 @@ static bool ParseRli(const Json& r, Item& it) {
     if (ep.id.empty() && !pe.id.empty()) { ep.kind = KSong; ep.id = pe.id; }
     if (!pe.plid.empty() && ep.plid.empty()) ep.plid = pe.plid;
     Vec<Str> parts;
-    Str artist;
+    Str artist, album;
     if (texts.size() > 1) {
         const Json& runs = texts[1]->get("runs");
         Str cur;
@@ -645,10 +645,17 @@ static bool ParseRli(const Json& r, Item& it) {
             const Str& t = run.get("text").str();
             if (t == kSep) { parts.push_back(cur); cur = ""; continue; }
             cur += t;
-            if (artist.empty()) {
+            if (artist.empty() || album.empty()) {
                 Ep k3 = EndpointOf(run.get("navigationEndpoint"));
-                if (k3.kind == KArtist) artist = t;
+                if (k3.kind == KArtist && artist.empty()) artist = t;
+                else if (k3.kind == KAlbum && album.empty()) album = t;
             }
+        }
+        // the album of a song in a third column (some lists)
+        for (size_t c = 2; album.empty() && c < texts.size(); c++) {
+            const Json& r3 = texts[c]->get("runs");
+            for (size_t i = 0; i < r3.size(); i++)
+                if (EndpointOf(r3.at(i).get("navigationEndpoint")).kind == KAlbum) { album = r3.at(i).get("text").str(); break; }
         }
         if (!cur.empty()) parts.push_back(cur);
     }
@@ -666,6 +673,9 @@ static bool ParseRli(const Json& r, Item& it) {
     for (size_t i = 0; i < parts.size(); i++) if (!parts[i].empty()) keep.push_back(parts[i]);
     it.sub = Join(keep, kSep);
     it.artist = artist;
+    // song search results read "Artist . Album" (the time taken off above)
+    if (album.empty() && ep.kind == KSong && keep.size() == 2 && !artist.empty() && keep[0] == artist) album = keep[1];
+    it.album = album;
     it.kind = ep.kind;
     it.id = ep.id;
     it.plid = ep.plid;
