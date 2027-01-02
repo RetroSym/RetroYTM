@@ -3,6 +3,13 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Bookmarks
+- [ ] Play a long mix (or any song, or a video). Player "..." menu > Bookmarks...: "Add a bookmark at 12:34"
+      (the time now). Toast "Bookmark at 12:34". Again at the same place: "Already a bookmark at ...".
+- [ ] Later, Bookmarks...: "Go to 12:34" lists each one in time order; tapping it jumps there (streamed,
+      saved, phone song, and with the video showing). Over an hour: "1:02:03".
+- [ ] "Remove a bookmark..." > "Remove 12:34": gone. Restart the app: bookmarks stay (<data dir>bookmarks.txt).
+
 ## 0.4.60 Most played
 - [ ] Play a song past 30 s (or past half of a short one): Library > Most played lists it, "Artist • 1 play".
       Play it again to the same point: "2 plays", and it moves above songs played once. Skipping before 30 s

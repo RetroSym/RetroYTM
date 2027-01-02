@@ -185,6 +185,7 @@ void CRealModel::ConstructL()
 
 CRealModel::~CRealModel()
     {
+    delete iMarks;
     if (iCard) iCard->Closing();
     delete iCard;
     iCard = NULL;
@@ -3071,7 +3072,7 @@ void CRealModel::PlayerMenuL()
     CleanupStack::PushL(o);
     CUiItem* cur = iCurrent ? iCurrent->CloneL() : NULL;
     CleanupStack::PushL(cur);
-    enum { MSleep = 0, MAuto, MMono, MRadio, MList, MInfo, MQuality };
+    enum { MSleep = 0, MAuto, MMono, MRadio, MList, MInfo, MQuality, MMarks };
     RArray<TInt> what;
     CleanupClosePushL(what);
 #define ROW(id, text) { what.AppendL(id); o->AppendL(text); }
@@ -3086,6 +3087,7 @@ void CRealModel::PlayerMenuL()
         if (!offline) ROW(MRadio, _L("Start radio"));
         if (!offline && !isLocal) ROW(MList, _L("Add to playlist..."));
         DlRowsL(*cur, what, *o);
+        ROW(MMarks, _L("Bookmarks..."));
         ROW(MInfo, _L("Song info"));
         }
     if (VideoOn())
@@ -3112,9 +3114,76 @@ void CRealModel::PlayerMenuL()
     case MList: AddToPlaylistL(*cur); break;
     case MInfo: { TRAPD(err, SongInfoL(*cur)); if (err != KErrNone) LogF("song info: %d", err); break; }
     case MQuality: if (VideoOn()) iVideoMode->QualityMenuL(); break;
+    case MMarks: BookmarksMenuL(); break;
     default: break;
         }
     CleanupStack::PopAndDestroy(3);    // what, cur, o
+    }
+
+// "12:34", or "1:02:03" in a long mix
+static void MarkTime(TInt aSecs, TDes& aOut)
+    {
+    if (aSecs < 0) aSecs = 0;
+    if (aSecs >= 3600) aOut.Format(_L("%d:%02d:%02d"), aSecs / 3600, (aSecs / 60) % 60, aSecs % 60);
+    else aOut.Format(_L("%d:%02d"), aSecs / 60, aSecs % 60);
+    }
+
+// Bookmarks of the song that plays (long mixes, live sets, videos): add one here, jump to one,
+// or remove one. Kept in <data dir>bookmarks.txt.
+void CRealModel::BookmarksMenuL()
+    {
+    const TQItem* c = iPlayer->Current();
+    if (!c) return;
+    if (!iMarks)
+        {
+        TFileName p(iSvc->DataDir());
+        p.Append(_L("bookmarks.txt"));
+        iMarks = CBookmarks::NewL(iFs, p);
+        }
+    TBuf<24> id(c->iId);
+    TBuf<128> title(c->iTitle);
+    RArray<TInt> ms;
+    CleanupClosePushL(ms);
+    iMarks->ForL(id, ms);
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(8);
+    CleanupStack::PushL(o);
+    TInt now = iPlayer->PositionMs();
+    TBuf<48> t, tm;
+    MarkTime(now / 1000, tm);
+    t.Format(_L("Add a bookmark at %S"), &tm);
+    o->AppendL(t);
+    for (TInt i = 0; i < ms.Count(); i++)
+        {
+        MarkTime(ms[i] / 1000, tm);
+        t.Format(_L("Go to %S"), &tm);
+        o->AppendL(t);
+        }
+    if (ms.Count()) o->AppendL(_L("Remove a bookmark..."));
+    TInt k = Choose(title, *o);
+    CleanupStack::PopAndDestroy(o);
+    if (k == 0)
+        {
+        TInt err = iMarks->AddL(id, now);
+        MarkTime(now / 1000, tm);
+        t.Format(err == KErrAlreadyExists ? _L("Already a bookmark at %S") : _L("Bookmark at %S"), &tm);
+        Toast(t);
+        }
+    else if (k >= 1 && k <= ms.Count()) iPlayer->Seek(ms[k - 1]);
+    else if (k == ms.Count() + 1 && ms.Count())
+        {
+        CDesCArrayFlat* r = new (ELeave) CDesCArrayFlat(8);
+        CleanupStack::PushL(r);
+        for (TInt i = 0; i < ms.Count(); i++)
+            {
+            MarkTime(ms[i] / 1000, tm);
+            t.Format(_L("Remove %S"), &tm);
+            r->AppendL(t);
+            }
+        TInt d = Choose(title, *r);
+        CleanupStack::PopAndDestroy(r);
+        if (d >= 0 && d < ms.Count()) { iMarks->RemoveL(id, ms[d]); Toast(_L("Bookmark removed")); }
+        }
+    CleanupStack::PopAndDestroy(&ms);
     }
 
 // what the account keeps; the library itself is this phone's

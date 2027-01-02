@@ -114,6 +114,25 @@ private:
     RQItemArray iItems;
 };
 
+// Bookmarks: places in songs and mixes (id + position), in one file, oldest first.
+class CBookmarks : public CBase
+{
+public:
+    static CBookmarks* NewL(RFs& aFs, const TDesC& aPath);
+    ~CBookmarks();
+    void ForL(const TDesC& aId, RArray<TInt>& aMs) const;   // this song's, in time order
+    TInt AddL(const TDesC& aId, TInt aMs);                  // KErrAlreadyExists within 2 s of one
+    void RemoveL(const TDesC& aId, TInt aMs);
+    static const TInt KMaxPerSong = 30;
+private:
+    CBookmarks(RFs& aFs) : iFs(aFs) {}
+    void SaveL();
+    struct TMark { TBuf<24> iId; TInt iMs; };
+    RFs& iFs;
+    TFileName iPath;
+    RArray<TMark> iMarks;
+};
+
 // How often each song was played (Most played), most first. Kept in <name>.txt (the songs, as
 // TItemFile) and <name>_n.txt (one count per line, same order). A play counts once the song has
 // played 30 s or half of it.

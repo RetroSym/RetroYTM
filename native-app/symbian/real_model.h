@@ -185,6 +185,7 @@ private:
     void LoadHome();
     void ThumbPump();
     void DeleteLocalL(const CUiItem& aIt);  // "Delete from phone..."
+    void BookmarksMenuL();                  // the player menu's "Bookmarks..."
     void UpdateCard();                      // the home screen widget's card
     void CardCover(const TDesC8& aUrl);     // a cover came: the card's?
     void RegionSub(TDes& aOut);
@@ -286,6 +287,7 @@ private:
     TBool iButtonTest;
     CAboutView* iAbout;                 // the About screen while it shows
     CHsCard* iCard;                     // home screen widget (NULL: helper not installed)
+    CBookmarks* iMarks;                 // loaded at the first use
     // albums looked up online for files whose album tag only names their folder (albums.txt)
     CDesCArrayFlat* iAlbumIds;          // "loc:xxxxxxxx"
     CDesCArrayFlat* iAlbumNames;        // the album, "" = looked up, none found

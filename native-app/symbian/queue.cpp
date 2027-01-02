@@ -395,3 +395,93 @@ void CPlayCounts::SaveL()
     }
     CleanupStack::PopAndDestroy(&f);
 }
+
+// ---------------------------------------------------------------- bookmarks
+CBookmarks* CBookmarks::NewL(RFs& aFs, const TDesC& aPath)
+{
+    CBookmarks* b = new (ELeave) CBookmarks(aFs);
+    CleanupStack::PushL(b);
+    b->iPath.Copy(aPath);
+    RFile f;
+    if (f.Open(aFs, aPath, EFileRead | EFileShareReadersOnly) == KErrNone) {
+        TInt size = 0;
+        f.Size(size);
+        HBufC8* buf = size > 0 && size < 64 * 1024 ? HBufC8::New(size) : NULL;
+        if (buf) {
+            TPtr8 p = buf->Des();
+            if (f.Read(p) == KErrNone) {
+                TInt pos = 0;
+                while (pos < p.Length()) {
+                    TPtrC8 rest = p.Mid(pos);
+                    TInt nl = rest.Locate('\n');
+                    TPtrC8 line = nl < 0 ? rest : rest.Left(nl);
+                    pos += nl < 0 ? rest.Length() : nl + 1;
+                    TInt t = line.Locate('\t');
+                    if (t <= 0 || t > 24) continue;
+                    TMark m;
+                    m.iId.Copy(line.Left(t));
+                    TLex8 lex(line.Mid(t + 1));
+                    if (lex.Val(m.iMs) != KErrNone || m.iMs < 0) continue;
+                    b->iMarks.Append(m);
+                }
+            }
+            delete buf;
+        }
+        f.Close();
+    }
+    CleanupStack::Pop(b);
+    return b;
+}
+
+CBookmarks::~CBookmarks() { iMarks.Close(); }
+
+void CBookmarks::ForL(const TDesC& aId, RArray<TInt>& aMs) const
+{
+    for (TInt i = 0; i < iMarks.Count(); i++)
+        if (iMarks[i].iId == aId) {
+            TInt at = 0;
+            while (at < aMs.Count() && aMs[at] < iMarks[i].iMs) at++;
+            aMs.InsertL(iMarks[i].iMs, at);
+        }
+}
+
+TInt CBookmarks::AddL(const TDesC& aId, TInt aMs)
+{
+    if (aId.Length() == 0 || aId.Length() > 24) return KErrArgument;
+    TInt n = 0, oldest = -1;
+    for (TInt i = 0; i < iMarks.Count(); i++)
+        if (iMarks[i].iId == aId) {
+            if (Abs(iMarks[i].iMs - aMs) < 2000) return KErrAlreadyExists;
+            if (oldest < 0) oldest = i;
+            n++;
+        }
+    if (n >= KMaxPerSong && oldest >= 0) iMarks.Remove(oldest);
+    TMark m;
+    m.iId.Copy(aId);
+    m.iMs = Max(0, aMs);
+    iMarks.AppendL(m);
+    SaveL();
+    return KErrNone;
+}
+
+void CBookmarks::RemoveL(const TDesC& aId, TInt aMs)
+{
+    for (TInt i = 0; i < iMarks.Count(); i++)
+        if (iMarks[i].iId == aId && iMarks[i].iMs == aMs) { iMarks.Remove(i); SaveL(); return; }
+}
+
+void CBookmarks::SaveL()
+{
+    RFile f;
+    User::LeaveIfError(f.Replace(iFs, iPath, EFileWrite));
+    CleanupClosePushL(f);
+    TBuf8<48> line;
+    for (TInt i = 0; i < iMarks.Count(); i++) {
+        line.Copy(iMarks[i].iId);
+        line.Append('\t');
+        line.AppendNum(iMarks[i].iMs);
+        line.Append('\n');
+        User::LeaveIfError(f.Write(line));
+    }
+    CleanupStack::PopAndDestroy(&f);
+}
