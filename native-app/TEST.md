@@ -3,6 +3,21 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Listening stats
+- [ ] Library > Listening stats (new look: Library > playlists row): Last 7 days, the 7 days before, Today,
+      Since the count began, Top artists (up to 5) with their time, and the most played song.
+- [ ] Play 10 minutes: Today and Last 7 days go up by 10 min. Paused time does not count.
+- [ ] Restart the app: the numbers stay (<data dir>stats.txt, days older than 35 are dropped).
+
+## 0.4.60 Back up and restore
+- [ ] Settings > Back up or restore > Back up now: toast "Backed up N files to E:\Data\RetroYTM backup\";
+      the folder has settings, likes, searches, history, plays, stats, bookmarks, albums, alarm and eq\*.txt
+      (not cookie.txt). The row shows "Last backup <date time>".
+- [ ] Like a song, change a setting. Restore the backup... > "Restore, then restart RetroYTM": toast "Ready: close
+      RetroYTM and open it again". Close and open: the like and the setting are as at the backup (log
+      "restore: N files into place"); <data dir>restore\ is gone.
+- [ ] Cancel at the question: nothing changes.
+
 ## 0.4.60 Wake-up alarm
 - [ ] Play the song to wake up to. Settings > Wake-up alarm > "Set it, with the song playing now": pick the hour,
       then the minutes. Toast "Alarm at 7:30. Keep RetroYTM running" (a streamed song adds that a saved one rings

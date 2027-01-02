@@ -133,6 +133,30 @@ private:
     RArray<TMark> iMarks;
 };
 
+// Listening time: seconds per day and artist for the last 35 days, and the total since it began,
+// in stats.txt ("T\tsecs", then "day\tsecs\tartist" lines). Days count from 1 Jan 2000, phone time.
+class CListenStats : public CBase
+{
+public:
+    static CListenStats* NewL(RFs& aFs, const TDesC& aPath);
+    ~CListenStats();
+    void AddMs(const TDesC& aArtist, TInt aMs);      // saves now and then
+    void SaveL();
+    // the text for the stats screen: this week, last week, since it began, top artists this week
+    void ReportL(TDes& aOut);
+    static TInt Today();
+private:
+    CListenStats(RFs& aFs) : iFs(aFs), iTotal(0), iPendMs(0), iUnsaved(0) {}
+    struct TDay { TInt iDay; TInt iSecs; TBuf<60> iArtist; };
+    TInt SecsIn(TInt aFrom, TInt aTo) const;       // days [aFrom, aTo]
+    RFs& iFs;
+    TFileName iPath;
+    RArray<TDay> iDays;
+    TInt iTotal;
+    TInt iPendMs, iUnsaved;
+    TBuf<60> iPendArtist;
+};
+
 // How often each song was played (Most played), most first. Kept in <name>.txt (the songs, as
 // TItemFile) and <name>_n.txt (one count per line, same order). A play counts once the song has
 // played 30 s or half of it.

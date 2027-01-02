@@ -25,6 +25,7 @@
 #include "aprobe.h"
 #include "lrc.h"
 #include "m3u.h"
+#include "backup.h"
 
 // list page keys (MUiHost::HostListL)
 enum TListKey
@@ -153,6 +154,7 @@ void CRealModel::ConstructL()
     TFileName dataDir;
     TBool onC = YtPickDataDir(iFs, dataDir);
     LogF("boot: data dir on %s", onC ? "C: (small caches)" : "card");
+    YtBackup::FinishRestore(iFs, dataDir);      // a restore asked for last time: before anything loads
     iSvc = CService::NewL(iFs, dataDir, *this, _L8(RYTMN_VERSION));
     iSvc->Hub().Net().SetOfflineMode(iSvc->Settings().iOfflineMode);
     iSvc->SetThumbObserver(this);
@@ -2977,6 +2979,91 @@ void CRealModel::SongInfoL(const CUiItem& aItem)
     CleanupStack::PopAndDestroy(msg);
     }
 
+// a text of "Label: value" lines: rows in a sheet with the graphics chip, a message box otherwise
+void CRealModel::ShowInfoL(const TDesC& aTitle, const TDesC& aText)
+    {
+    if (iHost && iHost->HostGpu())
+        {
+        CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(8);
+        CleanupStack::PushL(o);
+        TPtrC rest(aText);
+        while (rest.Length())
+            {
+            TInt n = rest.Locate('\n');
+            HBufC* l = (n < 0 ? rest : rest.Left(n)).AllocLC();
+            TPtr p = l->Des();
+            TInt c = p.Find(_L(": "));
+            if (c > 0) p.Replace(c, 2, _L("\t"));
+            if (p.Length()) o->AppendL(p);
+            CleanupStack::PopAndDestroy(l);
+            rest.Set(n < 0 ? TPtrC() : rest.Mid(n + 1));
+            }
+        Choose(aTitle, *o);
+        CleanupStack::PopAndDestroy(o);
+        return;
+        }
+    CAknMessageQueryDialog* dlg = CAknMessageQueryDialog::NewL(const_cast<TDesC&>(aText));
+    dlg->PrepareLC(R_AVKON_MESSAGE_QUERY_DIALOG);
+    if (dlg->QueryHeading()) dlg->QueryHeading()->SetTextL(aTitle);
+    dlg->RunLD();
+    }
+
+void CRealModel::BackupMenuL()
+    {
+    const TDesC& dd = iSvc->DataDir();
+    TTime when;
+    TBool has = YtBackup::HasBackup(iFs, dd, when);
+    CDesCArrayFlat* o = new (ELeave) CDesCArrayFlat(2);
+    CleanupStack::PushL(o);
+    o->AppendL(has ? _L("Back up now (replaces the last backup)") : _L("Back up now"));
+    if (has) o->AppendL(_L("Restore the backup..."));
+    TInt k = Choose(_L("Back up or restore"), *o);
+    CleanupStack::PopAndDestroy(o);
+    TInt n = 0;
+    TBuf<96> t;
+    TFileName dir;
+    YtBackup::BackupDir(dd, dir);
+    if (k == 0)
+        {
+        // what is in memory first, so the backup has it
+        iSvc->Settings().Save();
+        TRAP_IGNORE(iPlayer->Stats().SaveL());
+        TInt err = YtBackup::BackupL(iFs, dd, n);
+        if (err == KErrNone) { t.Format(_L("Backed up %d files to %S"), n, &dir); Toast(t.Left(t.MaxLength())); }
+        else Toast(_L("Backup failed (is the card full?)"));
+        }
+    else if (k == 1 && has)
+        {
+        CDesCArrayFlat* c = new (ELeave) CDesCArrayFlat(2);
+        CleanupStack::PushL(c);
+        c->AppendL(_L("Restore, then restart RetroYTM"));
+        c->AppendL(_L("Cancel"));
+        TInt y = Choose(_L("Replace likes, counts, bookmarks and settings with the backup?"), *c);
+        CleanupStack::PopAndDestroy(c);
+        if (y != 0) return;
+        TInt err = YtBackup::StageRestoreL(iFs, dd, n);
+        if (err == KErrNone) Toast(_L("Ready: close RetroYTM and open it again to finish the restore"));
+        else Toast(_L("Restore failed"));
+        }
+    }
+
+void CRealModel::StatsL()
+    {
+    HBufC* msg = HBufC::NewLC(1200);
+    TPtr out = msg->Des();
+    iPlayer->Stats().ReportL(out);
+    const CPlayCounts& pc = iPlayer->Plays();
+    if (pc.Items().Count())
+        {
+        out.Append(_L("Most played: "));
+        out.Append(pc.Items()[0].iTitle.Left(80));
+        out.AppendFormat(_L(" (%d plays)"), pc.Count(0));
+        out.Append('\n');
+        }
+    ShowInfoL(_L("Listening stats"), *msg);
+    CleanupStack::PopAndDestroy(msg);
+    }
+
 void CRealModel::QueueMenuL(TInt aI)
     {
     const CQueue& q = iPlayer->Queue();
@@ -3706,6 +3793,7 @@ void CRealModel::PlaylistRowsL(RPointerArray<CUiItem>& aItems)
     PL("lx:history", "History", sub, "ico:8", 0x5B5B66);
     PLN(PlayableCount(iPlayer->Plays().Items()));
     PL("lx:most", "Most played", sub, "ico:8", 0x7A3B5E);
+    PL("lx:stats", "Listening stats", _L("Hours this week, top artists"), "ico:6", 0x3B5E7A);
     if (iSvc->HasLocal() && iSvc->Local().ListCount() > 0)
         {
         sub.Format(_L("%d playlist files (m3u)"), iSvc->Local().ListCount());
@@ -4020,6 +4108,7 @@ void CRealModel::LocalOpenL(const CUiItem& aItem)
     if (*aItem.iId == _L8("lx:liked")) { OpenListL(EKeyLiked, EFalse); return; }
     if (*aItem.iId == _L8("lx:history")) { OpenListL(EKeyHistory, EFalse); return; }
     if (*aItem.iId == _L8("lx:most")) { OpenListL(EKeyMostPlayed, EFalse); return; }
+    if (*aItem.iId == _L8("lx:stats")) { TRAP_IGNORE(StatsL()); return; }
     if (*aItem.iId == _L8("lx:signin")) { SignIn(EFalse); return; }
     if (*aItem.iId == _L8("lx:ytliked")) { LibraryL(ELibYtLiked); return; }
     if (*aItem.iId == _L8("lx:ytalbums")) { LibraryL(ELibYtAlbums); return; }
@@ -4291,6 +4380,7 @@ void CRealModel::LibraryL(TInt aArg)
     case ELibLiked: OpenListL(EKeyLiked, EFalse); break;
     case ELibHistory: OpenListL(EKeyHistory, EFalse); break;
     case ELibMostPlayed: OpenListL(EKeyMostPlayed, EFalse); break;
+    case ELibStats: TRAP_IGNORE(StatsL()); break;
     case ELibCached: OpenListL(EKeyCached, EFalse); break;
     case ELibDownloads: OpenListL(EKeyDownloads, EFalse); break;
     case ELibVideos: OpenListL(KListKeyVideos, EFalse); break;
@@ -4344,6 +4434,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
         ROW(ELibLiked, _L("Liked songs"), sub, EIcHeartOn);
         ROW(ELibHistory, _L("History"), _L("Recently played"), EIcQueue);
         ROW(ELibMostPlayed, _L("Most played"), _L("Your top songs"), EIcNote);
+        ROW(ELibStats, _L("Listening stats"), _L("Hours this week, top artists"), EIcNote);
         LocalSub(sub);
         ROW(ELibLocal, _L("On this phone"), sub, EIcNote);
         if (iSvc->HasLocal() && iSvc->Local().Scanning()) sub.Copy(_L("Scanning..."));
@@ -4422,6 +4513,17 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     else sub.Copy(_L("Nothing searched yet"));
     }
     ROW(ESkClearSearches, _L("Clear search history"), sub, EIcSearch);
+    {
+        TTime when;
+        if (YtBackup::HasBackup(iFs, iSvc->DataDir(), when))
+            {
+            TBuf<40> d;
+            TRAP_IGNORE(when.FormatL(d, _L("%F%D.%M.%Y %H:%T")));
+            sub.Format(_L("Last backup %S"), &d);
+            }
+        else sub.Copy(_L("Likes, counts, bookmarks, settings to the card"));
+        ROW(ESkBackup, _L("Back up or restore"), sub, EIcGear);
+    }
     ROW(ESkLyricsOffline, _L("Lyrics in offline mode"), st.iLyricsOffline ? _L("On: still load when there is a connection") : _L("Off: nothing connects"), EIcNote);
     ROW(ESkOffline, _L("Offline mode"), st.iOfflineMode ? _L("On: only the music on this phone") : _L("Off: connects when needed"), EIcGear);
     RegionSub(sub);
@@ -4924,6 +5026,9 @@ void CRealModel::SettingL(TInt aArg)
         Toast(_L("Region changed: Home reloads"));
         break;
         }
+    case ESkBackup:
+        BackupMenuL();
+        break;
     case ESkClearSearches:
         iSvc->Library().ClearSearches();
         Toast(_L("Search history cleared"));

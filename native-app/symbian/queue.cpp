@@ -1,6 +1,7 @@
 #include "queue.h"
 #include <utf.h>
 #include <e32math.h>
+#include "textconv.h"
 
 static void AppendL(RQItemArray& a, const TQItem& it)
 {
@@ -484,4 +485,169 @@ void CBookmarks::SaveL()
         User::LeaveIfError(f.Write(line));
     }
     CleanupStack::PopAndDestroy(&f);
+}
+
+// ---------------------------------------------------------------- listening stats
+TInt CListenStats::Today()
+{
+    TTime now;
+    now.HomeTime();
+    TTime epoch(TDateTime(2000, EJanuary, 0, 0, 0, 0, 0));
+    return now.DaysFrom(epoch).Int();
+}
+
+CListenStats* CListenStats::NewL(RFs& aFs, const TDesC& aPath)
+{
+    CListenStats* st = new (ELeave) CListenStats(aFs);
+    CleanupStack::PushL(st);
+    st->iPath.Copy(aPath);
+    RFile f;
+    if (f.Open(aFs, aPath, EFileRead | EFileShareReadersOnly) == KErrNone) {
+        TInt size = 0;
+        f.Size(size);
+        HBufC8* buf = size > 0 && size < 256 * 1024 ? HBufC8::New(size) : NULL;
+        if (buf) {
+            TPtr8 b = buf->Des();
+            if (f.Read(b) == KErrNone) {
+                TInt pos = 0;
+                while (pos < b.Length()) {
+                    TPtrC8 rest = b.Mid(pos);
+                    TInt nl = rest.Locate('\n');
+                    TPtrC8 line = nl < 0 ? rest : rest.Left(nl);
+                    pos += nl < 0 ? rest.Length() : nl + 1;
+                    if (line.Length() > 2 && line[0] == 'T' && line[1] == '\t') {
+                        TLex8 lex(line.Mid(2));
+                        lex.Val(st->iTotal);
+                        continue;
+                    }
+                    TInt t1 = line.Locate('\t');
+                    if (t1 <= 0) continue;
+                    TPtrC8 r = line.Mid(t1 + 1);
+                    TInt t2 = r.Locate('\t');
+                    if (t2 <= 0) continue;
+                    TDay d;
+                    TLex8 l1(line.Left(t1)), l2(r.Left(t2));
+                    if (l1.Val(d.iDay) != KErrNone || l2.Val(d.iSecs) != KErrNone) continue;
+                    tc::ToUtf16(r.Mid(t2 + 1).Left(120), d.iArtist);
+                    st->iDays.Append(d);
+                }
+            }
+            delete buf;
+        }
+        f.Close();
+    }
+    CleanupStack::Pop(st);
+    return st;
+}
+
+CListenStats::~CListenStats()
+{
+    if (iUnsaved || iPendMs >= 1000) TRAP_IGNORE(SaveL());
+    iDays.Close();
+}
+
+void CListenStats::AddMs(const TDesC& aArtist, TInt aMs)
+{
+    if (aMs <= 0) return;
+    TPtrC a(aArtist.Length() ? aArtist.Left(60) : TPtrC(_L("Unknown artist")));
+    if (iPendArtist != a) { iPendMs = 0; iPendArtist.Copy(a); }
+    iPendMs += aMs;
+    if (iPendMs < 1000) return;
+    TInt secs = iPendMs / 1000;
+    iPendMs -= secs * 1000;
+    iTotal += secs;
+    TInt today = Today();
+    TInt i = 0;
+    for (; i < iDays.Count(); i++) if (iDays[i].iDay == today && iDays[i].iArtist == a) break;
+    if (i < iDays.Count()) iDays[i].iSecs += secs;
+    else {
+        TDay d;
+        d.iDay = today; d.iSecs = secs; d.iArtist.Copy(a);
+        if (iDays.Append(d) != KErrNone) return;
+    }
+    iUnsaved += secs;
+    if (iUnsaved >= 60) TRAP_IGNORE(SaveL());
+}
+
+void CListenStats::SaveL()
+{
+    TInt keep = Today() - 35;
+    for (TInt i = iDays.Count() - 1; i >= 0; i--) if (iDays[i].iDay < keep) iDays.Remove(i);
+    RFile f;
+    User::LeaveIfError(f.Replace(iFs, iPath, EFileWrite));
+    CleanupClosePushL(f);
+    TBuf8<200> line;
+    line.Format(_L8("T\t%d\n"), iTotal);
+    User::LeaveIfError(f.Write(line));
+    for (TInt i = 0; i < iDays.Count(); i++) {
+        line.Format(_L8("%d\t%d\t"), iDays[i].iDay, iDays[i].iSecs);
+        yt::Str a = tc::ToUtf8(iDays[i].iArtist);
+        if (a.size() > 150) a = a.substr(0, 150);
+        line.Append(TPtrC8((const TUint8*)a.data(), (TInt)a.size()));
+        line.Append('\n');
+        User::LeaveIfError(f.Write(line));
+    }
+    CleanupStack::PopAndDestroy(&f);
+    iUnsaved = 0;
+}
+
+TInt CListenStats::SecsIn(TInt aFrom, TInt aTo) const
+{
+    TInt s = 0;
+    for (TInt i = 0; i < iDays.Count(); i++) if (iDays[i].iDay >= aFrom && iDays[i].iDay <= aTo) s += iDays[i].iSecs;
+    return s;
+}
+
+static void HoursText(TInt aSecs, TDes& aOut)
+{
+    TInt m = aSecs / 60;
+    if (m < 60) aOut.Format(_L("%d min"), m);
+    else aOut.Format(_L("%d h %d min"), m / 60, m % 60);
+}
+
+void CListenStats::ReportL(TDes& aOut)
+{
+    TInt today = Today();
+    TBuf<32> t;
+    aOut.Zero();
+    HoursText(SecsIn(today - 6, today), t);
+    aOut.Append(_L("Last 7 days: "));
+    aOut.Append(t);
+    aOut.Append('\n');
+    HoursText(SecsIn(today - 13, today - 7), t);
+    aOut.Append(_L("The 7 days before: "));
+    aOut.Append(t);
+    aOut.Append('\n');
+    HoursText(SecsIn(today, today), t);
+    aOut.Append(_L("Today: "));
+    aOut.Append(t);
+    aOut.Append('\n');
+    HoursText(iTotal, t);
+    aOut.Append(_L("Since the count began: "));
+    aOut.Append(t);
+    aOut.Append('\n');
+    // top artists of the last 7 days
+    RArray<TDay> sums;         // one per artist, its total in iSecs
+    CleanupClosePushL(sums);
+    for (TInt i = 0; i < iDays.Count(); i++) {
+        if (iDays[i].iDay < today - 6) continue;
+        TInt k = 0;
+        for (; k < sums.Count(); k++) if (sums[k].iArtist == iDays[i].iArtist) break;
+        if (k < sums.Count()) sums[k].iSecs += iDays[i].iSecs;
+        else sums.AppendL(iDays[i]);
+    }
+    if (sums.Count()) aOut.Append(_L("Top artists, last 7 days:\n"));
+    for (TInt r = 0; r < 5 && sums.Count(); r++) {
+        TInt best = 0;
+        for (TInt k = 1; k < sums.Count(); k++) if (sums[k].iSecs > sums[best].iSecs) best = k;
+        HoursText(sums[best].iSecs, t);
+        if (aOut.Length() + sums[best].iArtist.Length() + t.Length() + 8 > aOut.MaxLength()) break;
+        aOut.AppendFormat(_L("%d. "), r + 1);
+        aOut.Append(sums[best].iArtist);
+        aOut.Append(_L(": "));
+        aOut.Append(t);
+        aOut.Append('\n');
+        sums.Remove(best);
+    }
+    CleanupStack::PopAndDestroy(&sums);
 }

@@ -111,7 +111,7 @@ private:
 // ------------------------------------------------------------------ setup
 CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentFetcher* aFetch)
     : iObs(aObs), iFs(aFs), iSrc(aSrc), iFetch(aFetch), iTagger(NULL), iQ(NULL), iCache(NULL),
-      iHistory(NULL), iPlays(NULL), iCounted(EFalse), iVol(NULL), iKeyTarget(NULL), iFx(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL),
+      iHistory(NULL), iPlays(NULL), iStats(NULL), iCounted(EFalse), iVol(NULL), iKeyTarget(NULL), iFx(NULL), iTimer(NULL), iAudio(NULL), iDead(NULL),
       iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iOffline(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
@@ -148,6 +148,9 @@ void CPlayer::ConstructL(const TDesC& aDataDir)
     p.Copy(iDataDir);
     p.Append(_L("plays"));
     iPlays = CPlayCounts::NewL(iFs, p);
+    p.Copy(iDataDir);
+    p.Append(_L("stats.txt"));
+    iStats = CListenStats::NewL(iFs, p);
     LogLine("boot: player volkeys object");
     TRAPD(e, iVol = CVolKeys::NewL(*this));
     if (e != KErrNone) { LogF("boot: player volkeys failed %d", e); iVol = NULL; }
@@ -166,6 +169,7 @@ void CPlayer::ConstructL(const TDesC& aDataDir)
 CPlayer::~CPlayer()
 {
     delete iXfadeTimer;
+    delete iStats;
     delete iPlays;
     delete iTimer;
     CloseAudio();
@@ -1120,6 +1124,7 @@ void CPlayer::Tick()
                 if (iAudio->GetPosition(p) == KErrNone) iPosMs = (TInt)(p.Int64() / 1000);
             }
             iObs.PlayerPosition(iPosMs, DurationMs(), AvailableMs());
+            iStats->AddMs(c->iArtist, KTickUs / 1000);      // listening time
             // Most played: the song counts once it has played 30 s, or half of a shorter one
             if (!iCounted && iPosMs > 0 && (iPosMs >= 30000 || (DurationMs() > 0 && iPosMs * 2 >= DurationMs()))) {
                 iCounted = ETrue;

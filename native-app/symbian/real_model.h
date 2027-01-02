@@ -187,6 +187,9 @@ private:
     void ThumbPump();
     void DeleteLocalL(const CUiItem& aIt);  // "Delete from phone..."
     void BookmarksMenuL();                  // the player menu's "Bookmarks..."
+    void ShowInfoL(const TDesC& aTitle, const TDesC& aText);
+    void StatsL();                          // Library > Listening stats
+    void BackupMenuL();                     // Settings > Back up or restore
     // the wake-up alarm
     void WakeAlarmFired();
     void AlarmMenuL();
