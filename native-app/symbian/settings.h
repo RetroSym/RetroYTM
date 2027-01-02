@@ -52,6 +52,7 @@ public:
     TBuf8<128> iEq;                    // equaliser and sound effects (core/eq.h EqFormat text)
     TInt iUiScale;                     // 0 Normal, 1 Large, 2 Larger (CUiView unit x1.0 / 1.15 / 1.3)
     TInt iStatusBar;                   // 1 = the phone status bar stays visible (default), 0 = hidden, full screen
+    TInt iLevel;                       // volume levelling: 1 on (default), 0 off
     TInt iHoldSkip;                    // hold volume up / down = next / previous song: 1 on (default), 0 off
     TInt iVideoStart;                  // the Video switch starts the video: 0 from its beginning, 1 at the song's moment
     TInt iVolBar;                      // Now Playing volume bar: 0 always, 1 only when changing volume

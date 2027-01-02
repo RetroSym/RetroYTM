@@ -15,6 +15,10 @@ struct Tags {
     Str album;
     Str genre;   // TCON / GENRE (raw text)
     Str lang;    // TLAN / LANGUAGE (raw text, ISO 639 code or name)
+    bool hasGain;   // a ReplayGain track gain was found (REPLAYGAIN_TRACK_GAIN, or R128_TRACK_GAIN)
+    bool gainR128;  // it came from R128_TRACK_GAIN (a REPLAYGAIN_TRACK_GAIN tag wins over it)
+    int gainCb;     // ReplayGain track gain (towards -18 LUFS), 1/100 dB
+    Tags() : hasGain(false), gainR128(false), gainCb(0) {}
 };
 
 // data = start of an ID3v2.2/2.3/2.4 tag ("ID3" at data[0]), len = bytes available.

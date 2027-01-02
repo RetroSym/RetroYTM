@@ -58,7 +58,7 @@ CSettings* CSettings::NewL(RFs& aFs, const TDesC& aDir)
     s->iVolumeStep = 5; s->iRepeat = 0; s->iShuffle = EFalse; s->iAutoplay = ETrue;
     s->iRomanize = EFalse; s->iHighQuality = ETrue; s->iOmtpFix = EFalse; s->iOfflineMode = EFalse; s->iSleepMin = 0; s->iIap = 0; s->iSessionAt = 0;
     s->iStartOn = 0; s->iLastOffline = EFalse; s->iResumeMs = 0;
-    s->iSortLiked = 0; s->iSortOther = 0; s->iSortSongs = 2 /* ESortTitle */; s->iRotation = -1; s->iUiScale = 0; s->iVolBar = 1; s->iVideoStart = 0; s->iHoldSkip = 1; s->iStatusBar = 1; s->iRegion = 0; s->iUiStyle = yt::StyleAsk;
+    s->iSortLiked = 0; s->iSortOther = 0; s->iSortSongs = 2 /* ESortTitle */; s->iRotation = -1; s->iUiScale = 0; s->iVolBar = 1; s->iVideoStart = 0; s->iHoldSkip = 1; s->iLevel = 1; s->iStatusBar = 1; s->iRegion = 0; s->iUiStyle = yt::StyleAsk;
     s->LoadL();
     if (s->iMusicDirs.Count() == 0) s->SetMusicDirsDefault();
     CleanupStack::Pop();
@@ -187,6 +187,7 @@ void CSettings::LoadL()
         else if (KeyIs(k, "status_bar")) iStatusBar = n != 0;
         else if (KeyIs(k, "video_start")) iVideoStart = n == 1 ? 1 : 0;
         else if (KeyIs(k, "hold_skip")) iHoldSkip = n == 0 ? 0 : 1;
+        else if (KeyIs(k, "level")) iLevel = n == 0 ? 0 : 1;
         else if (KeyIs(k, "vol_mode")) iVolBar = Max(0, Min(1, n));
         else if (KeyIs(k, "region")) iRegion = Max(0, Min(63, n));
         else if (KeyIs(k, "resume_id")) { iResumeId.Zero(); tc::ToUtf16(v.Left(24), iResumeId); }
@@ -223,7 +224,7 @@ void CSettings::SaveL()
     PUTN("autoplay", iAutoplay ? 1 : 0); PUTN("romanize", iRomanize ? 1 : 0); PUTN("hq", iHighQuality ? 1 : 0); PUTN("omtp", iOmtpFix ? 1 : 0); PUTN("offline_mode", iOfflineMode ? 1 : 0);
     PUTN("sleep", iSleepMin); PUTN("iap", iIap); PUTN("session_at", iSessionAt);
     PUTN("start_on", iStartOn); PUTN("last_offline", iLastOffline ? 1 : 0); PUTN("resume_ms", iResumeMs);
-    PUTN("sort_liked", iSortLiked); PUTN("sort_other", iSortOther); PUTN("sort_songs", iSortSongs); PUTN("rotation", iRotation); PUTN("ui_scale", iUiScale); PUTN("vol_mode", iVolBar); PUTN("video_start", iVideoStart); PUTN("hold_skip", iHoldSkip); PUTN("status_bar", iStatusBar); PUTN("region", iRegion);
+    PUTN("sort_liked", iSortLiked); PUTN("sort_other", iSortOther); PUTN("sort_songs", iSortSongs); PUTN("rotation", iRotation); PUTN("ui_scale", iUiScale); PUTN("vol_mode", iVolBar); PUTN("video_start", iVideoStart); PUTN("hold_skip", iHoldSkip); PUTN("level", iLevel); PUTN("status_bar", iStatusBar); PUTN("region", iRegion);
     #undef PUTN
     if (yt::UiStyleName(iUiStyle)) {
         out.ReAllocL(out.Length() + 32);

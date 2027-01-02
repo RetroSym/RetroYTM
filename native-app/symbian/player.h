@@ -102,6 +102,12 @@ public:
     CSoundFx& SoundFx() { return *iFx; }
     TInt StartVolumeKeys() { return iVol ? iVol->Start() : KErrNotSupported; }
     void SetHoldSkip(TBool aOn) { if (iVol) iVol->SetHoldSkip(aOn); }   // hold volume = next / previous song
+    // volume levelling: loud songs are turned down towards the quiet ones (ReplayGain tags of
+    // files on the phone, the service's loudness for streams). aReader reads a file's gain
+    // (CLocalScan::FileGainCb); NULL = streams only.
+    typedef TInt (*TGainReader)(RFs& aFs, const TDesC& aPath);
+    void SetLevelling(TBool aOn, TGainReader aReader);
+    TInt LevelPm() const { return iLevelOn ? iLevelPm : 1000; }      // the factor now applied, 1/1000
     // the video screen while it is shown: the volume and media keys go there
     void SetKeyTarget(MVolKeyObserver* aTarget) { iKeyTarget = aTarget; }
 
@@ -158,6 +164,7 @@ private:
     void CloseAudio();
     void HandleOpenFail(TInt aErr);
     void ApplyVolume();
+    void UpdateLevel(const TDesC& aPath);
     void EndOfTrack();
     void SongPathFor(const TQItem& aItem, TDes& aOut);
     TBool CachedItem(const TQItem& aItem);
@@ -203,6 +210,9 @@ private:
     TBool iOffline;
     TBool iWantPlay, iOpening, iAudioReady, iAutoplay, iSleepAtEnd;
     TInt iFails, iErrTicks, iVolStep, iVolPm, iNextTag, iSleepMin, iTickCount;
+    TBool iLevelOn;                 // volume levelling switch
+    TInt iLevelPm;                  // this song's levelling factor, 1/1000 (1000 = as it is)
+    TGainReader iGainReader;
     TUint iLastToggleTick;
     TInt iStallPos, iStallTicks, iStallStage;   // stuck-playback watchdog (Bluetooth sinks can stall the decoder)
     TInt iSleepUntilTick;

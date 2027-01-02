@@ -4,6 +4,7 @@
 // number, CRC-8), subframes (constant, verbatim, fixed 0-4, LPC 1-32, Rice /
 // Rice2 residuals, wasted bits), channel decorrelation, padding, CRC-16.
 #include "flac.h"
+#include "level.h"
 #include <string.h>
 
 namespace yt {
@@ -543,6 +544,18 @@ void ParseVorbisComment(const unsigned char* aB, size_t aN, Tags& aTags)
         else if (KeyEq(c, eq, "ALBUM")) { if (aTags.album.empty()) aTags.album = Str(val, vlen2); }
         else if (KeyEq(c, eq, "GENRE")) { if (aTags.genre.empty()) aTags.genre = Str(val, vlen2); }
         else if (KeyEq(c, eq, "LANGUAGE")) { if (aTags.lang.empty()) aTags.lang = Str(val, vlen2); }
+        else if (KeyEq(c, eq, "REPLAYGAIN_TRACK_GAIN")) {
+            int cb = 0;
+            if ((!aTags.hasGain || aTags.gainR128) && ParseGainDb(val, vlen2, cb)) {
+                aTags.hasGain = true; aTags.gainR128 = false; aTags.gainCb = cb;
+            }
+        }
+        else if (KeyEq(c, eq, "R128_TRACK_GAIN")) {
+            int cb = 0;
+            if (!aTags.hasGain && ParseR128Gain(val, vlen2, cb)) {
+                aTags.hasGain = true; aTags.gainR128 = true; aTags.gainCb = cb;
+            }
+        }
     }
 }
 

@@ -222,6 +222,7 @@ void CRealModel::StartL()
     UiSetRomanize(st.iRomanize);
     PcmSetOmtpFix(st.iOmtpFix);
     iPlayer->SetHoldSkip(st.iHoldSkip != 0);
+    iPlayer->SetLevelling(st.iLevel != 0, &CLocalScan::FileGainCb);
     iPlayer->SetVolume(st.iVolumeStep);
     iPlayer->SetRepeat(st.iRepeat);
     if (st.iShuffle) TRAP_IGNORE(iPlayer->SetShuffleL(ETrue));
@@ -3584,6 +3585,7 @@ TBool CRealModel::RowsL(TInt aPage, RPointerArray<CUiRow>& aRows)
     TITLE(_L("Playback"));
     ROW(ESkAutoplay, _L("Autoplay"), st.iAutoplay ? _L("On: related songs after the queue") : _L("Off"), EIcShuffle);
     ROW(ESkOmtp, _L("Mono for OMTP jack"), st.iOmtpFix ? _L("On: for a CTIA headset in an OMTP jack (FLAC, MP3)") : _L("Off: normal stereo"), EIcGear);
+    ROW(ESkLevel, _L("Volume levelling"), st.iLevel ? _L("On: loud songs are turned down to match") : _L("Off: every song as it is"), EIcNote);
     ROW(ESkHoldSkip, _L("Hold volume to skip songs"), st.iHoldSkip ? _L("On: hold up = next, hold down = previous") : _L("Off: volume buttons only change volume"), EIcShuffle);
     ROW(ESkButtonTest, _L("Headset button test"), iButtonTest ? _L("On: each button press shows a message") : _L("Off: tap, then press your headset buttons"), EIcGear);
     ROW(ESkVideoStart, _L("Video starts"), st.iVideoStart ? _L("At the song's moment (slower to load)") : _L("From the beginning"), EIcVideoBox);
@@ -4091,6 +4093,12 @@ void CRealModel::SettingL(TInt aArg)
         Toast(_L("Region changed: Home reloads"));
         break;
         }
+    case ESkLevel:
+        st.iLevel = st.iLevel ? 0 : 1;
+        st.Save();
+        iPlayer->SetLevelling(st.iLevel != 0, &CLocalScan::FileGainCb);
+        Toast(st.iLevel ? _L("Volume levelling on from the next song") : _L("Volume levelling off from the next song"));
+        break;
     case ESkHoldSkip:
         st.iHoldSkip = st.iHoldSkip ? 0 : 1;
         st.Save();

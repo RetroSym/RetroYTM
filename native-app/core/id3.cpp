@@ -1,5 +1,6 @@
 // Port of the ID3 parts of pys60/localmusic.py.
 #include "id3.h"
+#include "level.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -218,6 +219,28 @@ bool ReadTagsV2(const unsigned char* data, size_t len, Tags& out) {
         if (n > bodyLen - pos) n = bodyLen - pos;
         const unsigned char* body = d + pos;
         pos += n;
+        if ((idLen == 4 && memcmp(fid, "TXXX", 4) == 0) || (idLen == 3 && memcmp(fid, "TXX", 3) == 0)) {
+            // user text: "REPLAYGAIN_TRACK_GAIN" NUL "-6.54 dB" (TextFrame turns the NUL into a space)
+            if (out.hasGain && !out.gainR128) continue;
+            Str t = TextFrame(body, n);
+            const char* want = "REPLAYGAIN_TRACK_GAIN";
+            size_t wl = strlen(want);
+            if (t.size() > wl) {
+                bool same = true;
+                for (size_t i = 0; i < wl && same; i++) {
+                    char c = t[i];
+                    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+                    if (c != want[i]) same = false;
+                }
+                size_t at = wl;                   // skip the gap and a second UTF-16 BOM (as UTF-8)
+                while (at < t.size() && (t[at] == ' ' || (unsigned char)t[at] >= 0x80)) at++;
+                int cb = 0;
+                if (same && ParseGainDb(t.c_str() + at, t.size() - at, cb)) {
+                    out.hasGain = true; out.gainR128 = false; out.gainCb = cb; found = true;
+                }
+            }
+            continue;
+        }
         const char* key = FrameKey(fid, idLen);
         if (!key) continue;
         Str* field = 0;

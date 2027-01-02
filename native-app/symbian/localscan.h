@@ -41,6 +41,9 @@ class CLocalScan : public CBase
 public:
     // aIndexFile: full path of the index cache. aObs may be NULL.
     static CLocalScan* NewL(RFs& aFs, const TDesC& aIndexFile, MLocalScanObserver* aObs);
+    // volume levelling: the ReplayGain track gain of a file on the phone (FLAC, Ogg, Opus, MP3),
+    // in 1/100 dB towards -18 LUFS, or yt::kLevelNone when it has none. Reads only the tags.
+    static TInt FileGainCb(RFs& aFs, const TDesC& aPath);
     ~CLocalScan();
     void SetObserver(MLocalScanObserver* aObs) { iObs = aObs; }
     TInt LoadIndex();                                       // from the cache file (instant); KErrNotFound if none

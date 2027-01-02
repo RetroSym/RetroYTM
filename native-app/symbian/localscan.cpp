@@ -8,6 +8,7 @@
 #include "webp_cover.h"
 #include "log.h"
 #include "aprobe.h"
+#include "level.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -282,6 +283,37 @@ void CLocalScan::ScanDir(const TDesC& aDir)
     }
     delete files;
     delete dirs;
+}
+
+TInt CLocalScan::FileGainCb(RFs& aFs, const TDesC& aPath)
+{
+    yt::Tags tg;
+    yt::FlacInfo fi;
+    if (aPath.Length() > 5 && aPath.Right(5).CompareF(_L(".flac")) == 0) {
+        RFlacInput in;
+        if (in.Open(aFs, aPath) == KErrNone) { yt::FlacReadTags(&in, tg, NULL, &fi); in.Close(); }
+    } else if (aPath.Length() > 4 && (aPath.Right(4).CompareF(_L(".ogg")) == 0 || aPath.Right(4).CompareF(_L(".oga")) == 0 ||
+                                      aPath.Right(5).CompareF(_L(".opus")) == 0)) {
+        RFlacInput in;
+        if (in.Open(aFs, aPath) == KErrNone) {
+            if (yt::OggIsOpus(&in)) yt::OpusReadTags(&in, tg, &fi);
+            else yt::OggReadTags(&in, tg, &fi);
+            in.Close();
+        }
+    } else if (aPath.Length() > 4 && aPath.Right(4).CompareF(_L(".mp3")) == 0) {
+        RFile f;
+        if (f.Open(aFs, aPath, EFileRead | EFileShareAny) == KErrNone) {
+            HBufC8* b = HBufC8::New(KId3Read);
+            if (b) {
+                TPtr8 bp = b->Des();
+                if (f.Read(bp) == KErrNone && bp.Length() >= 10 && bp[0] == 'I' && bp[1] == 'D' && bp[2] == '3')
+                    yt::ReadTagsV2(bp.Ptr(), (size_t)bp.Length(), tg);
+                delete b;
+            }
+            f.Close();
+        }
+    }
+    return tg.hasGain ? tg.gainCb : (TInt)yt::kLevelNone;
 }
 
 void CLocalScan::AddFile(const TDesC& aDir, const TEntry& aEntry)

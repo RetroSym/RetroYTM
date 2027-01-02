@@ -3,6 +3,16 @@
 Install `dist/RetroYTM.sis` (upgrades the 0xE7A3D505 UI spike). Log: `E:\retroytmn_log.txt`.
 Data: `E:\Data\RetroYTMN\` (settings, likes, history, cache\, thumbs\). Cookie: `E:\Data\RetroYTM\cookie.txt`.
 
+## 0.4.60 Volume levelling
+- [ ] Settings > Playback > "Volume levelling" is On by default; tapping it switches, kept after a restart.
+- [ ] A FLAC / MP3 / Ogg / Opus file with ReplayGain tags (e.g. tagged with foobar2000 or `rsgain easy`): log line
+      "player level N cB -> xM/1000" at its start; a loud modern track (gain around -8 dB) plays clearly quieter
+      than with levelling Off, a quiet old track (gain 0 dB or above) the same as Off.
+- [ ] A file without tags: "player level 0 cB -> x1000/1000", plays as before.
+- [ ] A streamed song: the level comes from the service (loud pop songs a little quieter, about 0 to -8 dB).
+- [ ] Volume keys and the slider still go 0..10 and feel the same; the level is applied on top.
+- [ ] Levelling Off: every song exactly as in 0.4.59 (from the next song on).
+
 ## 0.4.60 Headset remote buttons (wired IEMs through an OMTP adapter, earbuds, side rocker)
 - [ ] Settings > Playback shows "Hold volume to skip songs" (On by default) and "Headset button test" (Off).
 - [ ] Headset button test On, then press each button on the wired remote, then the side rocker: a message

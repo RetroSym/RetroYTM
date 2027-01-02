@@ -1,5 +1,6 @@
 #include "player.h"
 #include "log.h"
+#include "level.h"
 
 // start playing once this much audio is converted. Was 20 s = 3 HLS segments (~6.9 s each); a segment
 // comes in 75-300 ms (25x realtime, 0.2.36 logs), so 2 are enough and the first audio is a segment sooner
@@ -103,7 +104,7 @@ CPlayer::CPlayer(MPlayerObserver& aObs, RFs& aFs, IStreamSource* aSrc, ISegmentF
       iPcm(NULL), iPcmDead(NULL), iPcmReady(EFalse), iState(EPlayIdle),
       iPosMs(0), iOpenedMs(0), iAudioDurMs(0), iLocalDurMs(0), iWantPlay(EFalse), iOpening(EFalse),
       iAudioReady(EFalse), iOffline(EFalse), iAutoplay(ETrue), iSleepAtEnd(EFalse), iFails(0), iErrTicks(0),
-      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
+      iVolStep(5), iVolPm(500), iNextTag(1), iSleepMin(0), iTickCount(0), iLastToggleTick(0), iLevelOn(EFalse), iLevelPm(1000), iGainReader(NULL), iStallPos(-1), iStallTicks(0), iStallStage(0), iSleepUntilTick(0),
       iDl(NULL), iPre(NULL), iBg(NULL), iTapUs(0), iTapHow("")
 {
 }
@@ -562,8 +563,36 @@ TInt CPlayer::LoudnessCb()
 // ------------------------------------------------------------------ volume
 void CPlayer::ApplyVolume()
 {
-    if (iPcm) iPcm->SetVolumePm(iVolPm);
-    else if (iAudio && iAudioReady) iAudio->SetVolume(iVolPm * iAudio->MaxVolume() / 1000);
+    TInt pm = iVolPm * LevelPm() / 1000;   // the levelling factor on top of the user's volume
+    if (iPcm) iPcm->SetVolumePm(pm);
+    else if (iAudio && iAudioReady) iAudio->SetVolume(pm * iAudio->MaxVolume() / 1000);
+}
+
+void CPlayer::SetLevelling(TBool aOn, TGainReader aReader)
+{
+    iLevelOn = aOn;
+    iGainReader = aReader;
+    ApplyVolume();
+}
+
+// the levelling factor for the song about to open: its ReplayGain tag (a file on the phone) or
+// the service's loudness (streamed / cached); none known = as it is
+void CPlayer::UpdateLevel(const TDesC& aPath)
+{
+    iLevelPm = 1000;
+    if (!iLevelOn) return;
+    const TQItem* c = iQ->Current();
+    if (!c) return;
+    TInt level = yt::kLevelNone;
+    if (IsLocal(*c)) {
+        TInt g = iGainReader ? iGainReader(iFs, aPath) : (TInt)yt::kLevelNone;
+        if (g != yt::kLevelNone) level = yt::LevelFromReplayGain(g);
+    } else {
+        TInt l = LoudnessCb();
+        if (l != KNoLoudness) level = yt::LevelFromServiceLoudness(l);
+    }
+    iLevelPm = yt::LevelFactorPm(level);
+    LogF("player level %d cB -> x%d/1000", level == yt::kLevelNone ? 0 : level, iLevelPm);
 }
 
 void CPlayer::SetVolume(TInt aStep)
@@ -708,6 +737,7 @@ void CPlayer::OpenAudio(const TDesC& aPath, TInt aSecsMs)
     iOpening = ETrue;
     iOpenedMs = aSecsMs;
     LogF("player open %d ms avail", aSecsMs);
+    UpdateLevel(aPath);
     if (IsPcmPath(aPath)) {
         LogLine("player pcm backend");
         TRAPD(pe, iPcm = CPcmAudio::NewL(*this, iFs));
